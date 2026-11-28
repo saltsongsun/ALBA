@@ -187,22 +187,29 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
         </section>
       )}
 
+      {/* ✏️ 정기 개선 2026-11-28 19:36: 탭 누름 반응(살짝 흐려짐) · '업체' 탭에 거래 중인 업체 수 (위 요약 칸에 없는 숫자만) · 바꾼 탭 내용은 0.25초 살짝 올라옴 */}
       <div className="flex border-b border-line">
         {TABS.map(([k, label]) => (
           <Link
             key={k}
             href={`/admin/vendors?tab=${k}`}
-            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-bold transition ${tab === k ? 'border-ink text-ink' : 'border-transparent text-mute'}`}
+            aria-current={tab === k ? 'page' : undefined}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-bold transition active:opacity-60 ${tab === k ? 'border-ink text-ink' : 'border-transparent text-mute'}`}
           >
             {label}
             {k === 'pay' && overdue.length > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 text-[10px] text-white">{overdue.length}</span>}
+            {k === 'list' && activeVendors.length > 0 && (
+              <span className="ml-1 text-xs font-semibold text-mute tabular-nums" data-vendor-tab-count>
+                {activeVendors.length}
+              </span>
+            )}
           </Link>
         ))}
       </div>
 
       {/* 새 회사: 등록한 업체가 아직 없으면 견적 양식 대신 '업체부터 등록' 한 단계만 */}
       {tab === 'quotes' && activeVendors.length === 0 && requests.length === 0 && (
-        <div data-vendor-first>
+        <div data-vendor-first data-vendor-panel="quotes" className="animate-[rise_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">
           <Empty icon="🏢" title="견적을 받으려면 업체부터 등록해요">
             <p>상호·연락처만 넣으면 돼요. 등록하면 여러 업체에 한꺼번에 견적을 받아 비교할 수 있어요.</p>
             <Link href="/admin/vendors?tab=list" className="btn-primary mt-4 inline-flex px-5 py-2.5 text-sm">
@@ -224,7 +231,7 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
         </div>
       )}
       {tab === 'quotes' && (activeVendors.length > 0 || requests.length > 0) && (
-        <div className="space-y-3">
+        <div className="space-y-3 animate-[rise_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-vendor-panel="quotes">
           <Fold title="＋ 새 견적 요청" summary="여러 업체에 같은 내용으로 견적을 받아 비교해요" open={!!presetJob || requests.length === 0} className="space-y-4">
             <QuoteRequestForm
               vendors={activeVendors.map((v) => ({ id: v.id, label: v.name, category: v.category }))}
@@ -296,7 +303,7 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
 
       {tab === 'pay' && <HashFocus prefix="pay-" /> /* ✏️ 정기 개선 2026-11-28 11:36 */}
       {tab === 'pay' && (
-        <div className="space-y-3">
+        <div className="space-y-3 animate-[rise_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-vendor-panel="pay">
           {invoiceVendors.length > 0 && (
             // 한 줄: '계산서 안 받은 업체 n곳' + 문자로 요청 (받는 사람·문구·우리 사업자번호를 채운 채 문자 앱이 열림)
             <div className="flex items-center gap-2 rounded-2xl bg-white py-1.5 pr-1.5 pl-3.5 ring-1 ring-line" data-invoice-ask>
@@ -433,7 +440,7 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
       )}
 
       {tab === 'list' && (
-        <div className="space-y-3">
+        <div className="space-y-3 animate-[rise_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-vendor-panel="list">
           {/* 업체가 없으면 등록 칸을 펼친 채로 · 따로 '없어요' 카드는 두지 않음 (같은 말 반복 안 함) */}
           <Fold
             title="＋ 외주사 등록"
