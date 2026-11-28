@@ -23,6 +23,9 @@ const errs = []
   await send(MD, 'messages?from_admin=eq.false', 'PATCH', { read_at: new Date().toISOString() })
   // (오늘 근무인데 서명 안 한 확정자도 할 일에 들어가므로 — 묶음 271 — 서명 전 서류를 서명한 것으로)
   await send(MD, 'signed_docs?status=eq.pending', 'PATCH', { status: 'signed', signed_at: new Date().toISOString() })
+  // ✏️ 정기 개선 2026-11-28 21:36: 오늘 종료 시각이 지났는데 근무 종료를 안 누른 사람도 할 일에 들어가므로 (저녁에 돌리면 18:00 종료가 지남)
+  // 오늘 근무를 하루 종일(00:00~23:59)로 — 아직 근무 시간 안이라 할 일이 아님 (시각과 상관없이 같은 결과)
+  await send(MD, `jobs?id=eq.${J}`, 'PATCH', { start_time: '00:00:00', end_time: '23:59:00' })
   await a.goto(`${D}/admin`)
   ok('할 일이 없으면 카드 없음', (await a.getByText('확인할 일').count()) === 0)
   // 어제 근무인데 종료 안 누름 + 연장 확인 요청 + 시간 변경 답 대기 + 종이 계약서 미수령

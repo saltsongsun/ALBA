@@ -2017,8 +2017,10 @@ export async function nudgeWorkers(
     }
   }
   to = [...new Set(to)]
+  // ✏️ 정기 개선 2026-11-28 21:36: 대시보드 '종료 안 누름' 줄에서 보낸 근무 종료 버튼도 대시보드 그 카드로 (받을 사람·회사 확인은 위와 같음)
+  const toDash = from === 'dashboard' && (kind === 'clockin' || kind === 'clockout')
   const backTo =
-    from === 'dashboard' && kind === 'clockin'
+    toDash
       ? '/admin?from=today'
       : kind === 'sign' || kind === 'contract'
         ? `/admin/jobs/${jobId}?tab=docs`
@@ -2026,7 +2028,7 @@ export async function nudgeWorkers(
           ? `/admin/jobs/${jobId}?tab=pay`
           : `/admin/jobs/${jobId}?tab=att&date=${date}`
   // 대시보드에서 보냈으면 그 행사 카드로 돌아옴 (위로 튀지 않게)
-  const hash = from === 'dashboard' && kind === 'clockin' ? `#today-${jobId}` : ''
+  const hash = toDash ? `#today-${jobId}` : ''
   if (!to.length) redirect(`${backTo}&m=${encodeURIComponent('알릴 사람이 없어요.')}${hash}`)
   const [title, text] = {
     // 근무가 이미 시작됐거나 끝난 공고면 '근무 전에'가 아니라 '아직 서명 안 함'으로 (대시보드 '일했는데 서명 안 함'에서 보내는 알림 — 정기 개선 2026-11-23 14:35)

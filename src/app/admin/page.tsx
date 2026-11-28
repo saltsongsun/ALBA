@@ -5,7 +5,7 @@ import { myPushLevel } from '@/app/actions/push'
 import SlotBar from '@/components/SlotBar'
 import Icon, { type IconName } from '@/components/Icon'
 import Link from 'next/link'
-import { startedTodayOnly, workOver } from '@/lib/pay'
+import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
 import JobActions from '@/components/JobActions'
 import { InstallBanner } from '@/components/InstallGuide'
 import { decideApplication, decideSelected, holdApplication, holdSelected, issueDocsNow, nudgeWorkers, rejectWaiting, setJobStatus } from '@/app/actions/admin'
@@ -380,6 +380,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const todayIds = todayJobs.map((j) => j.id)
   // 기록 정정 요청을 받는 가장 이른 근무 날 (근무자 쪽과 같게 오늘 포함 FIX_DAYS일)
   const fixFrom = kstDate(new Date(Date.now() - (FIX_DAYS - 1) * 86_400_000))
+  // ✏️ 정기 개선 2026-11-28 21:36: 사람마다 바뀐 근무 시간(sched_*)이 있으면 그 종료 시각으로 '종료 지남'을 봄
+  type TodayAtt = { job_id: string; user_id: string; clock_out: string | null; sched_start: string | null; sched_end: string | null }
   const todayP = todayIds.length
     ? Promise.all([
         db()
@@ -388,14 +390,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           .in('job_id', todayIds)
           .eq('status', 'approved')
           .then((r) => must(r) as { job_id: string; user_id: string; available_dates: string[] | null }[]),
+        // ✏️ 정기 개선 2026-11-28 21:36: 근무 종료를 눌렀는지(clock_out)·사람마다 바뀐 근무 시간도 함께 — 종료 시각이 지났는데 아직 근무 중인 사람을 오늘 행사 카드에
         db()
           .from('attendance')
-          .select('job_id, user_id').eq('company_id', admin.companyId)
+          .select('job_id, user_id, clock_out, sched_start, sched_end').eq('company_id', admin.companyId)
           .in('job_id', todayIds)
           .eq('work_date', today)
-          .then((r) => must(r) as { job_id: string; user_id: string }[]),
+          .then((r) => must(r) as TodayAtt[]),
       ])
-    : Promise.resolve([[], []] as [{ job_id: string; user_id: string; available_dates: string[] | null }[], { job_id: string; user_id: string }[]])
+    : Promise.resolve([[], []] as [{ job_id: string; user_id: string; available_dates: string[] | null }[], TodayAtt[]])
   const started = (j: JobWithAppStatus) => kstAt(today, j.start_time) <= new Date()
 
   const group0 = <T,>(rows: T[], keyOf: (r: T) => string) => {
@@ -589,9 +592,27 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const nudgeN = (jobId: string) => (absentIds[jobId] ?? []).filter((u) => !toldOf.has(`${jobId}|${u}`)).length
   // 시작했는데(근무 시간 안) 아직 출근 기록이 없는 사람: 이름·번호 (대시보드에서 바로 전화 · 공고당 3명까지)
   const callJobs = todayJobs.filter((j) => started(j) && !workOver(j, today) && (absentIds[j.id]?.length ?? 0) > 0)
-  const callIds = [...new Set(callJobs.flatMap((j) => absentIds[j.id].slice(0, 3)))]
+  // ✏️ 정기 개선 2026-11-28 21:36: 오늘 종료 시각이 지났는데 아직 '근무 종료'를 안 누른 사람 (이 회사 · 오늘 행사 · 오늘 기록만)
+  // 오늘 행사 카드에서 이름을 눌러 바로 전화 · 앱으로 '근무 종료' 버튼을 한 번에 (출퇴근 탭 '근무 종료 버튼'과 같은 알림 · 받을 사람은 서버에서 다시 셈)
+  const overIds: Record<string, string[]> = {}
+  const overEnds: Record<string, Set<string>> = {}
+  // '보낼까요?' 숫자는 서버가 실제로 보내는 사람 수와 같게 (그 공고 오늘 근무 종료를 안 누른 모든 사람)
+  const openToday: Record<string, number> = {}
+  for (const a of todayAtts) {
+    const j = todayJobs.find((t) => t.id === a.job_id)
+    if (!j || a.clock_out) continue
+    openToday[a.job_id] = (openToday[a.job_id] ?? 0) + 1
+    const sh = shiftOf(j, a)
+    if (!workOver(sh, today)) continue
+    ;(overIds[a.job_id] ??= []).push(a.user_id)
+    ;(overEnds[a.job_id] ??= new Set()).add(hhmm(sh.end_time))
+  }
+  const overJobs = todayJobs.filter((j) => (overIds[j.id]?.length ?? 0) > 0)
+  // 종료 시각이 모두 같으면 'HH:MM 지남' (사람마다 다르면 시각 없이)
+  const overEnd = (jobId: string) => (overEnds[jobId]?.size === 1 ? [...overEnds[jobId]][0] : null)
+  const callIds = [...new Set([...callJobs.flatMap((j) => absentIds[j.id].slice(0, 3)), ...overJobs.flatMap((j) => overIds[j.id].slice(0, 3))])]
   // 이름·번호 + 오늘 '근무 시작 버튼'을 마지막으로 보낸 때 (이 회사 · 그 공고 문의함에서만 · 정기 개선 2026-11-26 09:35)
-  const [callRows, nudgedRows] = await Promise.all([
+  const [callRows, nudgedRows, overNudgedRows] = await Promise.all([
     callIds.length
       ? db()
           .from('users')
@@ -600,10 +621,13 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           .then((r) => (r.data ?? []) as { id: string; name: string; phone: string | null }[])
       : Promise.resolve([] as { id: string; name: string; phone: string | null }[]),
     Promise.all(callJobs.map((j) => lastNudgeAt(admin.companyId, j.id, '⏰ 출근 확인').then((at) => [j.id, at] as const).catch(() => [j.id, null] as const))),
+    // ✏️ 정기 개선 2026-11-28 21:36: 오늘 '근무 종료 버튼'을 마지막으로 보낸 때 (같은 머리말 · 이 회사 · 그 공고 문의함에서만)
+    Promise.all(overJobs.map((j) => lastNudgeAt(admin.companyId, j.id, '🏁 근무 종료 확인').then((at) => [j.id, at] as const).catch(() => [j.id, null] as const))),
   ])
   const callUsers = new Map(callRows.map((u) => [u.id, u]))
   // 오늘 보낸 것만 (어제 보낸 알림은 '보냄'으로 치지 않음)
   const nudgedAt = new Map(nudgedRows.filter(([, at]) => !!at && kstDate(at) === today).map(([id, at]) => [id, at as string]))
+  const overNudgedAt = new Map(overNudgedRows.filter(([, at]) => !!at && kstDate(at) === today).map(([id, at]) => [id, at as string]))
   // 공고 · 사람 · 근무 날마다 아직 답하지 않은 요청
   const fixWait = group0(fixMsgs, (m) => `${m.job_id}|${m.thread_user_id}|${fixDateOf(m.body, m.created_at)}`)
     .map((g) => pendingFix(g, fixDateOf(g[0].body, g[0].created_at)))
@@ -671,6 +695,16 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       icon: 'phone' as const,
       text: `미출근 · ${j.title}`,
       n: absentIds[j.id].length,
+      href: `#today-${j.id}`,
+      tone: 'text-rose-600',
+    })),
+    // ✏️ 정기 개선 2026-11-28 21:36: 오늘 종료 시각이 지났는데 '근무 종료'를 안 누른 사람 — 누르면 오늘 행사 카드로 (전화·근무 종료 버튼이 거기)
+    // (지난 날짜는 아래 '근무 종료 안 누름 · 공고 날짜' 줄이 출퇴근 탭으로 — 오늘은 아직 근무자가 직접 누를 수 있어서 카드로)
+    ...overJobs.map((j) => ({
+      key: `over-${j.id}`,
+      icon: 'flag' as const,
+      text: `근무 종료 안 누름 · ${j.title} 오늘`,
+      n: overIds[j.id].length,
       href: `#today-${j.id}`,
       tone: 'text-rose-600',
     })),
@@ -1564,6 +1598,52 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                         {nudgedAt.has(j.id) ? '다시 보내기' : '보내기'}
                       </ConfirmSubmit>
                     </form>
+                  </div>
+                )}
+                {/* ✏️ 정기 개선 2026-11-28 21:36: 종료 시각이 지났는데 아직 근무 종료를 안 누른 사람 — 이름을 누르면 전화 · 앱으로 '근무 종료' 버튼 (두 번 눌러 보냄 · 대시보드 그 카드로 돌아옴)
+                    아래 '행사 종료하기'(종료 시각으로 한꺼번에 종료)는 그대로 — 근무자가 직접 누르게 먼저 알릴 수 있게 */}
+                {overJobs.includes(j) && (
+                  <div className="space-y-2.5 border-t border-line pt-2.5" data-over-end>
+                    <div className="flex flex-wrap items-center gap-1.5" data-over-call>
+                      <span className="text-xs font-semibold whitespace-nowrap text-rose-600">
+                        종료 안 누름{overEnd(j.id) ? ` · ${overEnd(j.id)} 지남` : ''}
+                      </span>
+                      {overIds[j.id].slice(0, 3).map((id, i) => {
+                        const u = callUsers.get(id)
+                        return u?.phone ? (
+                          <a
+                            key={id}
+                            href={`tel:${u.phone}`}
+                            className="chip animate-pop gap-1 py-1 text-xs motion-reduce:animate-none"
+                            style={{ animationDelay: `${i * 40}ms` }}
+                            aria-label={`${u.name}에게 전화`}
+                          >
+                            <Icon name="phone" className="text-emerald-600" /> {u.name}
+                          </a>
+                        ) : null
+                      })}
+                      {overIds[j.id].length > 3 && (
+                        <Link href={`/admin/jobs/${j.id}?tab=att&date=${today}`} className="text-xs font-semibold text-brand-600">
+                          외 {overIds[j.id].length - 3}명 →
+                        </Link>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2" data-over-nudge>
+                      <span className="min-w-0 truncate text-xs text-sub">
+                        {overNudgedAt.has(j.id) ? (
+                          <span className="inline-block animate-pop font-semibold text-emerald-700 motion-reduce:animate-none" data-over-nudged>
+                            ✓ {kstTime(overNudgedAt.get(j.id)!)} 근무 종료 버튼 보냄
+                          </span>
+                        ) : (
+                          <>앱으로 근무 종료 버튼 보내기</>
+                        )}
+                      </span>
+                      <form action={nudgeWorkers.bind(null, j.id, 'clockout', today, 'dashboard')} className="shrink-0">
+                        <ConfirmSubmit className="btn-gray btn-sm" confirmText={`${openToday[j.id] ?? overIds[j.id].length}명에게 보낼까요?`} track="근무 종료 버튼(대시보드)">
+                          {overNudgedAt.has(j.id) ? '다시 보내기' : '보내기'}
+                        </ConfirmSubmit>
+                      </form>
+                    </div>
                   </div>
                 )}
                 {/* 지금 할 일 큰 버튼 (출석 체크 · 오늘 근무 마무리 · 행사 종료하기) */}
