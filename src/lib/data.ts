@@ -504,6 +504,41 @@ export async function lapsedWaiting(companyId: string, today: string): Promise<{
 }
 
 /**
+ * ✏️ 정기 개선 2026-11-29 00:36: 종료 안 누름 — 오늘 근무 종료 시각이 지났는데 아직 '근무 종료'를 안 누른 사람 수 (이 회사 자료만 · company_id).
+ * 관리자 홈 '오늘 진행 행사' 카드의 '종료 안 누름'과 같은 기준 (사람마다 바뀐 근무 시간이 있으면 그 종료 시각 · 오늘 기록만).
+ * 여러 회사를 맡은 관리자 홈의 다른 회사 칩에 씀 — 회사를 바꿔 보지 않아도 퇴근 처리가 남은 회사가 보이게
+ */
+export async function overEndNow(companyId: string, today: string, now = Date.now()): Promise<number> {
+  const jobs = (
+    must(
+      await db()
+        .from('jobs')
+        .select('id, status, start_date, end_date, start_time, end_time, company_id')
+        .eq('company_id', companyId)
+        .in('status', ['open', 'closed'])
+        .gte('end_date', today)
+        .lte('start_date', today),
+    ) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { company_id: string })[]
+  ).filter((j) => j.company_id === companyId && (j.status === 'open' || j.status === 'closed') && j.start_date <= today && j.end_date >= today)
+  if (!jobs.length) return 0
+  const byId = new Map(jobs.map((j) => [j.id, j]))
+  const atts = must(
+    await db()
+      .from('attendance')
+      .select('job_id, user_id, work_date, clock_out, sched_start, sched_end, company_id')
+      .eq('company_id', companyId)
+      .eq('work_date', today)
+      .is('clock_out', null)
+      .in('job_id', [...byId.keys()])
+      .limit(2000),
+  ) as { job_id: string; user_id: string; work_date: string; clock_out: string | null; sched_start: string | null; sched_end: string | null; company_id: string }[]
+  return atts.filter((a) => {
+    const j = byId.get(a.job_id)
+    return !!j && a.company_id === companyId && a.work_date === today && !a.clock_out && workOver(shiftOf(j, a), today, now)
+  }).length
+}
+
+/**
  * 여러 회사를 맡은 관리자: 지금 보는 회사 말고 다른 회사에 쌓인 일 — 새 문의(n) + 확정을 기다리는 지원자(waiting)
  * + 오늘 진행하는 행사(today) · 내일 시작하는 행사(tomorrow) + 끝난 행사인데 결과를 못 들은 대기 지원자(lapsed).
  * 회사는 이 관리자가 속한 곳(companies)만 봄 · 12곳까지 · 아무것도 없으면 뺌 (대시보드 안내·회사 고르기 표시)
@@ -514,14 +549,14 @@ export async function otherCompaniesTodo(
   currentId: string,
   /** 관리자 홈에서만: 약속한 정산일이 오늘이거나 지났는데 지급 전인 근무자 수 · 서명 없이 근무한 사람 수 (메뉴의 회사 바꾸기에서는 묻지 않음 — 화면마다 느려지지 않게) */
   withPay = false,
-): Promise<{ id: string; name: string; n: number; waiting: number; today: number; tomorrow: number; unsigned: number; lapsed: number; payLate: number; join: number; worked: number; nodoc: number; absent: number }[]> {
+): Promise<{ id: string; name: string; n: number; waiting: number; today: number; tomorrow: number; unsigned: number; lapsed: number; payLate: number; join: number; worked: number; nodoc: number; absent: number; overEnd: number }[]> {
   const others = companies.filter((c) => c.id !== currentId).slice(0, 12)
   if (!others.length) return []
   const today = kstDate()
   const tomorrow = kstDate(new Date(Date.now() + 86_400_000))
   const rows = await Promise.all(
     others.map(async (c) => {
-      const [n, now, lapsed, payLate, join, worked, nodoc, absent] = await Promise.all([
+      const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd] = await Promise.all([
         unreadForAdmins(c.id).catch(() => 0),
         companyNow(c.id, today, tomorrow).catch(() => ({ waiting: 0, today: 0, tomorrow: 0, unsigned: 0, pendingKeys: new Set<string>() })),
         lapsedWaiting(c.id, today).then(
@@ -551,13 +586,15 @@ export async function otherCompaniesTodo(
         withPay ? noDocsSoon(c.id, today, tomorrow).catch(() => 0) : 0,
         // 관리자 홈에서만: 그 회사 오늘 행사가 시작했는데 아직 안 온 확정자 (회사를 바꾸면 '오늘 진행 행사' 카드에서 전화·근무 시작 버튼) — 정기 개선 2026-11-26 11:35
         withPay ? absentNow(c.id, today).catch(() => 0) : 0,
+        // ✏️ 정기 개선 2026-11-29 00:36: 관리자 홈에서만 · 그 회사 오늘 종료 시각이 지났는데 근무 종료를 안 누른 사람 (회사를 바꾸면 '근무 종료 안 누름 · 공고 오늘' 할 일)
+        withPay ? overEndNow(c.id, today).catch(() => 0) : 0,
       ])
       const { pendingKeys, ...counts } = now
       const workedN = worked.filter((w) => !pendingKeys.has(`${w.job_id}|${w.user_id}`)).length
-      return { id: c.id, name: c.name, n, ...counts, lapsed, payLate, join, worked: workedN, nodoc, absent }
+      return { id: c.id, name: c.name, n, ...counts, lapsed, payLate, join, worked: workedN, nodoc, absent, overEnd }
     }),
   )
-  return rows.filter((c) => c.n > 0 || c.waiting > 0 || c.today > 0 || c.tomorrow > 0 || c.lapsed > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.absent > 0)
+  return rows.filter((c) => c.n > 0 || c.waiting > 0 || c.today > 0 || c.tomorrow > 0 || c.lapsed > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.absent > 0 || c.overEnd > 0)
 }
 
 /**

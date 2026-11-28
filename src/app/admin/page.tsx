@@ -643,7 +643,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     ...otherTodo.map((c) => ({ ...c, joined: joined.includes(c.id) })),
     ...admin.companies
       .filter((c) => c.id !== admin.companyId && joined.includes(c.id) && !otherTodo.some((o) => o.id === c.id))
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, joined: true })),
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -1193,7 +1193,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-brand-50 px-4 py-3 text-sm" data-other-companies>
           <span className="font-semibold text-brand-700">
             <Icon name="building" />{' '}
-            {otherUnread.some((c) => c.absent > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0)
+            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0)
               ? '다른 회사에 확인할 일'
               : otherUnread.some((c) => c.n > 0)
                 ? '다른 회사에 새 문의'
@@ -1222,6 +1222,13 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                       <span className="relative inline-flex size-1.5 rounded-full bg-rose-500" />
                     </span>
                     미출근 <b className="text-rose-600">{c.absent}</b>
+                  </span>
+                )}
+                {/* ✏️ 정기 개선 2026-11-29 00:36: 그 회사 오늘 종료 시각이 지났는데 근무 종료를 안 누른 사람 (회사를 바꾸면 '근무 종료 안 누름 · 공고 오늘' 할 일 → 오늘 행사 카드의 전화·근무 종료 버튼)
+                    처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) */}
+                {c.overEnd > 0 && (
+                  <span className="shrink-0 animate-pop whitespace-nowrap motion-reduce:animate-none" data-other-overend>
+                    종료 안 누름 <b className="text-rose-600">{c.overEnd}</b>
                   </span>
                 )}
                 {/* 내가 대표인 그 회사에 승인을 기다리는 관리자 가입 신청 (회사를 바꾸면 '관리자 가입 신청 · 승인해 주세요' 할 일 → 관리자 목록) — 정기 개선 2026-11-23 03:35 */}
@@ -1269,7 +1276,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                 )}
                 {/* 그 회사에서 오늘 진행하는 행사 · (오늘 것이 없으면) 내일 시작하는 행사 — 회사를 바꿔 보지 않아도 놓치지 않게
                     '미출근'이 보이면 오늘 행사가 있다는 뜻이라 줄임 (칩이 길어져 회사 이름이 잘리지 않게 · 정기 개선 2026-11-26 11:35) */}
-                {c.absent > 0 ? null : c.today > 0 ? (
+                {c.absent > 0 || c.overEnd > 0 ? null : c.today > 0 ? (
                   <span className="shrink-0 whitespace-nowrap" data-other-today>
                     오늘 행사 <b className="text-emerald-600">{c.today}</b>
                   </span>

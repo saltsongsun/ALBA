@@ -176,14 +176,16 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
       <div key={ws} className="grid animate-[rise_0.25s_var(--ease-spring)_both] grid-cols-2 gap-3" data-weekly-tiles>
         <a href="#weekly-jobs" className="card-link min-w-0 px-4 py-3" data-weekly-tile="labor">
           <p className="truncate text-xs font-semibold text-mute">예상 인건비 ›</p>
-          <p className="truncate text-[22px] leading-tight font-extrabold tabular-nums">
+          {/* ✏️ 정기 개선 2026-11-29 00:36: 0원이면 흐리게 (꼭 필요한 숫자만 크게 · 없는 금액이 눈에 띄지 않게) */}
+          <p className={`truncate text-[22px] leading-tight font-extrabold tabular-nums transition-colors duration-200 ${labor + holidayWon === 0 ? 'text-mute' : ''}`} data-weekly-zero={labor + holidayWon === 0 || undefined}>
             <LiveNumber value={labor + holidayWon} countUp />
             <span className="text-sm font-bold">원</span>
           </p>
         </a>
         <a href="#weekly-people" className="card-link min-w-0 px-4 py-3" data-weekly-tile="holiday">
           <p className="truncate text-xs font-semibold text-mute">주휴수당 · {holiday.length}명 ›</p>
-          <p className="truncate text-[22px] leading-tight font-extrabold text-emerald-700 tabular-nums">
+          {/* ✏️ 정기 개선 2026-11-29 00:36: 주휴 대상이 없어 0원이면 초록 대신 흐리게 (받을 돈처럼 보이지 않게) */}
+          <p className={`truncate text-[22px] leading-tight font-extrabold tabular-nums transition-colors duration-200 ${holidayWon === 0 ? 'text-mute' : 'text-emerald-700'}`} data-weekly-zero={holidayWon === 0 || undefined}>
             <LiveNumber value={holidayWon} countUp />
             <span className="text-sm font-bold">원</span>
           </p>
