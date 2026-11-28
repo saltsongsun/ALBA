@@ -181,7 +181,13 @@ export function ClockPanel({
   askSeen = null,
   startAt,
   paidFrom,
+  outAskedAt = null,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-11-29 02:36: 종료 시각이 지난 뒤 담당자가 이 공고로 '🏁 근무 종료 확인'을 보냈으면 그 시각 (HH:MM · 오늘 출근한 뒤에 온 것만)
+   * 근무 종료 안내 상자에 '담당자가 근무 종료를 기다려요 · HH:MM' — 알림을 놓쳐도 화면에서 바로 보이게
+   */
+  outAskedAt?: string | null
   /**
    * '일찍 누른 출근은 시작 시각부터 인정' 공고: 급여를 세기 시작하는 시각(HH:MM).
    * 근무 중이면 '급여는 HH:MM부터 계산돼요' · 일찍 누를 때 묻는 안내에도 한 줄 (일찍 와서 누른 시간까지 받는 줄 알지 않게)
@@ -467,6 +473,12 @@ export function ClockPanel({
             </b>
             <span className="block text-xs">끝났으면 근무 종료를 눌러 주세요</span>
             <span className="block text-xs text-amber-800/80">넘은 시간은 확인 뒤 급여에 들어가요</span>
+            {/* ✏️ 정기 개선 2026-11-29 02:36: 담당자가 근무 종료 버튼을 보냈으면 그 시각 (0.25초 톡 · 움직임 줄이기면 없음) */}
+            {outAskedAt && (
+              <span className="mt-1 block animate-pop text-xs font-bold text-rose-700 [animation-duration:250ms] motion-reduce:animate-none" data-out-asked>
+                담당자가 근무 종료를 기다려요 · {outAskedAt}
+              </span>
+            )}
           </span>
         </p>
       )}

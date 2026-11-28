@@ -31,7 +31,7 @@ import { switchCompany } from '@/app/actions/company'
 import { db, must } from '@/lib/db'
 import { recruitText, scheduleText } from '@/lib/docs'
 import { fullAhead, JOB_WITH_APP_DATES } from '@/lib/fullness'
-import { FIX_DAYS, fixDateOf, isComing, isFullTimeAsk, parseLate, pendingFix, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals'
+import { FIX_DAYS, fixDateOf, isComing, isFullTimeAsk, OUT_ASK_HEAD, parseLate, pendingFix, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-29 02:36: OUT_ASK_HEAD
 import { pushPublicKey } from '@/lib/push'
 import { requireAdmin, siteOrigin } from '@/lib/session'
 import { missingSetup } from '@/lib/setup'
@@ -622,12 +622,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       : Promise.resolve([] as { id: string; name: string; phone: string | null }[]),
     Promise.all(callJobs.map((j) => lastNudgeAt(admin.companyId, j.id, '⏰ 출근 확인').then((at) => [j.id, at] as const).catch(() => [j.id, null] as const))),
     // ✏️ 정기 개선 2026-11-28 21:36: 오늘 '근무 종료 버튼'을 마지막으로 보낸 때 (같은 머리말 · 이 회사 · 그 공고 문의함에서만)
-    Promise.all(overJobs.map((j) => lastNudgeAt(admin.companyId, j.id, '🏁 근무 종료 확인').then((at) => [j.id, at] as const).catch(() => [j.id, null] as const))),
+    // ✏️ 정기 개선 2026-11-29 02:36: 받은 사람·읽었는지도 함께 (lastNudge · '✓ HH:MM 근무 종료 버튼 보냄 · 읽음 n/m')
+    Promise.all(overJobs.map((j) => lastNudge(admin.companyId, j.id, OUT_ASK_HEAD).then((x) => [j.id, x?.at ?? null, x?.to ?? []] as const).catch(() => [j.id, null, []] as const))),
   ])
   const callUsers = new Map(callRows.map((u) => [u.id, u]))
   // 오늘 보낸 것만 (어제 보낸 알림은 '보냄'으로 치지 않음)
   const nudgedAt = new Map(nudgedRows.filter(([, at]) => !!at && kstDate(at) === today).map(([id, at]) => [id, at as string]))
   const overNudgedAt = new Map(overNudgedRows.filter(([, at]) => !!at && kstDate(at) === today).map(([id, at]) => [id, at as string]))
+  // ✏️ 정기 개선 2026-11-29 02:36: 그때 보낸 사람 중 읽은 사람 (오늘 보낸 것만)
+  const overNudgedRead = new Map(overNudgedRows.filter(([, at]) => !!at && kstDate(at) === today).map(([id, , to]) => [id, { read: to.filter((t) => t.read).length, n: to.length }]))
   // 공고 · 사람 · 근무 날마다 아직 답하지 않은 요청
   const fixWait = group0(fixMsgs, (m) => `${m.job_id}|${m.thread_user_id}|${fixDateOf(m.body, m.created_at)}`)
     .map((g) => pendingFix(g, fixDateOf(g[0].body, g[0].created_at)))
@@ -1641,9 +1644,18 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                           <span className="inline-block animate-pop font-semibold text-emerald-700 motion-reduce:animate-none" data-over-nudged>
                             ✓ {kstTime(overNudgedAt.get(j.id)!)} 근무 종료 버튼 보냄
                           </span>
-                        ) : (
-                          <>앱으로 근무 종료 버튼 보내기</>
-                        )}
+                        ) : null}
+                        {/* ✏️ 정기 개선 2026-11-29 02:36: 받은 사람 중 몇 명이 읽었는지 (다 읽으면 초록 · 숫자가 바뀌면 톡 0.25초 · 움직임 줄이기면 없음) */}
+                        {overNudgedAt.has(j.id) && (overNudgedRead.get(j.id)?.n ?? 0) > 0 ? (
+                          <span
+                            key={overNudgedRead.get(j.id)!.read}
+                            className={`ml-1 inline-block animate-pop font-semibold whitespace-nowrap [animation-duration:250ms] motion-reduce:animate-none ${overNudgedRead.get(j.id)!.read >= overNudgedRead.get(j.id)!.n ? 'text-emerald-700' : 'text-sub'}`}
+                            data-over-read
+                          >
+                            · 읽음 {overNudgedRead.get(j.id)!.read}/{overNudgedRead.get(j.id)!.n}
+                          </span>
+                        ) : null}
+                        {overNudgedAt.has(j.id) ? null : <>앱으로 근무 종료 버튼 보내기</>}
                       </span>
                       <form action={nudgeWorkers.bind(null, j.id, 'clockout', today, 'dashboard')} className="shrink-0">
                         <ConfirmSubmit className="btn-gray btn-sm" confirmText={`${openToday[j.id] ?? overIds[j.id].length}명에게 보낼까요?`} track="근무 종료 버튼(대시보드)">

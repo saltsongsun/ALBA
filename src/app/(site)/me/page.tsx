@@ -34,7 +34,7 @@ import { AckButton, AckMark, ChangeRows, type Notice } from '@/components/Notice
 import { calcDay, workingToday, OT_ASK_MIN, scheduledEnd, settle, shiftOf, roundCut } from '@/lib/pay'
 import { pushPublicKey } from '@/lib/push'
 import { requireUser } from '@/lib/session'
-import { isComing, isFullTimeAsk, parseFix, parseLate, pendingFix, SHIFT_ASK_HEAD, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-28 01:35: SHIFT_ASK_HEAD
+import { isComing, isFullTimeAsk, OUT_ASK_HEAD, parseFix, parseLate, pendingFix, SHIFT_ASK_HEAD, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-28 01:35: SHIFT_ASK_HEAD · 2026-11-29 02:36: OUT_ASK_HEAD
 import WaitNoteLine from '@/components/WaitNoteLine'
 import PaydayLine from '@/components/PaydayLine'
 import { workerPaydays } from '@/lib/worker-payday'
@@ -1217,6 +1217,11 @@ export default async function MePage(props: PageProps<'/me'>) {
                         gpsRequired={job.gps_required}
                         serverNow={Date.now()}
                         paidFrom={paidFromOf(job, open)}
+                        // ✏️ 정기 개선 2026-11-29 02:36: 오늘 출근한 뒤 이 공고 담당자가 보낸 '🏁 근무 종료 확인' (가장 최근 것 · 내 문의함 최근 30개 안)
+                        outAskedAt={(() => {
+                          const m = adminJobMsgs.find((x) => x.job_id === job.id && x.body.startsWith(OUT_ASK_HEAD) && x.created_at > open.clock_in)
+                          return m ? kstTime(m.created_at) : null
+                        })()}
                       />
                       {docsLeft > 0 && (
                         <Link
