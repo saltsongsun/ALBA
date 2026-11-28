@@ -10,6 +10,7 @@ import { db, must } from '@/lib/db'
 import { requireSuper } from '@/lib/session'
 import { companyRatings } from '@/lib/community'
 import { kstDate } from '@/lib/time'
+import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-11-29 04:36
 
 export const metadata: Metadata = { title: '회사 관리' }
 
@@ -121,6 +122,18 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
                     {c.verified === false && <span className="badge ml-1.5 bg-amber-50 align-middle text-amber-700">확인 전</span>}
                   </h2>
                   <p className="text-sm text-sub">{[c.ceo_name && `대표 ${c.ceo_name}`, c.business_no].filter(Boolean).join(' · ') || '회사 정보는 회사 설정에서'}</p>
+                  {/* ✏️ 정기 개선 2026-11-29 04:36: 확인 전 회사는 사업자등록번호를 국세청 계산법으로 미리 점검 (회사 설정 칸과 같은 기준)
+                      '확인 완료' 전에 잘못 친 번호·지어낸 번호가 눈에 띄게 — 맞으면 초록 한 마디, 다르면 빨강, 없으면 노랑 (0.25초 톡 · 움직임 줄이기면 없음) */}
+                  {c.verified === false && c.active && (
+                    <p
+                      className={`mt-0.5 inline-block animate-pop text-xs font-semibold [animation-duration:250ms] motion-reduce:animate-none ${
+                        !c.business_no ? 'text-amber-700' : isBizNo(c.business_no) ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                      data-company-bizno={!c.business_no ? 'none' : isBizNo(c.business_no) ? 'ok' : 'bad'}
+                    >
+                      {!c.business_no ? '사업자등록번호 없음 · 연락해서 받아 주세요' : isBizNo(c.business_no) ? '✓ 번호 형식 맞음' : '번호 형식이 달라요 · 사업자등록증과 맞춰 보세요'}
+                    </p>
+                  )}
                   {c.verified === false && (c.contact_name || c.contact_phone) && (
                     <>
                       <p className="text-sm text-sub">{[c.contact_name && `담당 ${c.contact_name}`, `가입 ${c.created_at.slice(0, 10)}`].filter(Boolean).join(' · ')}</p>
@@ -142,7 +155,11 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
                   )}
                   {c.verified === false && c.active && (
                     <form action={setCompanyVerified.bind(null, c.id, true)}>
-                      <ConfirmSubmit className="chip-primary" confirmText="확인할까요? 전체 회원 명단이 열려요">
+                      {/* ✏️ 정기 개선 2026-11-29 04:36: 번호가 없거나 형식이 다르면 누를 때 한 번 더 그 말을 (맞으면 예전 문구 그대로) */}
+                      <ConfirmSubmit
+                        className="chip-primary"
+                        confirmText={c.business_no && isBizNo(c.business_no) ? '확인할까요? 전체 회원 명단이 열려요' : c.business_no ? '번호 형식이 달라요 · 그래도 확인할까요?' : '번호가 없어요 · 그래도 확인할까요?'}
+                      >
                         확인 완료
                       </ConfirmSubmit>
                     </form>
@@ -166,7 +183,10 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
                 ).map(([k, v]) => (
                   <div key={k} className="min-w-0">
                     <dt className="text-xs text-mute">{k}</dt>
-                    <dd className="truncate font-bold tabular-nums">{v}</dd>
+                    {/* ✏️ 정기 개선 2026-11-29 04:36: 0건·0명·'-'은 흐리게 (꼭 필요한 숫자만 진하게 · 새 회사 카드가 0으로 가득해 보이지 않게) */}
+                    <dd className={`truncate font-bold tabular-nums ${/^(0(건|명)|-)$/.test(v) ? 'text-mute' : ''}`} data-company-stat-zero={/^(0(건|명)|-)$/.test(v) || undefined}>
+                      {v}
+                    </dd>
                   </div>
                 ))}
               </dl>

@@ -71,7 +71,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
 
   // ── 4. 먼저온행사 확인 완료 → 기다리는 묶음에서 빠지고 안내는 1곳
   await w1.getByRole('button', { name: '확인 완료' }).click()
-  await w1.getByRole('button', { name: '확인할까요? 전체 회원 명단이 열려요' }).click()
+  // ✏️ 정기 개선 2026-11-29 04:36: 번호 형식이 다르면 '번호 형식이 달라요 · 그래도 확인할까요?'로 물음 (이 테스트 회사는 기본 회사 번호를 씀) — 두 번 누르는 흐름은 같음
+  await w1.getByRole('button', { name: /확인할까요\?/ }).click()
   await a.waitForLoadState('networkidle')
   await a.waitForTimeout(400)
   await go()
