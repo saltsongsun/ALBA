@@ -38,6 +38,7 @@ import { missingSetup } from '@/lib/setup'
 import { ago, companyReviews } from '@/lib/community'
 import { companyWorkerIds } from '@/lib/company'
 import StartsIn from '@/components/StartsIn'
+import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-11-29 06:36
 import NewsNote from '@/components/NewsNote'
 import { won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
@@ -1127,6 +1128,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // 공고를 한 번도 안 올린 새 회사: 0만 있는 숫자 칸과 '오늘 행사 없음'·'확정 대기 없음' 빈 칸은 빼고 '시작하기'에 집중
   // (같은 '아직 없어요'를 여러 번 보여 주지 않게 · 공고 칸의 '새 공고 등록' 하나만 남김)
   const fresh = jobsEver === 0
+  // ✏️ 정기 개선 2026-11-29 06:36: 확인 전 회사 — 운영자가 확인할 때 보는 두 가지 (사업자등록번호를 국세청 계산법으로 · 문의 연락처로 전화)
+  // 회사 관리 화면의 점검 줄과 같은 기준 · 비었거나 다르면 그 칸으로 바로 (회사 설정 #칸)
+  const verifyChecks = admin.companyVerified
+    ? []
+    : ([
+        { key: 'business_no', label: '사업자등록번호', state: !settings.business_no ? 'empty' : isBizNo(settings.business_no) ? 'ok' : 'bad' },
+        { key: 'contact_phone', label: '문의 연락처', state: settings.contact_phone ? 'ok' : 'empty' },
+      ] as const)
+  const verifyReady = verifyChecks.filter((c) => c.state === 'ok').length
 
   return (
     <div className="space-y-5">
@@ -1136,16 +1146,42 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       {/* 직접 가입해 확인 전인 회사: 무엇이 되고 무엇이 확인 뒤에 열리는지 */}
       {!admin.companyVerified && (
         // 한 줄로 짧게 (되는 것) · 눌러서 자세히 (확인 뒤에 열리는 것 · 끝나면 알림)
-        <details className="rounded-2xl bg-amber-50 text-sm text-amber-900 ring-1 ring-amber-200/70" data-unverified>
+        // ✏️ 정기 개선 2026-11-29 06:36: group · 펼치면 내용이 0.25초 내려옴 (움직임 줄이기면 바로) + 확인 준비 상태 배지 · 빨리 확인받는 데 필요한 두 가지
+        <details className="group rounded-2xl bg-amber-50 text-sm text-amber-900 ring-1 ring-amber-200/70" data-unverified>
           <summary className="cursor-pointer px-4 py-3">
-            <b className="font-bold">🔒 회사 확인 중이에요</b>
+            <span className="inline-flex w-[calc(100%-1.25em)] items-center justify-between gap-2 align-top">
+              <b className="font-bold">🔒 회사 확인 중이에요</b>
+              {/* 확인 준비: 두 가지가 다 맞으면 초록 '✓ 준비 끝' · 아니면 '준비 n/2' (0.25초 톡) */}
+              <span
+                className={`shrink-0 animate-pop rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap [animation-duration:250ms] motion-reduce:animate-none ${verifyReady === verifyChecks.length ? 'bg-emerald-100 text-emerald-700' : 'bg-white text-amber-700 ring-1 ring-amber-200'}`}
+                data-verify-ready={`${verifyReady}/${verifyChecks.length}`}
+              >
+                {verifyReady === verifyChecks.length ? '✓ 준비 끝' : `준비 ${verifyReady}/${verifyChecks.length}`}
+              </span>
+            </span>
             <span className="mt-0.5 block pl-[1em] text-[13px] text-amber-900/85">공고·확정·서류·출퇴근·정산은 지금 바로 돼요</span>
           </summary>
-          <div className="space-y-1.5 border-t border-amber-200/70 px-4 py-3">
+          <div className="space-y-1.5 border-t border-amber-200/70 px-4 py-3 group-open:animate-slide-down group-open:[animation-duration:250ms] motion-reduce:group-open:animate-none">
             <p>
               확인 뒤에 열려요 · <b>해피워크 전체 회원 명단</b>(다른 회사에 지원한 사람까지) · 번호로 직접 추가
             </p>
             <p className="text-[13px] text-amber-900/85">확인이 끝나면 휴대폰 알림으로 알려 드려요. 아래에서 알림을 켜 두세요.</p>
+            {/* ✏️ 정기 개선 2026-11-29 06:36: 빨리 확인받으려면 — 운영자가 보는 두 가지 (맞으면 ✓ · 비었거나 다르면 그 칸으로) */}
+            <div className="mt-1 space-y-1 rounded-xl bg-white/70 px-3 py-2" data-verify-checks>
+              <p className="text-[13px] font-semibold">빨리 확인받으려면 · 운영자가 이 정보로 확인해요</p>
+              {verifyChecks.map((c) => (
+                <p key={c.key} className="flex items-center justify-between gap-2 text-[13px]" data-verify-check={c.key} data-verify-state={c.state}>
+                  <span className="min-w-0 truncate">{c.label}</span>
+                  {c.state === 'ok' ? (
+                    <span className="shrink-0 font-semibold whitespace-nowrap text-emerald-700">✓ {c.key === 'business_no' ? '형식 맞음' : '있음'}</span>
+                  ) : (
+                    <Link href={`/admin/settings#${c.key}`} className={`tap shrink-0 font-semibold whitespace-nowrap ${c.state === 'bad' ? 'text-rose-600' : 'text-amber-700'}`}>
+                      {c.state === 'bad' ? '형식이 달라요 · 고치기 ›' : '비어 있어요 · 채우기 ›'}
+                    </Link>
+                  )}
+                </p>
+              ))}
+            </div>
           </div>
         </details>
       )}
