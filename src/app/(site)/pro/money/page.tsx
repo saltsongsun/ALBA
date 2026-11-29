@@ -123,7 +123,10 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
       <section className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl bg-brand-50 px-4 py-3">
           <p className="text-xs font-semibold text-brand-700">받을 대금 {unpaid.length}건</p>
-          <p className="text-lg font-extrabold whitespace-nowrap text-brand-700 tabular-nums">{won(sum(unpaid))}</p>
+          {/* ✏️ 정기 개선 2026-11-30 01:36: 0원이면 흐리게 (값은 그대로 · 다른 화면의 0원과 같게) */}
+          <p className={`text-lg font-extrabold whitespace-nowrap tabular-nums ${unpaid.length ? 'text-brand-700' : 'text-brand-700/40'}`} data-money-zero={unpaid.length ? undefined : ''}>
+            {won(sum(unpaid))}
+          </p>
           {late.length > 0 && (
             <p className="text-xs font-semibold whitespace-nowrap text-rose-600" data-pay-late>
               지급일 지난 {late.length}건
@@ -132,7 +135,9 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
         </div>
         <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-line">
           <p className="text-xs font-semibold text-mute">받은 대금 {paid.length}건</p>
-          <p className="text-lg font-extrabold whitespace-nowrap tabular-nums">{won(sum(paid))}</p>
+          <p className={`text-lg font-extrabold whitespace-nowrap tabular-nums ${paid.length ? '' : 'text-mute'}`} data-money-zero={paid.length ? undefined : ''}>
+            {won(sum(paid))}
+          </p>
         </div>
       </section>
 
