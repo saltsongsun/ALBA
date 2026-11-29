@@ -40,7 +40,8 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       <SiteHeader />
       {/* 아래 여백 = 아래 탭 높이 + 16px (키보드가 올라와 탭이 숨으면 함께 줄어 입력칸이 키보드 바로 위에) */}
       <main className={`mx-auto max-w-xl px-4 pt-5 ${user ? 'pb-[calc(var(--tabbar-space)+16px)] sm:pb-16' : 'pb-16'}`}>
-        {overdue && <ClockOutPrompt endText={overdue.endText} title={overdue.title} />}
+        {/* ✏️ 정기 개선 2026-11-29 08:36: 담당자가 근무 종료 버튼을 보냈으면 그 시각도 (askedAt · askedIso) */}
+        {overdue && <ClockOutPrompt endText={overdue.endText} title={overdue.title} askedAt={overdue.askedAt} askedIso={overdue.askedIso} />}
         {children}
       </main>
       {user && <BottomNav unread={unread} todo={todo} communityNew={cmNew} mode={user.role === 'admin' ? 'worker' : user.memberType} />}

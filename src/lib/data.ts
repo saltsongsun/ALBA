@@ -6,8 +6,8 @@ import { workerRoomUnreadTotal } from './room'
 import { APP_NAME } from './brand'
 import { clientInfo } from './session'
 import { calcDay, scheduledEnd, settle, shiftOf, workOver } from './pay'
-import { fmtDate, kstAt, kstDate } from './time'
-import { isQuietNotice, needsReply, paidAfterAsk, parsePayday, SIGNAL } from './signals'
+import { fmtDate, kstAt, kstDate, kstTime } from './time'
+import { isQuietNotice, needsReply, OUT_ASK_HEAD, paidAfterAsk, parsePayday, SIGNAL } from './signals'
 import { paydayDate, paydayGuess } from './payday'
 import type { Application, Attendance, CompanySettings, Job, Settings } from './types'
 
@@ -684,19 +684,40 @@ export async function wageTotals(companyId: string, jobs: Job[]): Promise<Record
  * 예정 종료 시각이 지났는데 아직 '근무 중'인 내 기록 (어느 화면에서든 근무 종료를 누르라고 알려 주려고).
  * 없으면 null · 머리글·아래쪽 안내가 같은 요청에서 한 번만 읽도록 cache
  */
-export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: string; title: string } | null> => {
+export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: string; title: string; askedAt?: string | null; askedIso?: string | null } | null> => {
   const { data } = await db()
     .from('attendance')
-    .select('work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time)')
+    // ✏️ 정기 개선 2026-11-29 08:36: job_id·clock_in도 (담당자가 그 공고로 '근무 종료 버튼'을 보냈는지 찾으려고)
+    .select('job_id, clock_in, work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time)')
     .eq('user_id', userId)
     .is('clock_out', null)
     .order('clock_in', { ascending: false })
     .limit(1)
-  const a = ((data ?? []) as unknown as (Pick<Attendance, 'work_date' | 'clock_out' | 'sched_start' | 'sched_end'> & { job: Pick<Job, 'title' | 'start_time' | 'end_time'> | null })[]).find((r) => !r.clock_out)
+  const a = ((data ?? []) as unknown as (Pick<Attendance, 'job_id' | 'clock_in' | 'work_date' | 'clock_out' | 'sched_start' | 'sched_end'> & { job: Pick<Job, 'title' | 'start_time' | 'end_time'> | null })[]).find((r) => !r.clock_out)
   if (!a?.job) return null
   const shift = shiftOf(a.job, a)
   if (scheduledEnd(shift, a.work_date).getTime() > Date.now()) return null
-  return { endText: shift.end_time.slice(0, 5), title: a.job.title }
+  // ✏️ 정기 개선 2026-11-29 08:36: 출근한 뒤 이 공고 담당자가 보낸 '🏁 근무 종료 확인' (가장 최근 것 · 내 문의함에서만 · 못 읽으면 없이)
+  // 어느 화면에서든 위 안내에 '담당자가 근무 종료를 기다려요 · HH:MM' · '나중에'로 숨겼어도 그 뒤에 온 안내면 다시 보임
+  const asked = a.job_id
+    ? await Promise.resolve(
+        db()
+          .from('messages')
+          .select('body, created_at, job_id, thread_user_id')
+          .eq('thread_user_id', userId)
+          .eq('job_id', a.job_id)
+          .eq('from_admin', true)
+          .order('created_at', { ascending: false })
+          .limit(20),
+      )
+        .then((r) =>
+          ((r.data ?? []) as { body: string; created_at: string; job_id: string; thread_user_id: string }[])
+            .filter((m) => m.thread_user_id === userId && m.job_id === a.job_id && m.body.startsWith(OUT_ASK_HEAD) && m.created_at > a.clock_in)
+            .sort((x, y) => y.created_at.localeCompare(x.created_at))[0],
+        )
+        .catch(() => undefined)
+    : undefined
+  return { endText: shift.end_time.slice(0, 5), title: a.job.title, askedAt: asked ? kstTime(asked.created_at) : null, askedIso: asked?.created_at ?? null }
 })
 
 /**
