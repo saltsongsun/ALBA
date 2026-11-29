@@ -25,6 +25,8 @@ import { SIGNAL } from '@/lib/signals'
 // ✏️ 정기 개선 2026-11-29 12:36: 명단이 비었을 때 공고 모음 링크 공유 · 지원받는 공고 수 (공고 화면과 같은 기준)
 import { ShareButton } from '@/components/ui'
 import { workOver } from '@/lib/pay'
+// ✏️ 정기 개선 2026-11-29 14:36: 관리자 명부에서 대표 관리자가 바로 초대 (회사 설정과 같은 초대 코드)
+import { fmtJoinCode, joinCodeOf } from '@/lib/joinCode'
 
 export const metadata: Metadata = { title: '근무자' }
 
@@ -95,7 +97,19 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
   }
   if (!(await rosterViewAllowed(admin, 'list'))) return <RosterTooMany />
   const members = await membersP
-  if (sp.view === 'admins') return <AdminRoster me={admin.id} members={members} m={typeof sp.m === 'string' ? sp.m : undefined} seconds={rosterLeft} />
+  // ✏️ 정기 개선 2026-11-29 14:36: 대표 관리자인지 · 회사 (관리자 명부의 초대·가입 신청 줄은 대표 관리자에게만 — 회사 설정 '관리자' 칸과 같은 기준)
+  if (sp.view === 'admins')
+    return (
+      <AdminRoster
+        me={admin.id}
+        members={members}
+        m={typeof sp.m === 'string' ? sp.m : undefined}
+        seconds={rosterLeft}
+        owner={admin.isSuper || admin.companies.find((c) => c.id === admin.companyId)?.role === 'owner'}
+        companyId={admin.companyId}
+        companyName={admin.companyName}
+      />
+    )
   const q = typeof sp.q === 'string' ? sp.q.trim().slice(0, 30) : ''
   // 가입한 근무자는 모든 회사 공용 → 목록은 가입 회원 전체 (다른 회사 관리자·외주 업체 계정은 빼고).
   // 근무일수·평가는 이 회사 기록만, 주민번호·계좌 같은 민감 정보는 이 회사에 지원한 사람만 (근무자 화면에서)
@@ -553,12 +567,30 @@ async function AdminRoster({
   members,
   m,
   seconds,
+  owner = false,
+  companyId,
+  companyName,
 }: {
   me: string
   members: { user_id: string; role: 'owner' | 'admin'; created_at: string }[]
   m?: string
   seconds: number
+  owner?: boolean
+  companyId: string
+  companyName: string
 }) {
+  // ✏️ 정기 개선 2026-11-29 14:36: 대표 관리자에게만 — 혼자 관리 중이면 초대 코드 공유 · 관리자 가입 신청이 기다리면 승인하러 가기
+  // (예전: 아래 '관리자 초대·빼기는 회사 설정에서 →' 링크만 · 그 링크는 그대로)
+  const [code, reqCount] = owner
+    ? await Promise.all([
+        members.length === 1 ? joinCodeOf(companyId) : Promise.resolve(null),
+        db()
+          .from('company_join_requests')
+          .select('user_id', { count: 'exact', head: true })
+          .eq('company_id', companyId)
+          .then((r) => (r.error ? 0 : (r.count ?? 0)), () => 0),
+      ])
+    : [null, 0]
   const ids = members.map((x) => x.user_id)
   const people = new Map(
     ids.length
@@ -583,6 +615,19 @@ async function AdminRoster({
         <h1 className="text-2xl font-extrabold">관리자 {members.length}명</h1>
         <p className="mt-1 text-sm text-sub">우리 회사 관리자만 따로 모았어요. 근무자 명단·명부 CSV에는 들어가지 않아요.</p>
       </div>
+      {/* ✏️ 정기 개선 2026-11-29 14:36: 가입 신청이 기다리면 한 줄 (누르면 회사 설정 관리자 칸에서 승인 · 톡 0.25초 · 움직임 줄이기면 없음) */}
+      {reqCount > 0 && (
+        <Link
+          href="/admin/settings#admins"
+          className="flex animate-pop items-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200 [animation-duration:250ms] motion-reduce:animate-none"
+          data-admin-roster-requests={reqCount}
+        >
+          <span className="min-w-0 flex-1 truncate">
+            관리자 가입 신청 <b className="tabular-nums">{reqCount}명</b>이 기다려요
+          </span>
+          <span className="shrink-0 font-semibold whitespace-nowrap">승인하기 ›</span>
+        </Link>
+      )}
       <div className="stagger space-y-2" data-admin-roster>
         {list.map((x) => {
           const p = people.get(x.user_id)
@@ -608,6 +653,24 @@ async function AdminRoster({
           )
         })}
       </div>
+      {/* ✏️ 정기 개선 2026-11-29 14:36: 혼자 관리 중인 대표 관리자 — 초대 코드를 여기서 바로 보내기 (회사 설정의 '공유하기'와 같은 글·링크 · 떠오름 0.25초) */}
+      {code && (
+        <div className="card flex animate-rise items-center gap-3 px-4 py-3 [animation-duration:250ms] motion-reduce:animate-none" data-admin-roster-invite>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">혼자 관리하고 있어요</p>
+            <p className="truncate text-xs text-sub">
+              초대 코드 <b className="font-mono tracking-wider text-ink">{fmtJoinCode(code)}</b>
+            </p>
+          </div>
+          <ShareButton
+            className="chip-primary shrink-0 whitespace-nowrap"
+            title={`${companyName} 관리자 초대`}
+            text={`해피워크에서 ${companyName} 관리자로 가입해 주세요.\n회사 코드: ${fmtJoinCode(code)}`}
+            path={`/start?tab=join&code=${code}`}
+            label="직원 초대하기"
+          />
+        </div>
+      )}
       <Link href="/admin/settings#admins" className="block text-center text-sm font-semibold text-brand-600">
         관리자 초대·빼기는 회사 설정에서 →
       </Link>
