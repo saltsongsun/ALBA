@@ -28,7 +28,7 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
   const req = reqData as QuoteRequest | null
   if (!req) notFound()
   // 견적을 요청한 회사 (해피워크가 확인한 회사인지도 — 처음 받는 업체가 믿고 견적을 낼 수 있게)
-  const [settings, job, verified] = await Promise.all([
+  const [settings, job, verified, pay] = await Promise.all([
     getSettings(req.company_id),
     req.job_id ? getJob(req.job_id) : null,
     db()
@@ -37,6 +37,18 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
       .eq('id', req.company_id)
       .maybeSingle()
       .then((r) => (r.data as { verified?: boolean | null } | null)?.verified === true),
+    // ✏️ 정기 개선 2026-11-30 03:36: 선정된 견적이면 그 견적으로 만든 대금(이 업체 · 요청한 회사 것만) — 언제 받는지 업체가 따로 묻지 않게
+    q.status === 'selected'
+      ? db()
+          .from('vendor_payments')
+          .select('amount, due_date, paid_at')
+          .eq('quote_id', q.id)
+          .eq('vendor_id', q.vendor_id)
+          .eq('company_id', req.company_id)
+          .order('created_at')
+          .limit(1)
+          .then((r) => ((r.data ?? []) as { amount: number; due_date: string | null; paid_at: string | null }[])[0] ?? null, () => null)
+      : null,
   ])
   const company = settings.company_name || '해피워크'
   const open = req.status === 'open' && (q.status === 'requested' || q.status === 'submitted')
@@ -110,6 +122,25 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
           </p>
           <p className="mt-2 font-bold">견적이 선정됐어요</p>
           <p className="mt-1 text-sm text-sub">{company} 담당자가 곧 연락드릴게요.</p>
+          {/* ✏️ 정기 개선 2026-11-30 03:36: 대금 한 줄 — 지급 완료 · 지급 예정일 · 아직 날짜 전 (톡 0.25초 · 움직임 줄이기면 없음) */}
+          {pay && (
+            <p
+              className={`mx-auto mt-3 w-fit animate-pop rounded-xl px-3 py-2 text-sm [animation-duration:250ms] motion-reduce:animate-none ${pay.paid_at ? 'bg-emerald-50 text-emerald-800' : 'bg-bg text-sub'}`}
+              data-quote-pay={pay.paid_at ? 'paid' : pay.due_date ? 'due' : 'none'}
+            >
+              대금 <b className="text-ink tabular-nums">{won(pay.amount)}</b>
+              {' · '}
+              {pay.paid_at ? (
+                <b className="font-semibold">✓ {fmtDate(kstDate(new Date(pay.paid_at)))} 지급 완료</b>
+              ) : pay.due_date ? (
+                <>
+                  지급 예정 <b className="font-semibold text-ink">{fmtDate(pay.due_date)}</b>
+                </>
+              ) : (
+                '지급일이 정해지면 여기에 보여요'
+              )}
+            </p>
+          )}
         </section>
       ) : q.status === 'rejected' ? (
         <section className="card py-8 text-center">
