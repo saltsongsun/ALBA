@@ -3,6 +3,8 @@ import Link from 'next/link'
 import { CompanySignupForm, JoinCompanyForm } from '@/components/AuthForms'
 import Icon, { type IconName } from '@/components/Icon'
 import { getUser } from '@/lib/session'
+// ✏️ 정기 개선 2026-11-29 18:36: 근무자·외주 업체 계정으로 열었을 때 '먼저 로그아웃' 안내 옆에 바로 로그아웃 (머리줄의 로그아웃과 같은 버튼)
+import LogoutButton from '@/components/LogoutButton'
 
 export const metadata: Metadata = { title: '회사로 시작하기' }
 
@@ -59,7 +61,11 @@ export default async function StartPage(props: PageProps<'/start'>) {
             <li>③ 대표 관리자가 승인하면 관리자 화면이 열려요</li>
           </ol>
           {user && user.role !== 'admin' && user.memberType === 'vendor' ? (
-            <p className="card text-sm text-sub">외주 업체 계정으로는 관리자가 될 수 없어요. 로그아웃한 뒤 담당자 번호로 따로 가입해 주세요.</p>
+            // ✏️ 정기 개선 2026-11-29 18:36: 안내 글은 그대로 · 아래에 로그아웃 버튼 (예전: 글만 있어 머리줄에서 찾아야 했음)
+            <div className="card space-y-3 text-sm text-sub" data-start-logout="vendor">
+              <p>외주 업체 계정으로는 관리자가 될 수 없어요. 로그아웃한 뒤 담당자 번호로 따로 가입해 주세요.</p>
+              <LogoutButton className="btn-gray btn-sm" />
+            </div>
           ) : (
             <JoinCompanyForm signedIn={!!user} name={user?.name} code={code} worker={!!user && user.role !== 'admin'} />
           )}
@@ -78,9 +84,11 @@ export default async function StartPage(props: PageProps<'/start'>) {
             ))}
           </ul>
           {user && user.role !== 'admin' ? (
-            <p className="card text-sm text-sub">
-              지금은 근무자 계정으로 로그인돼 있어요. 회사 담당자 휴대폰 번호로 따로 가입하려면 먼저 로그아웃해 주세요.
-            </p>
+            // ✏️ 정기 개선 2026-11-29 18:36: 안내 글은 그대로 · 아래에 로그아웃 버튼 (예전: 글만 있어 머리줄에서 찾아야 했음)
+            <div className="card space-y-3 text-sm text-sub" data-start-logout="worker">
+              <p>지금은 근무자 계정으로 로그인돼 있어요. 회사 담당자 휴대폰 번호로 따로 가입하려면 먼저 로그아웃해 주세요.</p>
+              <LogoutButton className="btn-gray btn-sm" />
+            </div>
           ) : (
             <>
               {/* 이미 관리자로 로그인: 새 계정이 아니라 이 계정에 회사를 하나 더 (합류 칸의 '○○님 계정으로 신청해요'와 같은 말투) */}

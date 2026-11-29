@@ -62,10 +62,11 @@ function Stat({ label, value, href, icon, tone }: { label: string; value: number
     <Link href={href} className="card-link block px-4 py-3 sm:px-5 sm:py-4">
       <p className="truncate text-sm font-semibold whitespace-nowrap text-mute">{label}</p>
       <div className="mt-1 flex items-center justify-between gap-2">
-        <p className="text-[26px] leading-tight font-extrabold sm:text-3xl">
+        {/* ✏️ 정기 개선 2026-11-29 18:36: 0이면 숫자와 그림을 흐리게 (할 일이 있는 칸이 먼저 보이게 · 값·링크는 그대로) — 예전: 0도 검정 숫자·색 그림 */}
+        <p className={`text-[26px] leading-tight font-extrabold sm:text-3xl ${value === 0 ? 'text-mute' : ''}`} data-stat-zero={value === 0 ? '' : undefined}>
           <LiveNumber value={value} countUp />
         </p>
-        <span className={`grid size-8 shrink-0 place-items-center rounded-full ${tone}`}>
+        <span className={`grid size-8 shrink-0 place-items-center rounded-full transition-colors duration-200 ${value === 0 ? 'bg-gray-100 text-mute' : tone}`}>
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             {ICONS[icon]}
           </svg>

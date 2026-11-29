@@ -52,7 +52,8 @@ const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, 
   ok('누르면 그 회사 화면으로', (await ad.locator('header select[name=company]').inputValue()) === C2)
   ok('그 회사 확인할 일에 새 문의 2건', /새 문의[\s\S]*2건/.test(await ad.locator('section', { hasText: '확인할 일' }).innerText().catch(() => '')))
   // 기본 회사에도 안 읽은 근무자 문의가 1건 있으므로, 이제는 기본 회사가 '다른 회사'로
-  ok("이번엔 기본 회사가 '다른 회사'에 (문의 1)", /주식회사 테스트\s*문의\s*1/.test(await ad.locator('[data-other-companies]').innerText().catch(() => '')), await ad.locator('[data-other-companies]').innerText().catch(() => ''))
+  // ✏️ 정기 개선 2026-11-29 18:36: 저녁(기본 회사 공고 종료 18:00 뒤)에는 회사 이름 뒤에 '종료 안 누름 n'이 먼저 붙음 (정기 개선 2026-11-29 00:36의 칩) — 그 칩도 허용
+  ok("이번엔 기본 회사가 '다른 회사'에 (문의 1)", /주식회사 테스트\s*(종료 안 누름\s*\d+\s*)?문의\s*1/.test(await ad.locator('[data-other-companies]').innerText().catch(() => '')), await ad.locator('[data-other-companies]').innerText().catch(() => ''))
 
   // 한 회사만 맡은 관리자라면 안내 없음 (회사 하나)
   await rest(`companies?id=eq.${C2}`, 'PATCH', { active: false })
