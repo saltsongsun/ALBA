@@ -126,7 +126,9 @@ async function Signed({ companyId, f }: { companyId: string; f: DocFilter }) {
           <Link
             key={c.label}
             href={`/admin/docs${filterQuery({ ...f, status: c.status })}`}
-            className={`rounded-full px-3 py-1.5 text-[13px] font-semibold tabular-nums transition active:scale-95 ${f.status === c.status ? (c.status === 'pending' ? 'bg-amber-500 text-white' : 'bg-ink text-white') : 'bg-white text-sub ring-1 ring-line'}`}
+            // ✏️ 정기 개선 2026-11-29 20:36: 0건인 칩은 흐리게 (고르지 않았을 때만 · 누르는 건 그대로) — 예전: 0건도 같은 모양
+            className={`rounded-full px-3 py-1.5 text-[13px] font-semibold tabular-nums transition active:scale-95 ${f.status === c.status ? (c.status === 'pending' ? 'bg-amber-500 text-white' : 'bg-ink text-white') : `bg-white text-sub ring-1 ring-line ${c.n === 0 ? 'opacity-60' : ''}`}`}
+            data-docs-chip-zero={c.n === 0 && f.status !== c.status ? '' : undefined}
           >
             {c.label} {c.n}
           </Link>
@@ -258,6 +260,17 @@ async function Signed({ companyId, f }: { companyId: string; f: DocFilter }) {
                             )}
                           </p>
                         </div>
+                        {/* ✏️ 정기 개선 2026-11-29 20:36: 근무가 시작됐는데 서명 전이면 바로 전화 (현장에서 서명을 부탁하기 쉽게 · 톡 0.25초 · 움직임 줄이기면 없음) */}
+                        {late(d) && d.worker?.phone && (
+                          <a
+                            href={`tel:${d.worker.phone}`}
+                            className="chip h-8 shrink-0 animate-pop px-3 text-xs font-bold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none"
+                            aria-label={`${d.worker.name}에게 전화`}
+                            data-doc-row-call
+                          >
+                            <Icon name="phone" /> 전화
+                          </a>
+                        )}
                         <Link href={`/docs/${d.id}`} className="chip h-8 shrink-0 px-3 text-xs">
                           보기
                         </Link>
