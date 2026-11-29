@@ -22,6 +22,9 @@ import SortSelect from '@/components/SortSelect'
 import LevelBadge from '@/components/LevelBadge'
 import { companyLevels } from '@/lib/xpCompany'
 import { SIGNAL } from '@/lib/signals'
+// ✏️ 정기 개선 2026-11-29 12:36: 명단이 비었을 때 공고 모음 링크 공유 · 지원받는 공고 수 (공고 화면과 같은 기준)
+import { ShareButton } from '@/components/ui'
+import { workOver } from '@/lib/pay'
 
 export const metadata: Metadata = { title: '근무자' }
 
@@ -228,6 +231,20 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
   const askTo = ask ? users.filter((u) => applied.has(u.id) && u.active && u.phone) : []
   const origin = ask && askTo.length > 0 ? await siteOrigin() : ''
   const today = kstDate()
+  // ✏️ 정기 개선 2026-11-29 12:36: 명단이 비었을 때 다음 할 일 (예전: 거르기 줄 아래가 그냥 빈 칸)
+  // 검색 결과 없음 → '검색 지우기' · 거르기 결과 없음 → '전체 보기' · 아직 아무도 없음(새 회사 · '우리 회사 지원자') → 공고 모음 링크 공유 / 첫 공고 올리기
+  const emptyKind = users.length ? null : q ? 'search' : (f === null || f === 'mine') && t === null ? 'start' : 'filter'
+  const startJobs =
+    emptyKind === 'start'
+      ? await db()
+          .from('jobs')
+          .select('status, audience, end_date, start_time, end_time')
+          .eq('company_id', admin.companyId)
+          .limit(500)
+          .then((r) => (r.data ?? []) as { status: string; audience: string | null; end_date: string; start_time: string; end_time: string }[])
+      : []
+  // 공고 모음 링크에 지금 보이는 '지원받는' 공고 수 (공고 화면 '링크에 지금 n개'와 같은 기준: 모집 중 · 근무자 공고 · 오늘 근무까지 끝난 공고는 빼고)
+  const linkCount = startJobs.filter((j) => j.status === 'open' && j.audience === 'worker' && j.end_date >= today && !(j.end_date === today && workOver(j, j.end_date))).length
 
   const ageBadges = (u: Row) => {
     if (!u.birth_date) return null
@@ -324,6 +341,57 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
         </div>
       )}
 
+      {/* ✏️ 정기 개선 2026-11-29 12:36: 명단이 비었을 때 — 왜 비었는지 한 줄 + 다음 할 일 버튼 하나 (톡 0.25초 · 움직임 줄이기면 없음) */}
+      {emptyKind && (
+        <div className="card animate-rise px-5 py-7 text-center [animation-duration:250ms] motion-reduce:animate-none" data-roster-empty={emptyKind}>
+          {emptyKind === 'search' ? (
+            <>
+              <p className="font-bold break-keep">‘{q}’ 검색 결과가 없어요</p>
+              <p className="mt-1 text-sm text-sub">이름 두 글자나 번호 끝 네 자리로 찾아보세요</p>
+              <Link href={listHref({ t, f, s: sort })} className="btn-soft btn-sm mt-4" data-roster-empty-go>
+                검색 지우기
+              </Link>
+            </>
+          ) : emptyKind === 'filter' ? (
+            <>
+              <p className="font-bold">이 조건에 맞는 사람이 없어요</p>
+              <Link href={listHref({ s: sort })} className="btn-soft btn-sm mt-4" data-roster-empty-go>
+                전체 보기
+              </Link>
+            </>
+          ) : (
+            <>
+              <Icon name="users" className="block! mx-auto text-3xl text-mute" />
+              <p className="mt-2 font-bold">{admin.companyVerified && f !== 'mine' ? '아직 명단이 비어 있어요' : '아직 우리 회사에 지원한 사람이 없어요'}</p>
+              <p className="mt-1 text-sm text-sub" data-roster-empty-jobs={linkCount}>
+                {linkCount > 0 ? (
+                  <>
+                    공고 모음 링크에 지금 <b className="text-ink tabular-nums">{linkCount}</b>개 · 단톡방에 올려 보세요
+                  </>
+                ) : startJobs.length === 0 ? (
+                  '공고를 올리면 지원한 사람이 여기 모여요'
+                ) : (
+                  '지금 지원받는 공고가 없어요'
+                )}
+              </p>
+              <div className="mt-4 flex justify-center" data-roster-empty-go>
+                {linkCount > 0 ? (
+                  <ShareButton className="chip-primary" title={`${admin.companyName} 모집 공고`} text={`${admin.companyName} 모집 공고 모음`} path={`/?co=${admin.companyId}`} label="공고 모음 링크 공유" />
+                ) : startJobs.length === 0 ? (
+                  <Link href="/admin/jobs/new" className="btn-primary btn-sm">
+                    + 첫 공고 올리기
+                  </Link>
+                ) : (
+                  <Link href="/admin/jobs" className="btn-soft btn-sm">
+                    공고 보기
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {/* 휴대폰·태블릿: 카드 목록 (표는 칸이 많아 좁은 화면에서 오른쪽이 잘림 · 사용자 요청 2026-11-17) */}
       <div className="stagger space-y-2 lg:hidden">
         {users.map((u) => (
@@ -374,7 +442,8 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
       </div>
 
       {/* 넓은 화면(1024px~): 표 */}
-      <div className="card hidden overflow-x-auto p-0 lg:block">
+      {/* ✏️ 정기 개선 2026-11-29 12:36: 명단이 비었으면 넓은 화면의 빈 표 머리줄도 숨김 (위 안내 하나만) */}
+      <div className={`card hidden overflow-x-auto p-0 ${emptyKind ? '' : 'lg:block'}`}>
         <table className="table">
           <thead>
             <tr>
