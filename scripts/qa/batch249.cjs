@@ -40,13 +40,16 @@ const nudge = (id, job, ago) => ({ id, thread_user_id: W, sender_id: A, from_adm
   // ── 1. 한 칸으로: '서명 안 한 1명' + 앱 알림 · 문자 · 번호 1개 복사
   await a.goto(`${D}/admin/jobs/${J}?tab=docs`, { waitUntil: 'networkidle' })
   await tools.waitFor({ timeout: 15000 }).catch(() => {})
-  const btns = (await tools.locator('a, button').allInnerTexts()).map(one)
+  // ✏️ 정기 개선 2026-11-30 06:36: 그 아래 줄에 이름 전화 칩([data-unsigned-call] · 5명까지)이 붙음 — 버튼 줄은 칩을 빼고 그대로 봄
+  const btns = (await tools.locator('a, button').evaluateAll((els) => els.filter((e) => !e.closest('[data-unsigned-call]')).map((e) => e.innerText))).map(one)
   // 2026-11-23 20:35부터 출근 기록이 있으면 뒤에 '· 일함 n'이 붙음 → 앞부분 '서명 안 한 1명'만 봄
   ok("한 칸: '서명 안 한 1명' · [앱 알림] [문자] [번호 1개 복사]", /^서명 안 한 1명( · 일함 \d+)?$/.test(one(await tools.locator('b').first().innerText())) && JSON.stringify(btns) === JSON.stringify(['앱 알림', '문자', '번호 1개 복사']), JSON.stringify(btns))
   ok("'서명 안 한 1명'을 버튼마다 되풀이하지 않음", (await a.getByText(/서명 안 한 \d+명(에게 문자| 앱 알림)/).count()) === 0)
   ok("위 줄은 '서명 완료 n / m건' · PDF · 필요 서류 바꾸기만", (await a.locator('[data-job-docs-pdf]').count()) === 1 && (await a.getByRole('link', { name: '필요 서류 바꾸기' }).count()) === 1)
-  const rows = await tools.evaluate((el) => [...el.children].map((c) => Math.round(c.getBoundingClientRect().height)))
-  ok('칸 안 두 줄이 각각 한 줄 (360px)', rows.length === 2 && rows[0] < 26 && rows[1] < 44, JSON.stringify(rows))
+  // ✏️ 정기 개선 2026-11-30 06:36: 이름 전화 칩 줄은 따로 보고(한 줄인지) · 원래 두 줄은 그대로 각각 한 줄
+  const rows = await tools.evaluate((el) => [...el.children].filter((c) => !c.hasAttribute('data-unsigned-call')).map((c) => Math.round(c.getBoundingClientRect().height)))
+  const callRow = await tools.locator('[data-unsigned-call]').evaluate((el) => Math.round(el.getBoundingClientRect().height)).catch(() => 0)
+  ok('칸 안 두 줄이 각각 한 줄 (360px) · 이름 전화 칩 줄도 한 줄', rows.length === 2 && rows[0] < 26 && rows[1] < 44 && callRow > 0 && callRow < 44, JSON.stringify([rows, callRow]))
   ok("2시간 전 알림: '앱 알림 오늘 HH:MM 보냄' (회색) · 다른 공고 알림은 안 섞임", (await last.getAttribute('data-last-nudge')) === 'old' && /^앱 알림 (오늘 \d{1,2}:\d\d|\d{1,2}\/\d{1,2}\([일월화수목금토]\) \d{1,2}:\d\d) 보냄$/.test(one(await last.innerText())), one(await last.innerText().catch(() => '')))
   // 오래전에 보냈으면 확인 문구는 그대로
   await send.click()

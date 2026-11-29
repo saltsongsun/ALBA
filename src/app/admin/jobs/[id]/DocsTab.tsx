@@ -13,6 +13,8 @@ import { parseChanges } from '@/lib/signals'
 import type { Job, SignedDoc } from '@/lib/types'
 import type { AppRow, WorkerLite } from './page'
 import { contractNameOf } from '@/lib/members'
+// ✏️ 정기 개선 2026-11-30 06:36: '서명 안 한 n명' 칸의 이름 전화 칩
+import Icon from '@/components/Icon'
 
 // 계약서 '받음' 여러 명 한 번에 표시하는 폼 (체크칸이 form 속성으로 묶임)
 const RCV_FORM = 'rcv-pick'
@@ -306,6 +308,29 @@ export default function DocsTab({
               copyClassName="btn-white btn-sm"
             />
           </div>
+          {/* ✏️ 정기 개선 2026-11-30 06:36: 5명까지는 누가 안 했는지 이름으로 · 누르면 바로 전화 (이미 일한 사람 먼저 · 빨간 테두리)
+              하나씩 톡 0.25초 (앞에서부터 조금씩 늦게 · 움직임 줄이기면 없음) — 대시보드 '종료 안 누름' 전화 칩과 같은 모양 */}
+          {unsigned.length <= 5 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-unsigned-call>
+              {[...unsigned]
+                .sort((a, b) => Number(worked.has(b)) - Number(worked.has(a)))
+                .map((id, i) => {
+                  const u = users.get(id)
+                  return u?.phone ? (
+                    <a
+                      key={id}
+                      href={`tel:${u.phone}`}
+                      className={`chip animate-pop gap-1 py-1 text-xs [animation-duration:250ms] motion-reduce:animate-none ${worked.has(id) ? 'text-rose-700 ring-rose-200' : ''}`}
+                      style={{ animationDelay: `${i * 40}ms` }}
+                      aria-label={`${u.name}에게 전화`}
+                      data-unsigned-call-worked={worked.has(id) ? '' : undefined}
+                    >
+                      <Icon name="phone" className="text-emerald-600" /> {u.name}
+                    </a>
+                  ) : null
+                })}
+            </div>
+          )}
         </div>
       )}
       {stale.length > 0 && (
