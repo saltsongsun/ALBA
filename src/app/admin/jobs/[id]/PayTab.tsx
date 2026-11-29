@@ -121,6 +121,11 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
   // 오늘 아직 근무 중(퇴근 전)은 따로: 고칠 일이 아니라 퇴근하면 금액에 들어감
   const todayKst = kstDate()
   const live = workingToday(atts, todayKst)
+  // ✏️ 정기 개선 2026-11-29 16:36: 지금 근무 중인 사람 (위 '오늘 근무 중 n명'과 같은 기준) → 표의 그 줄 이름 아래 '근무 중 · 퇴근하면 계산'
+  //   (0분·0원 줄을 잘못된 기록으로 알거나 먼저 지급하지 않게 · 계산은 그대로)
+  const liveIds = new Set(atts.filter((a) => !!a.clock_in && !a.clock_out && a.work_date === todayKst).map((a) => a.user_id))
+  // ✏️ 정기 개선 2026-11-29 16:36: 표의 0일·0분·0원 칸은 흐리게 (숫자가 있는 칸이 먼저 보이게 · 값은 그대로)
+  const z = (n: number) => (n === 0 ? 'text-mute' : '')
   // 지난날 퇴근 기록이 없는 근무 → 출퇴근 탭의 그 날짜·그 사람으로 바로 가서 고치기
   const missing = atts.filter((a) => a.clock_in && !a.clock_out && a.work_date !== todayKst).sort((a, b) => a.work_date.localeCompare(b.work_date))
   const fixHref = missing[0] ? `/admin/jobs/${job.id}?tab=att&date=${missing[0].work_date}&fix=${missing[0].user_id}#att-${missing[0].user_id}` : null
@@ -421,6 +426,11 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                       </label>
                     )}
                     <Link href={`/admin/workers/${r.uid}`}>{r.user?.name}</Link>
+                    {liveIds.has(r.uid) && (
+                      <span className="mt-0.5 flex w-fit animate-pop items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-pay-live>
+                        <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" /> 근무 중 · 퇴근하면 계산
+                      </span>
+                    )}
                     {/* 급여가 늦었다고 물어본 사람 (지급 전일 때만) → 그 대화로 · 지급 완료하면 사라짐 */}
                     {payAsked.has(r.uid) && !r.paid && (
                       <Link href={`/admin/chat/${r.uid}`} className="mt-0.5 flex w-fit animate-pop items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-bold text-rose-600" data-pay-asked>
@@ -446,8 +456,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                       })()}
                     </span>
                   </td>
-                  <td>{r.s.days}</td>
-                  <td className="whitespace-nowrap">
+                  <td className={z(r.s.days)}>{r.s.days}</td>
+                  <td className={`whitespace-nowrap ${z(r.s.paidMin)}`}>
                     {minutesText(r.s.paidMin)}
                     {r.cut > 0 && (
                       <span className="block text-[11px] font-semibold text-mute" data-round-cut title={`근무시간 ${job.round_unit}분 단위 절사`}>
@@ -455,7 +465,7 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                       </span>
                     )}
                   </td>
-                  <td className="text-right">
+                  <td className={`text-right ${z(r.s.gross)}`}>
                     {won(r.s.gross)}
                     {r.s.weeklyPay > 0 && (
                       <span className="block text-[11px] font-semibold whitespace-nowrap text-emerald-700" data-weekly-pay>
@@ -463,11 +473,11 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                       </span>
                     )}
                   </td>
-                  <td className="text-right">{won(r.s.incomeTax)}</td>
-                  <td className="text-right">{won(r.s.localTax)}</td>
-                  <td className="text-right">{won(r.s.insurance)}</td>
-                  <td className="text-right">{won(r.s.deduction)}</td>
-                  <td className="text-right font-bold">{won(r.s.net)}</td>
+                  <td className={`text-right ${z(r.s.incomeTax)}`}>{won(r.s.incomeTax)}</td>
+                  <td className={`text-right ${z(r.s.localTax)}`}>{won(r.s.localTax)}</td>
+                  <td className={`text-right ${z(r.s.insurance)}`}>{won(r.s.insurance)}</td>
+                  <td className={`text-right ${z(r.s.deduction)}`}>{won(r.s.deduction)}</td>
+                  <td className={`text-right font-bold ${z(r.s.net)}`}>{won(r.s.net)}</td>
                   <td className="text-xs whitespace-nowrap text-sub">
                     {r.user?.bank_account_enc ? (
                       `${r.user.bank_name ?? ''} ${maskAccount(decrypt(r.user.bank_account_enc))}`
@@ -501,14 +511,14 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
               ))}
               <tr className="bg-bg font-bold">
                 <td className="whitespace-nowrap">합계 {rows.length}명</td>
-                <td>{sum('days')}</td>
-                <td className="whitespace-nowrap">{minutesText(sum('paidMin'))}</td>
-                <td className="text-right">{won(sum('gross'))}</td>
-                <td className="text-right">{won(sum('incomeTax'))}</td>
-                <td className="text-right">{won(sum('localTax'))}</td>
-                <td className="text-right">{won(sum('insurance'))}</td>
-                <td className="text-right">{won(sum('deduction'))}</td>
-                <td className="text-right">{won(sum('net'))}</td>
+                <td className={z(sum('days'))}>{sum('days')}</td>
+                <td className={`whitespace-nowrap ${z(sum('paidMin'))}`}>{minutesText(sum('paidMin'))}</td>
+                <td className={`text-right ${z(sum('gross'))}`}>{won(sum('gross'))}</td>
+                <td className={`text-right ${z(sum('incomeTax'))}`}>{won(sum('incomeTax'))}</td>
+                <td className={`text-right ${z(sum('localTax'))}`}>{won(sum('localTax'))}</td>
+                <td className={`text-right ${z(sum('insurance'))}`}>{won(sum('insurance'))}</td>
+                <td className={`text-right ${z(sum('deduction'))}`}>{won(sum('deduction'))}</td>
+                <td className={`text-right ${z(sum('net'))}`}>{won(sum('net'))}</td>
                 <td colSpan={3} />
               </tr>
             </tbody>

@@ -314,8 +314,9 @@ export default async function AttTab({
           {(
             [
               // 지난 날짜에 퇴근이 없으면 '근무 중'이 아니라 '퇴근 기록 없음'
-              ['working', working, date < today ? (working ? 'text-amber-600' : 'text-mute') : 'text-emerald-600'],
-              ['done', done, 'text-ink'],
+              // ✏️ 정기 개선 2026-11-29 16:36: 0명인 칸은 흐리게 (미출근 칸과 같게 · 숫자가 있는 칸이 먼저 보이게) — 예전: 근무 중 0은 초록 · 종료 0은 검정
+              ['working', working, date < today ? (working ? 'text-amber-600' : 'text-mute') : working ? 'text-emerald-600' : 'text-mute'],
+              ['done', done, done ? 'text-ink' : 'text-mute'],
               ['absent', absent.length, absent.length && !notYet ? 'text-rose-500' : 'text-mute'],
             ] as const
           ).map(([key, n, tone]) => {
