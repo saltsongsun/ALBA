@@ -22,14 +22,16 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
 const kday = (n = 0) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOString().slice(0, 10)
 
 ;(async () => {
-  // 자정 바로 뒤에는 '3시간 전 출근'이 어제가 됨 → 잠깐 기다림
-  const kHM = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16)
-  while (kHM() < '03:05') await new Promise((r) => setTimeout(r, 30000))
+  // ✏️ 정기 개선 2026-11-29 22:36: 자정 뒤 3시간 동안 기다리던 것을 → 출근 시각을 오늘 안으로 줄임 (전체 테스트의 10분 제한에 걸리지 않게)
+  //   (자정 바로 뒤 10분만 기다림 · 출근은 최대 3시간 전, 오늘 0시 5분보다 앞으로 가지 않게)
+  const kMin = () => { const t = new Date(Date.now() + 9 * 3600e3); return t.getUTCHours() * 60 + t.getUTCMinutes() }
+  while (kMin() < 10) await new Promise((r) => setTimeout(r, 20000))
+  const backMin = Math.min(180, kMin() - 5)
   const today = kday(0)
   // 오늘 00:00~23:59 공고 · 근무자 W는 3시간 전 출근, 아직 퇴근 전
   await rest(`jobs?id=eq.${J}`, 'PATCH', { start_date: kday(-1), end_date: today, start_time: '00:00:00', end_time: '23:59:00', status: 'open' })
   const [att] = await rest(`attendance?job_id=eq.${J}&user_id=eq.${W}`)
-  await rest(`attendance?id=eq.${att.id}`, 'PATCH', { work_date: today, clock_in: new Date(Date.now() - 3 * 3600e3).toISOString(), clock_out: null, adj_in: null, adj_out: null, sched_start: null, sched_end: null, paid: false, paid_at: null })
+  await rest(`attendance?id=eq.${att.id}`, 'PATCH', { work_date: today, clock_in: new Date(Date.now() - backMin * 60e3).toISOString(), clock_out: null, adj_in: null, adj_out: null, sched_start: null, sched_end: null, paid: false, paid_at: null })
 
   const b = await chromium.launch()
   const errs = []
@@ -84,7 +86,7 @@ const kday = (n = 0) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOStrin
   ok("지난날 퇴근 기록이 없으면 '근무 중' 표시 없음 (고치기 안내로)", (await row().locator('[data-pay-live]').count()) === 0 && (await a.locator('[data-pay-warn]').count()) === 1)
 
   // ── 4. 움직임 줄이기 ──
-  await rest(`attendance?id=eq.${att.id}`, 'PATCH', { work_date: today, clock_in: new Date(Date.now() - 3 * 3600e3).toISOString(), clock_out: null })
+  await rest(`attendance?id=eq.${att.id}`, 'PATCH', { work_date: today, clock_in: new Date(Date.now() - backMin * 60e3).toISOString(), clock_out: null })
   const rm = await mk({ reducedMotion: 'reduce' })
   await rm.goto(`${D}/admin/jobs/${J}?tab=pay`, { waitUntil: 'networkidle' })
   const anim2 = await rm.locator('[data-pay-live]').first().evaluate((el) => getComputedStyle(el).animationName).catch(() => '?')

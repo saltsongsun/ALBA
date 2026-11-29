@@ -3,7 +3,18 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icon'
 
-export type ReportFile = { key: string; href: string; label: string; note?: string; count?: number }
+// ✏️ 정기 개선 2026-11-29 22:36: dday — 신고 기한까지 남은 날 (그 달 파일에 사람이 있고 기한 전일 때만 'D-n' · 오늘이면 '오늘까지')
+export type ReportFile = { key: string; href: string; label: string; note?: string; count?: number; dday?: number | null }
+
+/** 기한까지 남은 날 칩: 3일 안이면 빨강 · 7일 안이면 주황 · 그 밖은 회색 (짧게 한 마디) */
+export function DdayChip({ n }: { n: number }) {
+  const tone = n <= 3 ? 'bg-rose-50 text-rose-600' : n <= 7 ? 'bg-amber-50 text-amber-700' : 'bg-bg text-sub'
+  return (
+    <span className={`inline-block shrink-0 animate-pop rounded px-1 text-[11px] font-bold tabular-nums [animation-duration:250ms] motion-reduce:animate-none ${tone}`} data-report-dday={n}>
+      {n === 0 ? '오늘까지' : `D-${n}`}
+    </span>
+  )
+}
 
 /**
  * 정산·신고자료: 신고 파일 내려받기 목록 (같은 모양 한 줄씩 · 기한은 그 줄에 작게).
@@ -62,6 +73,8 @@ export default function ReportDownloads({ files, incomplete, locked = false }: {
                     {f.count}명
                   </span>
                 )}
+                {/* ✏️ 정기 개선 2026-11-29 22:36: 'CSV' 아래에 기한까지 남은 날 (그 칸이 칩보다 넓어 기한 글·사람 수 자리는 그대로 · 잘리지 않음) */}
+                <span className="flex shrink-0 flex-col items-end gap-0.5">
                 {done ? (
                   <span key="got" className="flex shrink-0 animate-pop items-center gap-0.5 text-xs font-bold text-emerald-600 motion-reduce:animate-none" role="status" data-report-got>
                     <Icon name="check" className="text-sm" />
@@ -73,6 +86,8 @@ export default function ReportDownloads({ files, incomplete, locked = false }: {
                     {on ? '한 번 더' : 'CSV'}
                   </span>
                 )}
+                {f.dday != null && f.dday >= 0 && !empty && <DdayChip n={f.dday} />}
+                </span>
               </a>
             </li>
           )

@@ -8,7 +8,8 @@ import { kstDate, kstDateTime, minutesText } from '@/lib/time'
 import Empty from '@/components/Empty'
 import Icon from '@/components/Icon'
 import Flash from '@/components/Flash'
-import ReportDownloads from '@/components/ReportDownloads'
+// ✏️ 정기 개선 2026-11-29 22:36: 신고 기한 남은 날 칩(DdayChip)도 함께
+import ReportDownloads, { DdayChip } from '@/components/ReportDownloads'
 import { isLedgerCompany } from '@/lib/ledger'
 import { SwipeHint } from '@/components/SwipeHint'
 import RosterLock, { RosterOpenBar } from '@/components/RosterLock'
@@ -106,6 +107,8 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
     { gross: 0, incomeTax: 0, localTax: 0, insurance: 0, net: 0 },
   )
   const eightPlus = rows.filter((r) => r.dates.length >= 8)
+  // ✏️ 정기 개선 2026-11-29 22:36: 0인 칸 흐리게
+  const z = (n: number) => (n === 0 ? 'text-mute' : '')
   // 신고 파일마다 들어가는 사람 수 (내려받기 파일과 같은 기준: 그 소득 지급액이 있는 사람 · 근로내용확인신고는 일용근로와 같음)
   const inFile = (k: 'daily' | 'business' | 'other') => rows.filter((r) => r.byTax[k].gross > 0).length
   const [y, m] = month.split('-').map(Number)
@@ -113,6 +116,11 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
   const dueM = m === 12 ? 1 : m + 1
   // 신고 기한은 다음 달 (올해가 아니면 연도까지)
   const due = dueY === Number(thisMonth.slice(0, 4)) ? `${dueM}월` : `${dueY}년 ${dueM}월`
+  // ✏️ 정기 개선 2026-11-29 22:36: 기한까지 남은 날 (원천세 10일 · 근로내용확인신고 15일 · 일용근로소득 지급명세 말일 — 위 글과 같은 날짜)
+  const ddayTo = (day: number | 'end') => {
+    const d = day === 'end' ? new Date(Date.UTC(dueY, dueM, 0)).getUTCDate() : day
+    return Math.round((Date.UTC(dueY, dueM - 1, d) - Date.parse(`${kstDate()}T00:00:00Z`)) / 86_400_000)
+  }
   // 아직 안 끝난 근무: 오늘 근무 중 · 퇴근 기록 없음 (금액·신고자료에 아직 안 들어감)
   const today = kstDate()
   const open = rows.flatMap((r) => r.open.map((o) => ({ ...o, user: r.user })))
@@ -171,7 +179,8 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-mute">지급총액</p>
-            <p className="truncate text-2xl font-extrabold tabular-nums" data-report-gross>
+            {/* ✏️ 정기 개선 2026-11-29 22:36: 0원이면 흐리게 (값은 그대로) */}
+            <p className={`truncate text-2xl font-extrabold tabular-nums ${total.gross === 0 ? 'text-mute' : ''}`} data-report-gross>
               {won(total.gross)}
             </p>
           </div>
@@ -189,7 +198,7 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
           ).map(([k, v, t]) => (
             <div key={k} className="min-w-0" title={t}>
               <dt className="truncate text-[11px] font-semibold text-mute">{k}</dt>
-              <dd className="truncate text-sm font-bold tabular-nums">{won(v)}</dd>
+              <dd className={`truncate text-sm font-bold tabular-nums ${v === 0 ? 'text-mute' : ''}`}>{won(v)}</dd>
             </div>
           ))}
         </dl>
@@ -229,14 +238,18 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
           locked={!filesOpen}
           incomplete={open.length}
           files={[
-            { key: 'daily', href: `/admin/export/daily-income?month=${month}`, label: '일용근로소득 지급명세', note: `${due} 말일까지 · 홈택스`, count: inFile('daily') },
-            { key: 'employment', href: `/admin/export/employment?month=${month}`, label: '근로내용확인신고 (고용·산재)', note: `${due} 15일까지 · 고용·산재 토탈서비스`, count: inFile('daily') },
+            { key: 'daily', href: `/admin/export/daily-income?month=${month}`, label: '일용근로소득 지급명세', note: `${due} 말일까지 · 홈택스`, count: inFile('daily'), dday: ddayTo('end') },
+            { key: 'employment', href: `/admin/export/employment?month=${month}`, label: '근로내용확인신고 (고용·산재)', note: `${due} 15일까지 · 고용·산재 토탈서비스`, count: inFile('daily'), dday: ddayTo(15) },
             { key: 'business', href: `/admin/export/business-income?month=${month}`, label: '사업소득 간이지급명세', count: inFile('business') },
             { key: 'other', href: `/admin/export/other-income?month=${month}`, label: '기타소득 지급명세', count: inFile('other') },
           ]}
         />
         <ul className="space-y-0.5 text-xs text-sub" data-report-notes>
-          <li>원천세 신고·납부: {due} 10일까지 · 홈택스</li>
+          {/* ✏️ 정기 개선 2026-11-29 22:36: 이 달에 지급한 돈이 있고 기한 전이면 남은 날 (글은 그대로) */}
+          <li className="flex flex-wrap items-center gap-1" data-report-tax-due>
+            <span>원천세 신고·납부: {due} 10일까지 · 홈택스</span>
+            {total.gross > 0 && ddayTo(10) >= 0 && <DdayChip n={ddayTo(10)} />}
+          </li>
           <li className="flex items-start gap-1">
             <Icon name="shield" className="mt-px shrink-0 text-[13px] text-mute" />
             <span>파일에 주민등록번호가 있어요. 신고 후 바로 지워 주세요 (받은 기록은 아래에 남아요).</span>
@@ -307,12 +320,13 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
                         )
                       )}
                     </td>
-                    <td className="whitespace-nowrap">{minutesText(r.paidMin)}</td>
-                    <td className="text-right">{won(r.gross)}</td>
-                    <td className="text-right">{won(r.incomeTax)}</td>
-                    <td className="text-right">{won(r.localTax)}</td>
-                    <td className="text-right">{won(r.insurance)}</td>
-                    <td className="text-right font-bold">{won(r.net)}</td>
+                    {/* ✏️ 정기 개선 2026-11-29 22:36: 0분·0원 칸은 흐리게 (공고 정산 표와 같게 · 값은 그대로) */}
+                    <td className={`whitespace-nowrap ${z(r.paidMin)}`}>{minutesText(r.paidMin)}</td>
+                    <td className={`text-right ${z(r.gross)}`}>{won(r.gross)}</td>
+                    <td className={`text-right ${z(r.incomeTax)}`}>{won(r.incomeTax)}</td>
+                    <td className={`text-right ${z(r.localTax)}`}>{won(r.localTax)}</td>
+                    <td className={`text-right ${z(r.insurance)}`}>{won(r.insurance)}</td>
+                    <td className={`text-right font-bold ${z(r.net)}`}>{won(r.net)}</td>
                     <td className="max-w-56 truncate text-xs text-sub">{[...new Set(r.jobs)].join(', ')}</td>
                   </tr>
                 ))}
