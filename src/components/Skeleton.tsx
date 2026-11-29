@@ -1046,3 +1046,63 @@ export function PostWriteSkeleton({ note = true }: { note?: boolean }) {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-11-29 10:36: 최고 관리자 '회사 관리'를 여는 동안 그 화면 모양 (예전: 관리자 공통 카드 네 개)
+ * 실제 화면과 같은 순서: 제목 · 설명 두 줄 · (확인 기다리는 회사) 노란 안내 · 회사 카드 둘(이름+꼬리표 · 대표·번호·담당 두 줄 · 버튼 셋 · 숫자 칸 셋 · 관리자 줄 · 입력 칸) · 새 회사 만들기
+ */
+export function CompaniesSkeleton() {
+  const company = (i: number) => (
+    <div key={i} className="card space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <div className={`h-6 ${i ? 'w-28' : 'w-32'} ${bar}`} />
+            <div className="h-5 w-12 rounded-full bg-line/50" />
+          </div>
+          <div className={`h-4 w-40 ${bar}`} />
+          <div className="h-4 w-32 rounded bg-line/50" />
+        </div>
+      </div>
+      <div className="flex gap-1.5">
+        <div className="h-9 w-20 rounded-full bg-line/50" />
+        <div className="h-9 w-20 rounded-full bg-line/70" />
+        <div className="h-9 w-20 rounded-full bg-line/50" />
+      </div>
+      <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-bg p-2">
+        {[0, 1, 2].map((k) => (
+          <div key={k} className="flex flex-col items-center gap-1.5 py-0.5">
+            <div className="h-3 w-12 rounded bg-line/50" />
+            <div className={`h-5 w-10 ${bar}`} />
+          </div>
+        ))}
+      </div>
+      <div className="space-y-2">
+        <div className={`h-4 w-20 ${bar}`} />
+        <div className="h-10 rounded-xl bg-bg" />
+        <div className="h-11 rounded-xl bg-line/40" />
+      </div>
+    </div>
+  )
+  return (
+    <div aria-busy="true" aria-label="회사 목록 불러오는 중" className="skeleton space-y-4" data-skeleton="companies">
+      <div className="space-y-2">
+        <div className={`h-7 w-28 ${bar}`} />
+        <div className={`h-4 w-full ${bar}`} />
+        <div className={`h-4 w-3/4 ${bar}`} />
+      </div>
+      <div className="h-24 rounded-2xl bg-amber-100/60" />
+      {[0, 1].map(company)}
+      <div className="card space-y-3">
+        <div className={`h-5 w-32 ${bar}`} />
+        {[0, 1, 2].map((k) => (
+          <div key={k} className="space-y-1.5">
+            <div className="h-3.5 w-24 rounded bg-line/50" />
+            <div className="h-11 rounded-xl bg-line/40" />
+          </div>
+        ))}
+        <div className="h-11 w-28 rounded-xl bg-line/70" />
+      </div>
+    </div>
+  )
+}
