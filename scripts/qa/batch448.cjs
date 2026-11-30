@@ -34,9 +34,11 @@ const kAt = (m) => { const d = new Date(Date.now() + 9 * 3600e3 + m * 60e3); con
     return p
   }
   const end3h = kAt(180), end20 = kAt(20)
-  if (!end3h) {
-    // 밤 9시 뒤에는 '3시간 뒤 종료'를 오늘 안에 만들 수 없음 → 이 묶음은 건너뜀 (자정 넘는 공고는 따로 다룸)
-    console.log('PASS  (밤 9시 뒤라 건너뜀)')
+  // ✏️ 정기 개선 2026-12-01 00:36: 시작 시각도 '지금 1시간 전'으로 (예전: 09:00 그대로 → 새벽에 돌면 종료가 시작보다 앞서 밤샘 공고로 보여 실패)
+  const st1h = kAt(-60)
+  if (!end3h || !st1h) {
+    // 밤 9시 뒤(3시간 뒤 종료가 내일)·새벽 1시 전(1시간 전 시작이 어제)에는 오늘 안의 공고로 만들 수 없음 → 이 묶음은 건너뜀 (자정 넘는 공고는 따로 다룸)
+    console.log('PASS  (밤 9시 뒤 · 새벽 1시 전이라 건너뜀)')
     await b.close()
     console.log('\n== batch448: ALL PASS')
     process.exit(0)
@@ -45,7 +47,7 @@ const kAt = (m) => { const d = new Date(Date.now() + 9 * 3600e3 + m * 60e3); con
   const drainCss = (p) => drain(p).evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDirection, getComputedStyle(el).animationDuration, getComputedStyle(el).display]).catch(() => [])
 
   // ── 1. 종료까지 3시간: 처음 누르면 남은 시간 ──
-  await rest(MD, `jobs?id=eq.${J}`, 'PATCH', { end_time: `${end3h}:00` })
+  await rest(MD, `jobs?id=eq.${J}`, 'PATCH', { start_time: `${st1h}:00`, end_time: `${end3h}:00` })
   const w = await mk(D)
   await w.goto(`${D}/me`, { waitUntil: 'networkidle' })
   const main = w.locator('[data-clock-main]')
@@ -77,7 +79,7 @@ const kAt = (m) => { const d = new Date(Date.now() + 9 * 3600e3 + m * 60e3); con
   // ── 2. 종료가 20분 뒤: 예전 문구 그대로 · 막대 4초 ──
   if (end20) {
     await rest(MD, `attendance?user_id=eq.${W}`, 'PATCH', { clock_out: null })
-    await rest(MD, `jobs?id=eq.${J}`, 'PATCH', { end_time: `${end20}:00`, status: 'open' })
+    await rest(MD, `jobs?id=eq.${J}`, 'PATCH', { start_time: `${st1h}:00`, end_time: `${end20}:00`, status: 'open' })
     await w.goto(`${D}/me`, { waitUntil: 'networkidle' })
     await main.waitFor({ timeout: 15000 }).catch(() => {})
     await main.click()
@@ -102,7 +104,7 @@ const kAt = (m) => { const d = new Date(Date.now() + 9 * 3600e3 + m * 60e3); con
 
   // ── 4. 움직임 줄이기: 막대·톡 없음 ──
   await rest(MD, `attendance?user_id=eq.${W}`, 'PATCH', { clock_out: null })
-  await rest(MD, `jobs?id=eq.${J}`, 'PATCH', { end_time: `${end3h}:00`, status: 'open' })
+  await rest(MD, `jobs?id=eq.${J}`, 'PATCH', { start_time: `${st1h}:00`, end_time: `${end3h}:00`, status: 'open' })
   const rm = await mk(D, { reducedMotion: 'reduce' })
   await rm.goto(`${D}/me`, { waitUntil: 'networkidle' })
   const rmain = rm.locator('[data-clock-main]')

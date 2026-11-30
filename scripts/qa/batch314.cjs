@@ -23,6 +23,9 @@ const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
 const PAST = addDays(today, -1)
 const MONTH = PAST.slice(0, 7)
 const sameMonth = today.slice(0, 7) === MONTH
+// ✏️ 정기 개선 2026-12-01 00:36: 매달 1일에는 가짜 DB가 날짜 범위(gte·lte)를 거르지 않아 오늘(새 달) 근무 중 기록이 지난달 화면에도 섞여
+// '안 끝난 근무'로 첫 누름이 멈춤 (실제 DB는 근무일로 걸러서 그렇지 않음) → 그날은 같은 달처럼 두 번 누름 (확인하는 내용은 그대로)
+const twice = sameMonth || today.endsWith('-01')
 const fileName = async (path, uid) => {
   const r = await fetch(`${D}${path}`, { headers: { cookie: `alba_session=${cookie(uid)}; alba_roster=${roster(uid)}` }, redirect: 'manual' })
   const disp = r.headers.get('content-disposition') || ''
@@ -81,7 +84,7 @@ const fileName = async (path, uid) => {
   ok('줄 높이 그대로 (한 줄씩 · 64px 이하)', rows.every((r) => r.h <= 64), JSON.stringify(rows.map((r) => r.h)))
   ok('360px 옆으로 안 밀림 (정산·신고자료)', await a.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1))
   const daily = a.locator('[data-report-file=daily]')
-  if (sameMonth) {
+  if (twice) {
     // 오늘 근무 중이 있으면 첫 누름은 멈춤 ('한 번 더') — '받는 중'은 안 나옴
     await daily.click()
     await a.waitForTimeout(300)
@@ -102,7 +105,7 @@ const fileName = async (path, uid) => {
   await a.emulateMedia({ reducedMotion: 'reduce' })
   const biz = a.locator('[data-report-file=business]')
   await biz.click()
-  if (sameMonth) { await a.waitForTimeout(200); await biz.click() }
+  if (twice) { await a.waitForTimeout(200); await biz.click() }
   await a.locator('[data-report-file=business] [data-report-got]').waitFor({ timeout: 1500 }).catch(() => {})
   const anim = await a.locator('[data-report-file=business] [data-report-got]').evaluate((el) => getComputedStyle(el).animationName).catch(() => 'x')
   ok("움직임 줄이기면 '받는 중'이 튀지 않음", anim === 'none', anim)

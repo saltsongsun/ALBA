@@ -45,7 +45,8 @@ function Tile({ label, value, sub, href, icon, tone }: { label: string; value: n
         </span>
       </p>
       {/* 숫자가 0에서 올라감 (움직임 줄이기 설정이면 바로) */}
-      <p className="mt-0.5 text-[26px] leading-tight font-extrabold tabular-nums">
+      {/* ✏️ 정기 개선 2026-11-30 23:36: 0이면 숫자를 흐리게 (값은 그대로 · 예전: 0도 진한 검정) */}
+      <p className={`mt-0.5 text-[26px] leading-tight font-extrabold tabular-nums ${value === 0 ? 'text-mute' : ''}`} data-ops-zero={value === 0 ? '' : undefined}>
         <LiveNumber value={value} countUp />
       </p>
       {sub && <p className="truncate text-xs text-sub">{sub}</p>}
@@ -68,7 +69,7 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
   const count = (q: PromiseLike<{ count: number | null; error: unknown }>) => Promise.resolve(q).then((r) => (r.error ? 0 : (r.count ?? 0)))
   const rows = <T,>(q: PromiseLike<{ data: unknown; error: unknown }>) => Promise.resolve(q).then((r) => (r.error ? [] : ((r.data ?? []) as T[])))
 
-  const [companies, members, signups, apps, atts, openJobs, reports, events] = await Promise.all([
+  const [companies, members, signups, apps, atts, openJobs, reports, events, everJobs] = await Promise.all([
     rows<Co>(db().from('companies').select('id, company_name, ceo_name, business_no, verified, active, created_at').order('created_at')),
     count(db().from('users').select('id', { count: 'exact', head: true }).eq('role', 'worker').eq('active', true)),
     rows<{ created_at: string; member_type: string | null }>(db().from('users').select('created_at, member_type').eq('role', 'worker').gte('created_at', since7).limit(5000)),
@@ -78,6 +79,8 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
     rows<{ company_id: string; end_date: string; status: string }>(db().from('jobs').select('company_id, end_date, status').eq('status', 'open').gte('end_date', today).limit(5000)),
     count(db().from('community_reports').select('id', { count: 'exact', head: true }).is('resolved_at', null)),
     allPages<Ev>((a, b) => db().from('usage_events').select('session, role, path, kind, label, at').gte('at', since7).order('at', { ascending: false }).order('id', { ascending: false }).range(a, b)).catch(() => [] as Ev[]),
+    // ✏️ 정기 개선 2026-11-30 23:36: 공고를 한 번이라도 올린 회사 (회사 id만 · 아래 '공고를 아직 안 올린 회사'용)
+    allPages<{ company_id: string }>((a, b) => db().from('jobs').select('company_id').order('id').range(a, b)).catch(() => [] as { company_id: string }[]),
   ])
 
   // ── 회사 ── (사용 중인 회사만)
@@ -99,6 +102,10 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
     .sort((a, b) => b.shifts + b.apps - (a.shifts + a.apps) || b.jobs - a.jobs)
     .slice(0, 8)
   const idle = cos.length - cos.filter((c) => (jobsBy.get(c.id) ?? 0) + (appsBy.get(c.id) ?? 0) + (attsBy.get(c.id) ?? 0) > 0).length
+  // ✏️ 정기 개선 2026-11-30 23:36: 가입하고 하루가 지났는데 공고를 한 번도 안 올린 회사 — 새 회사가 어디서 멈췄는지 운영자가 바로 보고 연락하게
+  // (오래 기다린 회사 먼저 · 5곳까지 이름 · 나머지는 수만)
+  const posted = new Set(everJobs.map((j) => j.company_id))
+  const unstarted = cos.filter((c) => !posted.has(c.id) && now - Date.parse(c.created_at) >= DAY).sort((a, b) => a.created_at.localeCompare(b.created_at))
 
   // ── 이용 ── (탭마다 바뀌는 무작위 값 = 방문 1번)
   const ev = events.filter((e) => e.at >= since7)
@@ -336,6 +343,29 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
           </ul>
         )}
         {idle > 0 && <p className="border-t border-line px-4 py-2.5 text-xs text-mute">7일 동안 조용한 회사 {idle}곳</p>}
+        {/* ✏️ 정기 개선 2026-11-30 23:36: 공고를 아직 안 올린 회사 (이름 · 확인 전 · 며칠 전 가입) — 줄마다 0.25초 떠오름 (40ms씩 늦게 · 움직임 줄이기면 없음) */}
+        {unstarted.length > 0 && (
+          <div className="border-t border-line px-4 py-2.5" data-ops-unstarted>
+            <p className="text-xs font-semibold text-amber-700">공고를 아직 안 올린 회사 {unstarted.length}곳</p>
+            <ul className="mt-1.5 space-y-1">
+              {unstarted.slice(0, 5).map((c, i) => (
+                <li
+                  key={c.id}
+                  className="flex animate-rise items-center gap-2 text-sm [animation-duration:250ms] motion-reduce:animate-none"
+                  style={{ animationDelay: `${i * 40}ms` }}
+                  data-ops-unstarted-row
+                >
+                  <span className="min-w-0 flex-1 truncate font-semibold">
+                    {c.company_name}
+                    {c.verified === false && <span className="ml-1.5 rounded-full bg-amber-50 px-1.5 py-0.5 align-[1px] text-[10px] font-bold text-amber-700">확인 전</span>}
+                  </span>
+                  <span className="shrink-0 text-xs text-mute tabular-nums">{Math.floor((now - Date.parse(c.created_at)) / DAY)}일 전 가입</span>
+                </li>
+              ))}
+            </ul>
+            {unstarted.length > 5 && <p className="mt-1 text-xs text-mute">외 {unstarted.length - 5}곳 · 회사 관리에서 볼 수 있어요</p>}
+          </div>
+        )}
       </section>
 
       <nav className="grid grid-cols-3 gap-2" aria-label="운영 메뉴" data-ops-links>
