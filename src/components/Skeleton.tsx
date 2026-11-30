@@ -1106,3 +1106,52 @@ export function CompaniesSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-11-30 08:36: 견적 비교(견적 요청 한 건)를 여는 동안 그 화면 모양 (예전: 관리자 공통 카드)
+ * ← 목록 · 요청 카드(제목+상태 · 마감 줄 · 내용 칸 · 버튼 둘) · '견적 비교' 줄 + 막대 · 견적 카드 둘(업체 · 금액 · 메모 · 버튼)
+ */
+export function QuoteCompareSkeleton() {
+  const quote = (i: number) => (
+    <div key={i} className="card space-y-3 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-1.5">
+          <div className={`h-5 ${i ? 'w-24' : 'w-28'} ${bar}`} />
+          <div className="h-3.5 w-20 rounded bg-line/50" />
+        </div>
+        <div className="h-5 w-14 rounded-full bg-line/50" />
+      </div>
+      <div className={`h-8 w-36 ${bar}`} />
+      <div className="h-3.5 w-44 rounded bg-line/50" />
+      <div className="h-9 rounded-xl bg-bg" />
+      <div className="flex gap-2">
+        <div className="h-9 w-24 rounded-full bg-line/70" />
+        <div className="h-9 w-32 rounded-full bg-line/50" />
+      </div>
+    </div>
+  )
+  return (
+    <div aria-busy="true" aria-label="견적 비교 불러오는 중" className="skeleton space-y-4" data-skeleton="quote-compare">
+      <div className={`h-4 w-28 ${bar}`} />
+      <div className="card space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className={`h-7 w-40 ${bar}`} />
+          <div className="h-6 w-20 rounded-full bg-line/50" />
+        </div>
+        <div className={`h-4 w-full ${bar}`} />
+        <div className={`h-4 w-2/3 ${bar}`} />
+        <div className="h-11 rounded-xl bg-bg" />
+        <div className="flex gap-2">
+          <div className="h-9 w-20 rounded-full bg-line/50" />
+          <div className="h-9 w-20 rounded-full bg-line/50" />
+        </div>
+      </div>
+      <div className="flex items-center justify-between">
+        <div className={`h-5 w-40 ${bar}`} />
+        <div className={`h-4 w-24 ${bar}`} />
+      </div>
+      <div className="-mt-2 h-1.5 rounded-full bg-line" />
+      {[0, 1].map(quote)}
+    </div>
+  )
+}

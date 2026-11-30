@@ -203,6 +203,13 @@ export default async function QuoteRequestPage(props: PageProps<'/admin/vendors/
                     부가세 더하면 <span className="whitespace-nowrap tabular-nums">{won(vatTotal(q))}</span>
                   </p>
                 )}
+                {/* ✏️ 정기 개선 2026-11-30 08:36: 최저가가 아닌 견적은 최저가와의 차이 (부가세 포함 금액 기준 — 위 최저가 고르기와 같은 기준) · 견줄 견적이 둘 이상일 때만 */}
+                {low != null && got.length > 1 && (vatTotal(q) ?? 0) > low && (
+                  <p className="text-xs font-semibold text-sub tabular-nums" data-quote-diff={(vatTotal(q) ?? 0) - low}>
+                    최저가보다 +{won((vatTotal(q) ?? 0) - low)}
+                    {low > 0 && <span className="text-mute"> (+{Math.round((((vatTotal(q) ?? 0) - low) / low) * 100)}%)</span>}
+                  </p>
+                )}
                 <p className="text-xs text-mute">
                   부가세 {q.vat_included ? '포함' : '별도'} · {q.submitted_by === 'vendor' ? '업체가 직접 입력' : '관리자 기록'}
                   {q.submitted_at && ` · ${kstDateTime(q.submitted_at)}`}
