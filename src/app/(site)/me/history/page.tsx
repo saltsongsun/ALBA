@@ -258,7 +258,12 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
           <section className={`${companies.length > 1 ? '-mt-3 ' : ''}card flex animate-pop items-end justify-between gap-3 px-5 py-4`} data-history-hero>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-mute">실수령</p>
-              <p className="text-2xl font-extrabold tracking-tight whitespace-nowrap tabular-nums" data-summary="실수령">
+              {/* ✏️ 정기 개선 2026-11-30 12:36: 아직 0원이면 숫자를 흐리게 (값은 그대로 · 예전: 0원도 진한 검정) */}
+              <p
+                className={`text-2xl font-extrabold tracking-tight whitespace-nowrap tabular-nums ${Math.round(total.net) === 0 ? 'text-mute' : ''}`}
+                data-summary="실수령"
+                data-history-zero={Math.round(total.net) === 0 ? '' : undefined}
+              >
                 <LiveNumber value={Math.round(total.net)} countUp />원
               </p>
               {/* 오늘 근무 중이면 '0원'이 틀린 것처럼 보이지 않게: 끝나면 더해진다고 한 줄 */}
@@ -271,7 +276,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
             <p className="shrink-0 pb-0.5 text-right text-sm text-sub">
               <span className="block whitespace-nowrap" data-summary="근무">
                 근무{' '}
-                <b className="text-ink tabular-nums">
+                {/* ✏️ 정기 개선 2026-11-30 12:36: 0일이면 흐리게 (예전: 늘 text-ink) */}
+                <b className={`${total.days === 0 ? 'text-mute' : 'text-ink'} tabular-nums`} data-history-zero={total.days === 0 ? '' : undefined}>
                   <LiveNumber value={total.days} countUp />일
                 </b>
               </span>

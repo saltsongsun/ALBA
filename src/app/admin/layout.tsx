@@ -14,6 +14,8 @@ import Logo from '@/components/Logo'
 import AdminTabBar from './AdminTabBar'
 import { APP_NAME } from '@/lib/brand'
 import AppBadge from '@/components/AppBadge'
+// ✏️ 정기 개선 2026-11-30 12:36: 다른 창에서 회사를 바꾸면 이 창에 알림 + 저장 막기
+import CompanyTabGuard from '@/components/CompanyTabGuard'
 
 export const metadata: Metadata = { title: { default: '관리자', template: `%s · ${APP_NAME} 관리자` } }
 
@@ -85,6 +87,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {/* 아래 여백 = 아래 탭 높이 + 16px (키보드가 올라와 탭이 숨으면 함께 줄어 입력칸이 키보드 바로 위에) */}
       <main className="mx-auto max-w-6xl px-4 pt-5 pb-[calc(var(--tabbar-space)+16px)] sm:pb-20">{children}</main>
       <AdminTabBar unread={unread + roomUnread} joinWait={joinWait} isSuper={admin.isSuper} ops={isOpsOwner(admin)} reports={reports} />
+      {/* ✏️ 정기 개선 2026-11-30 12:36: 여러 회사를 맡았으면 — 다른 창(탭)에서 회사를 바꿨을 때 이 창의 옛 회사 화면에서 저장하지 않게 */}
+      {admin.companies.length > 1 && <CompanyTabGuard id={admin.companyId} name={admin.companyName} at={Date.now()} />}
     </>
   )
 }
