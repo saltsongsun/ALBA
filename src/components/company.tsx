@@ -4,6 +4,8 @@ import { usePathname } from 'next/navigation'
 import { useActionState, useRef } from 'react'
 import { addCompanyAdmin, createCompany, switchCompany } from '@/app/actions/company'
 import BizNoField from './BizNoField'
+// ✏️ 정기 개선 2026-11-30 17:36: 회사 고르기 옆 첫 글자 표시
+import CompanyMark from './CompanyMark'
 import { onPhoneInput } from './phoneTyping'
 import { FormMessage, SubmitButton } from './ui'
 
@@ -42,8 +44,14 @@ export function CompanySwitcher({
       {/* 보고 있던 메뉴에 그대로 남도록 (서버에서 정해 둔 메뉴만 받음) */}
       <input type="hidden" name="back" value={path} />
       <label className="flex min-w-0 items-center gap-1.5 text-sm">
-        <span aria-hidden className="relative">
-          🏢
+        {/* ✏️ 정기 개선 2026-11-30 17:36: 🏢 그림 글자 대신 지금 회사의 첫 글자 동그라미 (근무자 화면·회사 설정 미리보기와 같은 표시 · 회사를 바꾸면 그 글자로 0.25초 톡 · 움직임 줄이기면 없음)
+            예전: 어느 회사든 같은 🏢 — 회사 이름 칸이 좁게 잘려도 첫 글자로 지금 회사를 알아보게 */}
+        <span aria-hidden className="relative shrink-0" data-switcher-mark>
+          <CompanyMark
+            key={current}
+            name={companies.find((c) => c.id === current)?.name ?? '?'}
+            className="size-6 animate-pop rounded-full text-xs [animation-duration:250ms] motion-reduce:animate-none"
+          />
           {other > 0 && <span data-other-unread className="absolute -top-0.5 -right-1 size-2 animate-pop rounded-full bg-rose-500 ring-2 ring-white" />}
         </span>
         <span className="sr-only">회사</span>

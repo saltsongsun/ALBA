@@ -542,7 +542,10 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
             <section className="card flex items-center gap-3 px-4 py-3" data-cost-compact>
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-mute">행사 비용 · 외주 없음</span>
-                <b className="block truncate text-lg tabular-nums">{won(labor)}</b>
+                {/* ✏️ 정기 개선 2026-11-30 17:36: 아직 0원이면 흐리게 (값은 그대로 · 예전: 0원도 진한 검정) */}
+                <b className={`block truncate text-lg tabular-nums ${labor === 0 ? 'text-mute' : ''}`} data-cost-zero={labor === 0 ? '' : undefined}>
+                  {won(labor)}
+                </b>
               </span>
               <Link href={`/admin/vendors?tab=quotes&job=${job.id}`} className="chip h-8 shrink-0 px-3 text-xs">
                 외주 추가
