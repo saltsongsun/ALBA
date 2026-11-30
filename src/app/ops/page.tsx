@@ -9,6 +9,7 @@ import { ago } from '@/lib/community'
 import { allPages, db } from '@/lib/db'
 import { requireOpsOwner } from '@/lib/session'
 import { kstDate } from '@/lib/time'
+import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-01 05:36: 확인 기다리는 회사의 사업자등록번호 형식 확인 (회사 관리 화면과 같은 검사)
 import { ROLE_LABEL, screenName } from '@/lib/usage'
 
 export const metadata: Metadata = { title: '전체 현황' }
@@ -303,10 +304,24 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
                 <span className="min-w-0 flex-1">
                   <b className="block truncate text-sm">{c.company_name}</b>
                   <span className="block truncate text-xs text-sub">{[c.business_no, c.ceo_name && `대표 ${c.ceo_name}`, `${ago(c.created_at, now)} 가입`].filter(Boolean).join(' · ')}</span>
+                  {/* ✏️ 정기 개선 2026-12-01 05:36: 번호 형식 한 줄 (회사 관리 화면과 같은 말 · 0.25초 톡 · 움직임 줄이기면 없음) — 여기서 바로 '확인'을 누르기 전에 */}
+                  <span
+                    className={`block w-fit animate-pop truncate text-xs font-semibold [animation-duration:250ms] motion-reduce:animate-none ${
+                      !c.business_no ? 'text-amber-700' : isBizNo(c.business_no) ? 'text-emerald-700' : 'text-rose-600'
+                    }`}
+                    data-ops-bizno={!c.business_no ? 'none' : isBizNo(c.business_no) ? 'ok' : 'bad'}
+                  >
+                    {!c.business_no ? '사업자등록번호 없음' : isBizNo(c.business_no) ? '✓ 번호 형식 맞음' : '번호 형식이 달라요'}
+                  </span>
                 </span>
                 <form action={setCompanyVerified.bind(null, c.id, true)} className="shrink-0">
                   <input type="hidden" name="back" value="/ops" />
-                  <ConfirmSubmit className="chip-primary whitespace-nowrap" confirmText="한 번 더 누르면 확인" track="운영 센터 회사 확인">
+                  {/* ✏️ 정기 개선 2026-12-01 05:36: 번호가 없거나 형식이 다르면 한 번 더 누를 때 그 까닭을 말함 (맞으면 예전 문구 그대로) */}
+                  <ConfirmSubmit
+                    className="chip-primary whitespace-nowrap"
+                    confirmText={!c.business_no ? '번호 없음 · 한 번 더' : isBizNo(c.business_no) ? '한 번 더 누르면 확인' : '번호 다름 · 한 번 더'}
+                    track="운영 센터 회사 확인"
+                  >
                     확인
                   </ConfirmSubmit>
                 </form>
