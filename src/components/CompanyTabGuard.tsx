@@ -76,6 +76,13 @@ export default function CompanyTabGuard({ id, name, at }: { id: string; name: st
   const [tries, setTries] = useState(0)
   // ✏️ 정기 개선 2026-11-30 20:36: '계속' 뒤 다시 채운 칸 수 (잠깐 '고친 내용을 그대로 옮겨 왔어요')
   const [restored, setRestored] = useState(0)
+  // ✏️ 정기 개선 2026-12-01 02:36: 고치던 내용이 있을 때 '○○ 보기'를 한 번 누른 때 (4초 안에 한 번 더 누르면 열림 · 예전: 바로 열려 고친 내용이 말없이 사라짐)
+  const [armOpen, setArmOpen] = useState(0)
+  useEffect(() => {
+    if (!armOpen) return
+    const t = window.setTimeout(() => setArmOpen(0), 4000)
+    return () => window.clearTimeout(t)
+  }, [armOpen])
 
   // ✏️ 정기 개선 2026-11-30 20:36: '계속'으로 돌아온 화면이면 고치던 칸을 다시 채움 (같은 회사 · 같은 화면 · 2분 안 · 한 번만)
   useEffect(() => {
@@ -197,12 +204,47 @@ export default function CompanyTabGuard({ id, name, at }: { id: string; name: st
             <span className="shrink-0">지금</span>
             <b className="min-w-0 truncate font-semibold text-ink">{other.name}</b>
           </p>
-          <p className="text-xs text-mute">섞이지 않게 이 화면의 저장은 막아 뒀어요</p>
+          {/* ✏️ 정기 개선 2026-12-01 02:36: '보기'를 한 번 누른 동안은 고친 내용이 사라진다고 (남기려면 '계속' — 같은 화면·같은 칸으로 돌아옴) */}
+          {armOpen ? (
+            <p key={armOpen} className="animate-pop text-xs font-semibold text-rose-600 [animation-duration:250ms] motion-reduce:animate-none" data-tab-guard-lose>
+              고친 내용은 사라져요 · 남기려면 ‘계속’
+            </p>
+          ) : (
+            <p className="text-xs text-mute">섞이지 않게 이 화면의 저장은 막아 뒀어요</p>
+          )}
         </div>
         <div className="flex gap-2">
-          <button type="button" className="btn-primary btn-sm min-w-0 flex-1" onClick={() => window.location.assign(section)} data-tab-guard-open>
-            <span className="truncate">{other.name}</span>
-            <span className="shrink-0">보기</span>
+          <button
+            type="button"
+            className="btn-primary btn-sm relative min-w-0 flex-1 overflow-hidden"
+            onClick={() => {
+              // ✏️ 정기 개선 2026-12-01 02:36: 저장하지 않은 변경이 있으면 한 번 멈춤 (4초 안에 한 번 더)
+              if (document.documentElement.dataset.unsavedForm === '1' && !armOpen) {
+                setArmOpen(Date.now())
+                navigator.vibrate?.(20)
+                return
+              }
+              window.location.assign(section)
+            }}
+            data-tab-guard-open={armOpen ? 'armed' : ''}
+          >
+            {armOpen ? (
+              <span className="truncate">한 번 더 누르면 열어요</span>
+            ) : (
+              <>
+                <span className="truncate">{other.name}</span>
+                <span className="shrink-0">보기</span>
+              </>
+            )}
+            {/* 한 번 더 누를 수 있는 4초가 버튼 아래에서 줄어듦 (근무 종료 버튼과 같은 모양 · 움직임 줄이기면 없음) */}
+            {armOpen > 0 && (
+              <span
+                key={armOpen}
+                aria-hidden
+                data-tab-guard-drain
+                className="absolute inset-x-0 bottom-0 h-1 origin-left animate-grow bg-white/70 [animation-delay:0ms] [animation-direction:reverse] [animation-duration:4000ms] [animation-timing-function:linear] motion-reduce:hidden"
+              />
+            )}
           </button>
           {/* 이 화면의 회사로 다시 고르기 (그러면 다른 창에 이 막대가 뜸) */}
           {/* ✏️ 정기 개선 2026-11-30 20:36: 보던 화면 그대로 돌아오게 'open'(이 회사 공고·대화 등만 서버가 받아 줌 · 아니면 예전처럼 그 메뉴) + 고치던 칸을 잠깐 적어 둠 */}

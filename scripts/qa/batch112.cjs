@@ -79,7 +79,8 @@ const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
   await daily.click()
   await a.waitForTimeout(500)
   const warn = a.locator('[data-report-file-warn]')
-  const n = sameMonth ? 2 : 1
+  // ✏️ 정기 개선 2026-12-01 02:36: 매달 1일엔 가짜 DB가 날짜 범위를 거르지 않아 오늘(새 달) 근무 중 기록도 지난달 화면에 섞여 2건 (실제 DB는 1건 · batch314와 같은 까닭)
+  const n = sameMonth || today.endsWith('-01') ? 2 : 1
   ok(`첫 누름은 받지 않고 '아직 안 끝난 근무 ${n}건은 파일에 빠져요 / 한 번 더 누르면 그대로 받아요'`, csvHits === 0 && (await warn.innerText().catch(() => '')).includes(`아직 안 끝난 근무 ${n}건은 파일에 빠져요`) && (await daily.innerText()).includes('한 번 더'))
   ok('안내 두 줄 각 한 줄 (360px)', await warn.locator('b, span').evaluateAll((els) => els.every((e) => e.getBoundingClientRect().height < 20)))
   const dl = a.waitForEvent('download', { timeout: 8000 }).then(() => true, () => false)

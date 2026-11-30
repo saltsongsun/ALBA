@@ -22,7 +22,12 @@ export default function JobViewStats({ jobId, initial }: { jobId: string; initia
   return (
     <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <span>
-        <Icon name="eye" className="text-mute" /> 확인 <b className="tabular-nums">{<LiveNumber value={s.total} />}</b>명
+        {/* ✏️ 정기 개선 2026-12-01 02:36: 아직 아무도 안 봤으면(0명) 숫자를 흐리게 (값은 그대로 · '지금 보는 중 0명'과 같은 흐림) */}
+        <Icon name="eye" className="text-mute" /> 확인{' '}
+        <b className={`tabular-nums ${s.total === 0 ? 'text-mute' : ''}`} data-view-zero={s.total === 0 ? '' : undefined}>
+          {<LiveNumber value={s.total} />}
+        </b>
+        명
         {/* 확인 = 가입자 + 로그인 안 하고 본 사람(비회원) — 두 수를 나눠 보여 줘 '확인'이 가입자 수로 오해되지 않게 */}
         {/* 아직 아무도 안 봤으면 '(가입자 0명)'은 빼서 짧게 */}
         {s.total > 0 && (

@@ -108,6 +108,9 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   await p1.goto(`${D}/admin/settings`, { waitUntil: 'networkidle' })
   await p1.locator('input[name=contact_name]').fill('섞이면안됨450')
   await staleBy(p1, p2, C2)
+  // ✏️ 정기 개선 2026-12-01 02:36: 고치던 내용이 있으면 '보기'는 한 번 멈춤 (batch452) → 두 번 누름
+  await p1.locator('[data-tab-guard-open]').click()
+  await p1.waitForTimeout(200)
   await p1.locator('[data-tab-guard-open]').click()
   await waitCo(p1, C2)
   await p1.waitForTimeout(1500)
