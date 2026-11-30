@@ -1155,3 +1155,36 @@ export function QuoteCompareSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-11-30 10:36: 근무자 '후기 남기기'를 여는 동안 그 화면 모양 (예전: 일반 카드 둘)
+ * ← 지난 근무 · 제목 · 회사 이름 · 공고 이름 · 별명 안내 한 줄 · 카드(별점 다섯 · 후기 칸 · 빠른 문구 둘 · 버튼)
+ */
+export function ReviewSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="후기 불러오는 중" className="skeleton space-y-4" data-skeleton="review">
+      <div className="space-y-2">
+        <div className={`h-4 w-20 ${bar}`} />
+        <div className={`h-7 w-28 ${bar}`} />
+        <div className={`h-4 w-32 ${bar}`} />
+        <div className={`h-4 w-56 ${bar}`} />
+      </div>
+      <div className="h-12 rounded-2xl bg-line/40" />
+      <div className="card space-y-3">
+        <div className={`h-4 w-10 ${bar}`} />
+        <div className="flex gap-2">
+          {[0, 1, 2, 3, 4].map((k) => (
+            <div key={k} className="size-10 rounded-full bg-line/50" />
+          ))}
+        </div>
+        <div className={`h-4 w-10 ${bar}`} />
+        <div className="h-28 rounded-xl bg-line/40" />
+        <div className="flex gap-2">
+          <div className="h-9 w-32 rounded-full bg-line/50" />
+          <div className="h-9 w-32 rounded-full bg-line/50" />
+        </div>
+        <div className="h-12 rounded-xl bg-line/70" />
+      </div>
+    </div>
+  )
+}
