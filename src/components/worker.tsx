@@ -94,6 +94,10 @@ const BURST = Array.from({ length: 12 }, (_, i) => {
   return { x: Math.round(Math.cos(a) * r), y: Math.round(Math.sin(a) * r), c: ['#10b981', '#2557e8', '#f59e0b', '#f43f5e'][i % 4] }
 })
 
+// ✏️ 정기 개선 2026-11-30 14:36: 두 번 누르기를 기다리는 시간 (줄어드는 막대와 같은 값) — 종료는 4초 · 일찍 누른 종료는 6초 · 일찍 누른 시작은 5초(예전 그대로)
+const OUT_WAIT = (early: boolean) => (early ? 6000 : 4000)
+const EARLY_WAIT = 5000
+
 function elapsedText(fromIso: string, now: number): string {
   const min = Math.max(0, Math.floor((now - new Date(fromIso).getTime()) / 60_000))
   const h = Math.floor(min / 60)
@@ -222,6 +226,10 @@ export function ClockPanel({
   const [confirmOut, setConfirmOut] = useState(false)
   // 시작 한 시간도 더 전에 '근무 시작'을 누르면: 남은 시간 문구 (한 번 더 눌러야 시작)
   const [early, setEarly] = useState<string | null>(null)
+  // ✏️ 정기 개선 2026-11-30 14:36: 종료 시각보다 30분 넘게 일찍 '근무 종료'를 누름 → '아직 종료 시각 전이에요' (예전: 늘 '실수로 끝나지 않도록…' 한 줄)
+  const [outEarly, setOutEarly] = useState(false)
+  // ✏️ 정기 개선 2026-11-30 14:36: 두 번 누르기를 기다리는 회차 (버튼 아래 줄어드는 막대를 처음부터 다시)
+  const [armed, setArmed] = useState(0)
   const [celebrate, setCelebrate] = useState(0)
   const [geo, setGeo] = useState<GeoProblem | null>(null)
   // 인터넷이 끊겨 기록하지 못했으면 연결되는 대로 다시 시도 (지하 행사장 등)
@@ -293,14 +301,19 @@ export function ClockPanel({
 
   useEffect(() => {
     if (!confirmOut) return
-    const t = setTimeout(() => setConfirmOut(false), 4000)
+    // ✏️ 정기 개선 2026-11-30 14:36: 일찍 누른 경우엔 남은 시간을 읽을 수 있게 6초 (예전: 늘 4초) · 버튼이 탭 줄 근처여도 안내가 가려지지 않게 가운데로
+    if (outEarly) mainBtn.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const t = setTimeout(() => {
+      setConfirmOut(false)
+      setOutEarly(false)
+    }, OUT_WAIT(outEarly))
     return () => clearTimeout(t)
-  }, [confirmOut])
+  }, [confirmOut, outEarly])
   useEffect(() => {
     if (!early) return
     // 버튼이 화면 아래(탭 줄 근처)에 있어도 아래 안내가 가려지지 않게
     mainBtn.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    const t = setTimeout(() => setEarly(null), 5000)
+    const t = setTimeout(() => setEarly(null), EARLY_WAIT)
     return () => clearTimeout(t)
   }, [early])
 
@@ -314,6 +327,9 @@ export function ClockPanel({
   const press = () => {
     if (open && !confirmOut) {
       haptic(10)
+      // ✏️ 정기 개선 2026-11-30 14:36: 종료 시각까지 30분보다 많이 남았으면 아직 종료 전이라고 (남은 시간은 바로 위 줄에 · 모르고 일찍 끝내지 않게)
+      setOutEarly(!!endAt && Date.parse(endAt) - Date.now() > 30 * 60_000)
+      setArmed((n) => n + 1)
       setConfirmOut(true)
       return
     }
@@ -322,11 +338,13 @@ export function ClockPanel({
       const left = Math.round((Date.parse(startAt) - Date.now()) / 60_000)
       if (left > 60) {
         haptic(10)
+        setArmed((n) => n + 1) // ✏️ 정기 개선 2026-11-30 14:36: 줄어드는 막대
         setEarly(`${Math.floor(left / 60)}시간${left % 60 ? ` ${left % 60}분` : ''}`)
         return
       }
     }
     setConfirmOut(false)
+    setOutEarly(false)
     setEarly(null)
     run()
   }
@@ -525,7 +543,7 @@ export function ClockPanel({
         disabled={pending}
         data-track={!open ? '근무 시작' : '근무 종료'}
         data-confirm={open && !confirmOut ? 'idle' : undefined}
-        className={`w-full rounded-2xl py-5 text-xl font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60 ${
+        className={`relative w-full overflow-hidden rounded-2xl py-5 text-xl font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60 ${
           !open
             ? 'bg-emerald-500 hover:bg-emerald-600'
             : confirmOut
@@ -534,9 +552,26 @@ export function ClockPanel({
         }`}
       >
         {pending ? step || '처리 중…' : !open ? (early ? '한 번 더 누르면 시작' : '근무 시작') : confirmOut ? '한 번 더 누르면 종료' : '근무 종료'}
+        {/* ✏️ 정기 개선 2026-11-30 14:36: 한 번 더 누를 수 있는 시간이 버튼 아래에서 줄어듦 (끝나면 처음 버튼으로 · 움직임 줄이기면 없음) */}
+        {!pending && ((open && confirmOut) || (!open && early)) && (
+          <span
+            key={armed}
+            aria-hidden
+            data-confirm-drain
+            className="absolute inset-x-0 bottom-0 h-1 origin-left animate-grow bg-white/70 [animation-delay:0ms] [animation-direction:reverse] [animation-timing-function:linear] motion-reduce:hidden"
+            style={{ animationDuration: `${open ? OUT_WAIT(outEarly) : EARLY_WAIT}ms` }}
+          />
+        )}
       </button>
       )}
-      {confirmOut && !pending && <p className="text-center text-sm font-semibold text-rose-600">실수로 끝나지 않도록 한 번 더 눌러야 종료돼요.</p>}
+      {confirmOut && !pending && !outEarly && <p className="text-center text-sm font-semibold text-rose-600">실수로 끝나지 않도록 한 번 더 눌러야 종료돼요.</p>}
+      {/* ✏️ 정기 개선 2026-11-30 14:36: 종료 시각보다 30분 넘게 일찍 누름 → 아직 종료 전 + 언제 눌러야 하는지 (남은 시간은 버튼 바로 위 줄 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+      {confirmOut && !pending && outEarly && (
+        <p className="animate-pop text-center text-sm text-rose-700 [animation-duration:250ms] motion-reduce:animate-none" data-early-out>
+          <b className="block font-semibold">아직 종료 시각 전이에요</b>
+          <span className="block text-xs">담당자가 끝내자고 했으면 한 번 더 눌러 주세요</span>
+        </p>
+      )}
       {early && !pending && !open && (
         <p className="text-center text-sm text-amber-700" data-early-start>
           <b className="block font-semibold">시작까지 {early} 남았어요</b>
