@@ -49,6 +49,7 @@ export default function ChatComposer({
   extra,
   mentions,
   buttons,
+  leadNote,
 }: {
   action: (state: FormState, form: FormData) => Promise<FormState>
   placeholder: string
@@ -60,6 +61,8 @@ export default function ChatComposer({
   mentions?: { id: string; name: string; admin?: boolean }[]
   /** 담당자 문의 답장: 보낼 수 있는 바로 가기 버튼 (예: 근무 시작하러 가기) */
   buttons?: ChatButton[]
+  /** ✏️ 정기 개선 2026-12-01 23:36: 첫 긴 답장 제안이 어디서 왔는지 한마디 (예: '공고에 적힌 대로') — 위에 작게 */
+  leadNote?: string
 }) {
   const [state, formAction] = useActionState(action, null)
   const textRef = useRef<HTMLTextAreaElement>(null)
@@ -233,7 +236,8 @@ export default function ChatComposer({
   }, [state])
 
   // 빠른 답장: 첫 말이 길면(준비해 둔 글) 한 줄 전체 버튼으로, 나머지는 옆으로 미는 칩 줄
-  const lead = quickReplies[0] && quickReplies[0].length > LEAD_MIN ? quickReplies[0] : null
+  // ✏️ 정기 개선 2026-12-01 23:36: 출처 한마디(leadNote)가 있는 제안 답장은 짧아도 위에 한 줄로
+  const lead = quickReplies[0] && (quickReplies[0].length > LEAD_MIN || !!leadNote) ? quickReplies[0] : null
   const rest = lead ? quickReplies.slice(1) : quickReplies
   const quick = (q: string, wide: boolean) => {
     // 입력칸에 이미 들어간 말은 ✓ · 한 번 더 누르면 뺌 (같은 말이 두 번 들어가지 않게)
@@ -266,6 +270,13 @@ export default function ChatComposer({
   return (
     <form ref={formRef} action={formAction} onReset={keepInputs} className="space-y-2">
       {/* 준비해 둔 긴 글(정산일 지남 문의 · 대금 문의 · 사과 답장 등)은 칩 줄에서 잘리지 않게 위에 한 줄 전체로 */}
+      {/* ✏️ 정기 개선 2026-12-01 23:36: 제안 답장의 출처 한마디 (0.25초 올라옴 · 움직임 줄이기면 없음) */}
+      {lead && leadNote && (
+        <p className="flex animate-[rise_0.25s_var(--ease-spring)_both] items-center gap-1 text-xs font-semibold text-mute motion-reduce:animate-none" data-quick-lead-note>
+          <Icon name="pin" className="text-brand-600" />
+          {leadNote}
+        </p>
+      )}
       {lead && quick(lead, true)}
       {(rest.length > 0 || !!buttons?.length) && (
         <div className="fade-x flex gap-1.5 overflow-x-auto pb-0.5" data-quick-replies>

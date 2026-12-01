@@ -172,6 +172,38 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
     }
   }
 
+  // ✏️ 정기 개선 2026-12-01 23:36: '어디로 가요? · 몇 시까지? · 뭐 입어요? · 준비물?' 문의 → 그 공고에 적힌 대로 답장 제안 (한 번 눌러 바로 답장)
+  //   공고: 문의에 붙은 공고, 없으면 이 회사에서 확정된 다음 근무 · 이 회사 공고만 읽음 · 공고에 없는 칸은 넣지 않음 · 정산 문의 답장이 있으면 그쪽 먼저
+  let infoReply: string | null = null
+  // 아직 답하지 않았을 때만 (대화 맨 끝이 근무자 글)
+  if (askOpen && !payReply && messages.at(-1)?.from_admin === false) {
+    const q = askOpen.body
+    const want = {
+      place: /집결|어디|장소|위치|주소|모이/.test(q),
+      time: /몇 ?시|시간|언제까지|언제 가|도착/.test(q),
+      dress: /복장|옷|입고|유니폼|신발/.test(q),
+      supplies: /준비물|챙겨|가져/.test(q),
+    }
+    if (want.place || want.time || want.dress || want.supplies) {
+      const nextJob = [...myApps].filter((a) => a.job && a.job.end_date >= today).sort((a, b) => a.job!.start_date.localeCompare(b.job!.start_date))[0]?.job
+      const jid = askOpen.job?.id ?? nextJob?.id
+      const { data: jr } = jid
+        ? await db().from('jobs').select('id, start_date, start_time, location_name, address, meeting_point, dress_code, supplies').eq('id', jid).eq('company_id', admin.companyId).maybeSingle()
+        : { data: null }
+      const j = jr as { start_date: string; start_time: string; location_name: string | null; address: string | null; meeting_point: string | null; dress_code: string | null; supplies: string | null } | null
+      if (j) {
+        const place = j.meeting_point?.trim() || [j.location_name, j.address && `(${j.address})`].filter(Boolean).join(' ')
+        const parts = [
+          want.place && place ? `집결 장소: ${place}` : null,
+          want.time ? `${fmtDate(j.start_date)} ${hhmm(j.start_time)} 시작` : null,
+          want.dress && j.dress_code?.trim() ? `복장: ${j.dress_code.trim()}` : null,
+          want.supplies && j.supplies?.trim() ? `준비물: ${j.supplies.trim()}` : null,
+        ].filter(Boolean)
+        infoReply = parts.length ? parts.join(' · ') : null
+      }
+    }
+  }
+
   // ✏️ 이름 아래 '오늘 근무' 한 줄: 근무자 상세와 같은 기준 (lib/todayWork) — 시작 시각이 지나도 출근 기록이 없으면 '미출근'
   //   · 근무일을 고른 사람은 그 날만 '오늘' · 오늘 보낸 늦어요/현장 확인 요청을 짧게 함께 (정기 개선 2026-11-26 17:35)
   const workLine = todayWorkLine(
@@ -516,7 +548,8 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
         <ChatMessages messages={messages} viewer="admin" viewerId={admin.id} resolve={resolve} />
       )}
       <div data-vv="end" className="sticky bottom-[calc(var(--tabbar-space)+6px-var(--vv,0px))] z-10 pt-2 sm:bottom-4">
-        <ChatComposer buttons={ADMIN_CHAT_BUTTONS} action={replyInquiry.bind(null, worker.id)} placeholder={`${worker.name}님에게 답장`} quickReplies={[...new Set([...(payReply ? [payReply] : []), ...repliesFor(askOpen), ...QUICK_REPLIES])]}
+        <ChatComposer buttons={ADMIN_CHAT_BUTTONS} action={replyInquiry.bind(null, worker.id)} placeholder={`${worker.name}님에게 답장`} quickReplies={[...new Set([...(payReply ? [payReply] : []), ...(infoReply ? [infoReply] : []), ...repliesFor(askOpen), ...QUICK_REPLIES])]}
+          leadNote={infoReply && !payReply ? '공고에 적힌 대로' : undefined}
         />
       </div>
     </div>
