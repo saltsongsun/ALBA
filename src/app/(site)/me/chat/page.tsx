@@ -209,6 +209,33 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
             () => 0,
           )
       : 0
+  // ✏️ 정기 개선 2026-12-02 05:36: 이 회사에서 확정된 내 다음 근무에 집결·복장·준비물이 적혀 있으면 대화 위에 한 줄로 (묻기 전에 바로 보게)
+  //   내 확정 근무만 읽음 · 이 회사 공고만 · 취소·끝난 근무는 빼고 · 적힌 게 없으면 없음 (관리자 쪽 '공고에 적힌 대로' 답장과 같은 내용)
+  const nextHere =
+    companyId && !support(companyId)
+      ? await db()
+          .from('applications')
+          .select('job:jobs(id, title, company_id, start_date, end_date, start_time, status, meeting_point, dress_code, supplies)')
+          .eq('user_id', user.id)
+          .eq('status', 'approved')
+          .then(
+            (r) =>
+              ((r.data ?? []) as unknown as {
+                job: { id: string; title: string; company_id: string; start_date: string; end_date: string; start_time: string; status: string; meeting_point: string | null; dress_code: string | null; supplies: string | null } | null
+              }[])
+                .map((a) => a.job)
+                .filter((j): j is NonNullable<typeof j> => !!j && j.company_id === companyId && j.status !== 'cancelled' && j.end_date >= kstDate())
+                .sort((a, b) => a.start_date.localeCompare(b.start_date) || a.start_time.localeCompare(b.start_time))[0] ?? null,
+            () => null,
+          )
+      : null
+  const nextFacts = nextHere
+    ? [
+        nextHere.meeting_point?.trim() && { k: '집결', v: nextHere.meeting_point.trim() },
+        nextHere.dress_code?.trim() && { k: '복장', v: nextHere.dress_code.trim() },
+        nextHere.supplies?.trim() && { k: '준비물', v: nextHere.supplies.trim() },
+      ].filter((x): x is { k: string; v: string } => !!x)
+    : []
   const quickDay = dayNow === 'working' ? QUICK_WORKING : dayNow === 'done' ? QUICK_DONE : QUICK_DAY
   // 이 회사에서 받을 내 대금이면: '세금계산서를 보냈어요. 개막식 음향 · 1,500,000원'을 첫 빠른 답장으로
   const askPay = payId && companyId ? (await partnerPayments(user.id).catch(() => [])).find((x) => x.id === payId && x.company_id === companyId) : null
@@ -263,6 +290,29 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           </div>
         )}
       </div>
+
+      {/* ✏️ 정기 개선 2026-12-02 05:36: 공고에 적힌 내 다음 근무 (집결·복장·준비물) — 누르면 그 공고 · 0.25초 올라옴 · 움직임 줄이기면 없음 */}
+      {nextHere && nextFacts.length > 0 && (
+        <Link
+          href={`/jobs/${nextHere.id}`}
+          className="mt-3 block animate-[rise_0.25s_var(--ease-spring)_both] rounded-2xl bg-white px-4 py-3 text-sm ring-1 ring-line transition active:scale-[0.99] motion-reduce:animate-none"
+          data-chat-next-facts
+        >
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-mute">
+            <Icon name="pin" className="text-brand-600" />
+            <span className="min-w-0 truncate">
+              공고에 적힌 내 다음 근무 · {fmtDate(nextHere.start_date)} {nextHere.start_time.slice(0, 5)}
+            </span>
+            <span className="ml-auto shrink-0 text-brand-600">공고 →</span>
+          </span>
+          {nextFacts.map((f) => (
+            <span key={f.k} className="mt-1 flex min-w-0 gap-2" data-chat-next-fact={f.k}>
+              <b className="w-11 shrink-0 font-semibold text-sub">{f.k}</b>
+              <span className="min-w-0 truncate">{f.v}</span>
+            </span>
+          ))}
+        </Link>
+      )}
 
       {messages.length === 0 ? (
         <Empty icon="💬" sticker="hi" title="아직 주고받은 메시지가 없어요">

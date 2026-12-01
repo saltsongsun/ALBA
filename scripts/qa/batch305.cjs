@@ -106,7 +106,13 @@ const sameCells = (a, b, tab, maxRow) => Object.keys(a[tab].cells).filter((k) =>
   run(process.execPath, ['scripts/qa/mock-supabase.mjs'], { ...process.env, SCENARIO: 'default', LAT: '5', PORT: String(MP) })
   run(process.execPath, ['scripts/qa/mock-gsheets.mjs'], { ...process.env, PORT: String(GP), PROXY_SECRET: BRIDGE })
   run('npx', ['next', 'start', '-p', String(AP)], env)
-  ok('서버 셋 준비', (await up(`${MD}/rest/v1/companies`)) && (await up(`${GD}/_dump`)) && (await up(`${D}/login`)))
+  // ✏️ 정기 개선 2026-12-02 05:36: 가짜 DB가 가끔 처음에 안 뜸(기능 테스트 전체 중 ECONNREFUSED 54324 · 따로 돌리면 통과) → start-servers.sh처럼 한 번 더 띄움
+  let mockUp = await up(`${MD}/rest/v1/companies`, 40)
+  if (!mockUp) {
+    run(process.execPath, ['scripts/qa/mock-supabase.mjs'], { ...process.env, SCENARIO: 'default', LAT: '5', PORT: String(MP) })
+    mockUp = await up(`${MD}/rest/v1/companies`)
+  }
+  ok('서버 셋 준비', mockUp && (await up(`${GD}/_dump`)) && (await up(`${D}/login`)))
   const seed = seedTabs()
   await g('/_seed', { tabs: seed })
   const before = await g('/_dump')
