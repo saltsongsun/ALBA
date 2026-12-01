@@ -2,6 +2,9 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import Empty from '@/components/Empty'
+// ✏️ 정기 개선 2026-12-01 12:36: 회사 첫 글자 표시 · 문의 아이콘
+import CompanyMark from '@/components/CompanyMark'
+import Icon from '@/components/Icon'
 import { ReportButton } from '@/components/community'
 import { ago, canWrite, companyReviews } from '@/lib/community'
 import { db } from '@/lib/db'
@@ -37,6 +40,36 @@ export default async function CompanyReviewsPage(props: PageProps<'/community/co
     // 내가 이 회사에서 일을 마친 공고 중 아직 후기를 안 쓴 가장 최근 것 (지난 근무를 찾아 들어가지 않고 바로 쓰게 · 내 기록만)
     canWrite(user) ? reviewableJob(user.id, id).catch(() => null) : null,
   ])
+  // ✏️ 정기 개선 2026-12-01 12:36: 이 회사에 지원한 근무자는 후기 화면에서도 '내 지원 · 확정 n건 → 내 근무' + 이 회사 '문의'
+  //   (공고 모음 화면의 회사 카드와 같은 줄 · 같은 기준: 근무자 공고 · 취소 안 됨 · 아직 안 끝남) — 후기를 보다가 바로 묻거나 내 근무로 가게
+  //   읽는 것: 내 지원 · 이 회사 담당자가 나에게 보낸 안 읽은 답장 수만 (다른 사람 것 없음)
+  const today = kstDate()
+  const here = (
+    await db()
+      .from('applications')
+      .select('status, job:jobs(end_date, status, company_id, audience)')
+      .eq('user_id', user.id)
+      .then(
+        (r) => (r.data ?? []) as unknown as { status: string; job: { end_date: string; status: string; company_id: string; audience: string | null } | null }[],
+        () => [],
+      )
+  ).filter((r) => r.job && r.job.company_id === id && (r.job.audience ?? 'worker') === 'worker' && r.job.status !== 'cancelled' && r.job.end_date >= today)
+  const hereApproved = here.filter((r) => r.status === 'approved').length
+  const hereWaiting = here.filter((r) => r.status === 'applied').length
+  const coUnread =
+    hereApproved + hereWaiting > 0
+      ? await db()
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('thread_user_id', user.id)
+          .eq('company_id', id)
+          .eq('from_admin', true)
+          .is('read_at', null)
+          .then(
+            (r) => r.count ?? 0,
+            () => 0,
+          )
+      : 0
   const dist = [5, 4, 3, 2, 1].map((n) => ({ n, k: recent.filter((r) => r.rating === n).length }))
   // 정렬: 최신 · 별점 높은 · 별점 낮은 (같으면 최신 먼저)
   const shown = [...recent].sort((a, b) => (sort === 'high' ? b.rating - a.rating : sort === 'low' ? a.rating - b.rating : 0) || b.created_at.localeCompare(a.created_at))
@@ -48,9 +81,9 @@ export default async function CompanyReviewsPage(props: PageProps<'/community/co
       </Link>
       <section className="card space-y-4" data-company-rating>
         <div className="flex items-center gap-3">
-          <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-50 text-xl">
-            🏢
-          </span>
+          {/* ✏️ 정기 개선 2026-12-01 12:36: 🏢 그림 대신 회사 이름 첫 글자 (문의함·공고 모음·내 정보와 같은 표시 — 여러 회사 중 어느 회사인지 한눈에)
+              · 열 때 0.25초 톡 · 움직임 줄이기면 없음 */}
+          <CompanyMark name={company.company_name} className="size-11 animate-pop rounded-full text-lg [animation-duration:250ms] motion-reduce:animate-none" />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-xl font-extrabold">{company.company_name}</h1>
           </div>
@@ -72,6 +105,41 @@ export default async function CompanyReviewsPage(props: PageProps<'/community/co
                 보통 {replySpan(replyMin)} 내 답변
               </span>
             )}
+          </div>
+        )}
+        {/* ✏️ 정기 개선 2026-12-01 12:36: 이 회사에 지원한 근무자만 — 내 지원 현황(확정·대기) → 내 근무 · 이 회사 문의 (안 읽은 답장 수 톡) */}
+        {hereApproved + hereWaiting > 0 && (
+          <div className="flex gap-2" data-company-here>
+            <Link href="/me" className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl bg-bg px-3.5 py-2.5 text-sm transition active:scale-[0.98]" data-company-mine>
+              <span className="min-w-0 truncate">
+                <b className="font-semibold">내 지원</b>
+                {hereApproved > 0 && (
+                  <>
+                    {' · '}
+                    <span className="font-semibold text-emerald-600">확정 {hereApproved}건</span>
+                  </>
+                )}
+                {hereWaiting > 0 && ` · 대기 ${hereWaiting}건`}
+              </span>
+              <span className="shrink-0 font-bold whitespace-nowrap text-brand-600">내 근무 →</span>
+            </Link>
+            <Link
+              href={`/me/chat?co=${company.id}`}
+              className="relative flex shrink-0 items-center gap-1 rounded-xl bg-bg px-3 text-sm font-semibold text-sub transition active:scale-[0.96]"
+              aria-label={coUnread > 0 ? `${company.company_name}에 문의 · 안 읽은 답장 ${coUnread}개` : `${company.company_name}에 문의`}
+              data-company-ask={coUnread}
+            >
+              <Icon name="chat" className="text-brand-600" />
+              문의
+              {coUnread > 0 && (
+                <span
+                  aria-hidden
+                  className="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 animate-pop place-items-center rounded-full bg-rose-500 px-1 text-[11px] font-bold text-white tabular-nums [animation-duration:250ms] motion-reduce:animate-none"
+                >
+                  {coUnread > 9 ? '9+' : coUnread}
+                </span>
+              )}
+            </Link>
           </div>
         )}
         {count > 0 && (
