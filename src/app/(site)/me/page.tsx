@@ -46,6 +46,8 @@ import { contractNameOf } from '@/lib/members'
 import { docsAutoAt, docsDue } from '@/lib/data'
 import { accountAskers, askersText } from '@/lib/accountAsk'
 import { VIEW_COOKIE } from '@/lib/view'
+// ✏️ 정기 개선 2026-12-01 20:36: 이번 주 칸의 회사 첫 글자 (문의함·공고 모음과 같은 규칙)
+import { companyInitial } from '@/components/CompanyMark'
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -386,6 +388,9 @@ export default async function MePage(props: PageProps<'/me'>) {
   const workDays = (a: AppWithJob) => a.available_dates ?? dateList(a.job.start_date, a.job.end_date)
   const weekWork = week.map((d) => approved.filter((a) => a.job.status !== 'cancelled' && workDays(a).includes(d)))
   const weekCount = weekWork.filter((w) => w.length > 0).length
+  // ✏️ 정기 개선 2026-12-01 20:36: 이번 주에 두 회사 이상 일하면 칸마다 점 대신 그날 회사 첫 글자 (어느 날이 어느 회사 일인지 한눈에 · 한 회사만이면 예전처럼 점)
+  const weekCos = new Set(weekWork.flat().map((a) => a.job.company_id))
+  const weekInitials = (w: AppWithJob[]) => [...new Map(w.map((a) => [a.job.company_id, companyInitial(a.job.company?.company_name ?? '회사')])).values()].slice(0, 2)
   // 서류는 근무가 확정된 동안만 열 수 있음 (지원 취소·확정 되돌림이면 관리자 문의)
   const appStatus = new Map(apps.map((a) => [a.job_id, a.status]))
   const docOpen = (jobId: string) => canOpenJobDocs(appStatus.get(jobId))
@@ -678,11 +683,20 @@ export default async function MePage(props: PageProps<'/me'>) {
                   <span className="text-[11px] leading-none font-semibold opacity-80">{i === 0 ? '오늘' : label}</span>
                   <span className="text-base leading-tight font-extrabold tabular-nums">{Number(d.slice(8))}</span>
                   {/* 근무 하나에 점 하나 (같은 날 두 회사 근무면 점 둘 · 3개까지) */}
+                  {weekCos.size > 1 && w.length > 0 ? (
+                    // ✏️ 정기 개선 2026-12-01 20:36: 여러 회사 주간 — 점 자리에 회사 첫 글자 (같은 날 두 회사면 둘 · 칸과 함께 톡)
+                    <span aria-hidden className="flex h-1.5 items-center gap-0.5 text-[10px] leading-none font-extrabold" data-week-dots={w.length} data-week-co={weekInitials(w).join('')}>
+                      {weekInitials(w).map((c) => (
+                        <span key={c}>{c}</span>
+                      ))}
+                    </span>
+                  ) : (
                   <span aria-hidden className="flex gap-0.5" data-week-dots={w.length}>
                     {Array.from({ length: Math.max(1, Math.min(w.length, 3)) }, (_, k) => (
                       <span key={k} className={`size-1.5 rounded-full ${w.length ? 'bg-white' : wait.length ? 'ring-1 ring-brand-500' : 'bg-transparent'}`} />
                     ))}
                   </span>
+                  )}
                 </>
               )
               return (
