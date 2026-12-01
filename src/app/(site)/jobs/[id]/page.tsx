@@ -31,7 +31,7 @@ import { isUuid } from '@/lib/validate'
 import JobViewBeacon from '@/components/JobViewBeacon'
 import ApplySteps from '@/components/ApplySteps'
 import ApplyDays from '@/components/ApplyDays'
-import { canApplyTo, contractNameOf } from '@/lib/members'
+import { canApplyTo, contractNameOf, specialtyMatch } from '@/lib/members'
 import ProMode from '@/components/ProMode'
 import PhotoPrompt from '@/components/PhotoPrompt'
 import PhotoUpload from '@/components/PhotoUpload'
@@ -236,6 +236,22 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const path = `/jobs/${job.id}`
   // 전문가 의뢰는 전문가 화면(보라)·말투로, 지원도 가입 유형이 맞아야 (알바 공고는 알바, 전문가 의뢰는 전문가)
   const expert = job.audience === 'expert'
+  // ✏️ 정기 개선 2026-12-01 17:36: 전문가가 지원 받는 중인 전문가 의뢰를 보면 — 의뢰 글에 내 전문 분야 말이 있으면 '내 분야 · 음향' 칩 (의뢰 홈 목록과 같은 기준 · 내 줄만 읽음 · 못 읽으면 없음)
+  const myField =
+    expert && canApply && user && user.role !== 'admin' && user.memberType === 'expert'
+      ? specialtyMatch(
+          await db()
+            .from('users')
+            .select('specialty')
+            .eq('id', user.id)
+            .maybeSingle()
+            .then(
+              (r) => (r.data as { specialty: string | null } | null)?.specialty ?? null,
+              () => null,
+            ),
+          `${job.title} ${job.task ?? ''} ${job.event_name ?? ''}`,
+        )
+      : []
   // 얼굴 사진이 없는 근무자·전문가 (현장 담당자가 알아볼 수 있게 지원 전에 등록)
   const photoAt = me?.photo_at ?? null
   // 관리자 계정 (한 계정으로 두 역할): 맡은 회사 공고는 관리자 화면에서 · 다른 회사 공고는 근무자로 지원 (처음 한 번 근무자 정보)
@@ -388,6 +404,12 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
       <div className="card">
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           {expert && <span className="badge bg-ink text-white">🎛️ 전문가 의뢰</span>}
+          {/* ✏️ 정기 개선 2026-12-01 17:36: 내 분야 칩 (의뢰 홈 카드와 같은 모양 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+          {myField.length > 0 && (
+            <span className="badge animate-pop bg-brand-600 text-white [animation-duration:250ms] motion-reduce:animate-none" data-job-myfield>
+              내 분야 · {myField.join(', ')}
+            </span>
+          )}
           {canApply ? (
             <span className="badge bg-brand-50 text-brand-700">{expert ? '지원 받는 중' : '모집중'}</span>
           ) : liveAtt ? (

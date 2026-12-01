@@ -34,7 +34,7 @@ import { staffByDay, fullDays } from '@/lib/staffing'
 import { ageOn, dateList, fmtDate, hhmm, kstDate, kstDateTime } from '@/lib/time'
 import type { Job } from '@/lib/types'
 import type { AppRow } from './page'
-import { MEMBER_TYPES } from '@/lib/members'
+import { MEMBER_TYPES, specialtyMatch } from '@/lib/members'
 import { careerText } from '@/lib/careers'
 import SlotBar from '@/components/SlotBar'
 import KeepChipInView from '@/components/KeepChipInView'
@@ -417,6 +417,12 @@ export default async function AppsTab({
               <span className={`badge ${MEMBER_TYPES[a.user.member_type].badge}`}>
                 {MEMBER_TYPES[a.user.member_type].emoji} {MEMBER_TYPES[a.user.member_type].short}
                 {a.user.specialty ? ` · ${a.user.specialty.split(',').slice(0, 2).join('·')}` : ''}
+              </span>
+            )}
+            {/* ✏️ 정기 개선 2026-12-01 17:36: 전문가 의뢰 — 지원자 전문 분야 말이 의뢰 글(제목·업무·행사 이름)에 들어 있으면 '✓ 분야 맞음' (맞는 사람을 빨리 고르게 · 분야 이름은 옆 배지에 이미 있어 되풀이하지 않음) */}
+            {job.audience === 'expert' && specialtyMatch(a.user.specialty, `${job.title} ${job.task ?? ''} ${job.event_name ?? ''}`).length > 0 && (
+              <span className="badge animate-pop bg-emerald-50 text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-app-field-match>
+                ✓ 분야 맞음
               </span>
             )}
             {scores[a.user_id] && <StarAvg scores={scores[a.user_id]} />}
