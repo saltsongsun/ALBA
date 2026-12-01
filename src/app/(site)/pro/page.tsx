@@ -7,7 +7,7 @@ import ProMode from '@/components/ProMode'
 import JobCard from '@/components/JobCard'
 import { countApps, JOB_WITH_APP_STATUS, type JobWithAppStatus } from '@/lib/data'
 import { db, must } from '@/lib/db'
-import { MEMBER_TYPES } from '@/lib/members'
+import { MEMBER_TYPES, specialtyMatch } from '@/lib/members'
 import { partnerCompanies, partnerPayments, partnerQuotes } from '@/lib/partners'
 import LiveNumber from '@/components/LiveNumber'
 import { PartnerShareCard } from '@/components/pro'
@@ -33,6 +33,21 @@ export default async function ProHome(props: PageProps<'/pro'>) {
   const today = kstDate()
   const type = user && user.role !== 'admin' ? user.memberType : null
   const vendor = type === 'vendor'
+  // ✏️ 정기 개선 2026-12-01 15:36: 전문가의 전문 분야 (맞는 의뢰를 위로 · '내 분야' 칩 · 비어 있으면 고르기 안내) — 내 줄만 읽음 · 못 읽으면 예전 그대로
+  const specP: Promise<string | null> =
+    type === 'expert' && user
+      ? Promise.resolve(
+          db()
+            .from('users')
+            .select('specialty')
+            .eq('id', user.id)
+            .maybeSingle()
+            .then(
+              (r) => (r.data as { specialty: string | null } | null)?.specialty ?? '',
+              () => null,
+            ),
+        )
+      : Promise.resolve(null)
   const [jobs, myApps, quotes, pays, photoAt, linked, hasAccount] = await Promise.all([
     vendor
       ? []
@@ -80,6 +95,11 @@ export default async function ProHome(props: PageProps<'/pro'>) {
   ])
   const counts = countApps(jobs, 'approved')
   const mine = new Map(myApps.map((a) => [a.job_id, a.status]))
+  // ✏️ 정기 개선 2026-12-01 15:36: 내 분야가 들어 있는 모집 중 의뢰를 먼저 (나머지는 원래 순서 그대로 · 마감된 의뢰는 올리지 않음)
+  const mySpec = await specP
+  const fieldOf = (j: JobWithAppStatus) => specialtyMatch(mySpec, `${j.title} ${j.task ?? ''} ${j.event_name ?? ''}`)
+  const rankOf = (j: JobWithAppStatus) => (j.status === 'open' && fieldOf(j).length > 0 ? 0 : 1)
+  const jobsShown = mySpec ? [...jobs].sort((a, b) => rankOf(a) - rankOf(b)) : jobs
   const toAnswer = quotes.filter((q) => q.request?.status === 'open' && (q.status === 'requested' || q.status === 'submitted'))
   // ✏️ 정기 개선 2026-11-28 15:36: 답할 견적 순서 — 아직 안 낸 요청 먼저, 그다음 마감이 가까운 순 (마감일 없음은 뒤 · 같으면 원래대로 최근 순)
   //   5개가 넘으면 나머지는 'n개 더 보기'로 접어 둠 (전에는 6번째부터 말없이 안 보였음)
@@ -258,11 +278,24 @@ export default async function ProHome(props: PageProps<'/pro'>) {
               {user && type === 'expert' && <PushToggle publicKey={pushPublicKey()} variant="card" reason="새 의뢰·확정을 바로 알려요" />}
             </div>
           ) : (
-            <div className="stagger space-y-3">
-              {jobs.map((j) => (
-                <JobCard key={j.id} job={j} approved={counts[j.id] ?? 0} myStatus={mine.get(j.id)} />
-              ))}
-            </div>
+            <>
+              {/* ✏️ 정기 개선 2026-12-01 15:36: 전문 분야를 아직 안 고른 전문가 — 고르면 맞는 의뢰가 위로 (내 정보의 전문가 정보 칸으로) */}
+              {mySpec === '' && (
+                <Link
+                  href="/me/profile#pro"
+                  className="mb-3 flex animate-pop items-center justify-between gap-2 rounded-2xl bg-brand-50 px-4 py-2.5 text-sm transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none"
+                  data-pro-spec-empty
+                >
+                  <span className="min-w-0 truncate font-semibold text-brand-700">분야를 고르면 맞는 의뢰가 위로</span>
+                  <span className="shrink-0 font-bold whitespace-nowrap text-brand-600">고르기 →</span>
+                </Link>
+              )}
+              <div className="stagger space-y-3">
+                {jobsShown.map((j) => (
+                  <JobCard key={j.id} job={j} approved={counts[j.id] ?? 0} myStatus={mine.get(j.id)} myField={j.status === 'open' ? fieldOf(j) : []} />
+                ))}
+              </div>
+            </>
           )}
         </section>
       )}

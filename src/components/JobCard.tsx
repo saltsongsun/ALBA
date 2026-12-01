@@ -40,6 +40,7 @@ export default function JobCard({
   hideCompany = false,
   anchorId,
   worked = false,
+  myField = [],
 }: {
   /** company: 공고를 낸 회사 (여러 회사가 함께 쓰므로 카드에 표시) */
   job: Job & { company?: { company_name: string; verified?: boolean | null } | null }
@@ -61,6 +62,8 @@ export default function JobCard({
   anchorId?: string
   /** 전에 확정돼 일한 회사의 공고 (홈 '일했던 회사' 거르기와 같은 기준) */
   worked?: boolean
+  /** ✏️ 정기 개선 2026-12-01 15:36: 전문가 의뢰 홈 — 이 의뢰 글에 들어 있는 내 전문 분야 (있으면 '내 분야 · 음향' 칩 + 카드 둘레) */
+  myField?: string[]
 }) {
   const full = approved >= job.headcount
   const when = dday(job, kstDate())
@@ -76,13 +79,20 @@ export default function JobCard({
     <Link
       href={`/jobs/${job.id}`}
       id={anchorId}
-      className={`card-link block${anchorId ? ' scroll-mt-24' : ''}`}
+      className={`card-link block${anchorId ? ' scroll-mt-24' : ''}${myField.length ? ' ring-2 ring-brand-200' : ''}`}
       data-target-flash={anchorId ? '' : undefined}
       transitionTypes={['nav-forward']}
       data-track={track}
+      data-card-mine={myField.length ? '' : undefined}
     >
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {job.audience === 'expert' && <span className="badge bg-violet-50 text-violet-700">🎛️ 전문가 의뢰</span>}
+        {/* ✏️ 정기 개선 2026-12-01 15:36: 내 전문 분야가 들어 있는 의뢰 — 짧은 칩 하나 (0.25초 톡 · 움직임 줄이기면 없음) */}
+        {myField.length > 0 && (
+          <span className="badge animate-pop bg-brand-600 text-white [animation-duration:250ms] motion-reduce:animate-none" data-card-myfield>
+            내 분야 · {myField.join(', ')}
+          </span>
+        )}
         {when &&
           (startedNow ? (
             <span className="badge gap-1 bg-ink text-white" data-card-started>

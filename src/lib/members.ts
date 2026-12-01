@@ -50,6 +50,20 @@ export function parseSpecialty(raw: string): string | null {
   return picked.length ? [...new Set(picked)].join(',') : null
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-01 15:36: 의뢰 글(제목·업무·행사 이름)에 내 전문 분야 말이 들어 있는지 → 맞는 분야 (최대 2개)
+ * '영상·LED'처럼 두 말이면 하나만 있어도 · '기타'는 안 셈 · 분야가 없으면 빈 목록
+ */
+export function specialtyMatch(specialty: string | null | undefined, text: string): string[] {
+  const t = text.toLowerCase()
+  return (specialty ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s && s !== '기타' && (SPECIALTIES as readonly string[]).includes(s))
+    .filter((s) => s.split('·').some((k) => !!k && t.includes(k.toLowerCase())))
+    .slice(0, 2)
+}
+
 /** 사업자등록번호: 숫자 10자리 → 000-00-00000 */
 export function bizNoFmt(v: string | null | undefined): string {
   const d = (v ?? '').replace(/\D/g, '')
