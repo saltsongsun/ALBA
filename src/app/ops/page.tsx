@@ -30,6 +30,8 @@ type Co = {
   verified?: boolean | null
   active: boolean
   created_at: string
+  /** ✏️ 정기 개선 2026-12-01 07:36: 문의 연락처 (확인 기다리는 회사에 바로 전화) */
+  contact_phone?: string | null
 }
 
 const DAY = 86_400_000
@@ -71,7 +73,8 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
   const rows = <T,>(q: PromiseLike<{ data: unknown; error: unknown }>) => Promise.resolve(q).then((r) => (r.error ? [] : ((r.data ?? []) as T[])))
 
   const [companies, members, signups, apps, atts, openJobs, reports, events, everJobs] = await Promise.all([
-    rows<Co>(db().from('companies').select('id, company_name, ceo_name, business_no, verified, active, created_at').order('created_at')),
+    // ✏️ 정기 개선 2026-12-01 07:36: 문의 연락처도 (확인 기다리는 회사에 번호를 물어볼 때 바로 전화)
+    rows<Co>(db().from('companies').select('id, company_name, ceo_name, business_no, verified, active, created_at, contact_phone').order('created_at')),
     count(db().from('users').select('id', { count: 'exact', head: true }).eq('role', 'worker').eq('active', true)),
     rows<{ created_at: string; member_type: string | null }>(db().from('users').select('created_at, member_type').eq('role', 'worker').gte('created_at', since7).limit(5000)),
     // 1000줄이 넘으면 DB가 말없이 잘라서 끝까지 나눠 받음 (바쁜 주에 지원·근무 숫자가 적게 보이지 않게)
@@ -228,7 +231,10 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
         <ol className="grid h-28 grid-cols-7 items-end gap-1.5" aria-label="최근 7일 방문 수">
           {days.map((d, i) => (
             <li key={d} className="flex h-full min-w-0 flex-col items-center justify-end gap-1">
-              <span className="text-[11px] font-semibold text-sub tabular-nums">{perDay[i]}</span>
+              {/* ✏️ 정기 개선 2026-12-01 07:36: 0인 날은 숫자를 흐리게 (값은 그대로 · 예전: 0도 같은 진하기) */}
+              <span className={`text-[11px] font-semibold tabular-nums ${perDay[i] === 0 ? 'text-mute' : 'text-sub'}`} data-ops-day={perDay[i]}>
+                {perDay[i]}
+              </span>
               {/* 막대가 아래에서 차례로 자람 (움직임 줄이기 설정이면 바로) */}
               <span
                 className={`w-full origin-bottom animate-grow-up rounded-t-md ${i === 6 ? 'bg-brand-500' : 'bg-brand-200'}`}
@@ -313,6 +319,16 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
                   >
                     {!c.business_no ? '사업자등록번호 없음' : isBizNo(c.business_no) ? '✓ 번호 형식 맞음' : '번호 형식이 달라요'}
                   </span>
+                  {/* ✏️ 정기 개선 2026-12-01 07:36: 번호가 없거나 다르면 그 회사 문의 연락처로 바로 전화 (회사 관리 화면까지 가지 않게 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+                  {c.contact_phone && !(c.business_no && isBizNo(c.business_no)) && (
+                    <a
+                      href={`tel:${c.contact_phone.replace(/[^\d+]/g, '')}`}
+                      className="mt-1 inline-flex w-fit animate-pop items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 transition [animation-duration:250ms] active:scale-95 motion-reduce:animate-none"
+                      data-ops-call
+                    >
+                      <Icon name="phone" /> 전화해서 번호 받기
+                    </a>
+                  )}
                 </span>
                 <form action={setCompanyVerified.bind(null, c.id, true)} className="shrink-0">
                   <input type="hidden" name="back" value="/ops" />
