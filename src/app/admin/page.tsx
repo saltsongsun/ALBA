@@ -265,6 +265,28 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     soleUnreadThread(admin.companyId).catch(() => null),
   ])
   const noReplyChats = noReply.n
+  // ✏️ 정기 개선 2026-12-02 02:36: '새 문의' 줄 아래 가장 최근에 온 안 읽은 문의 한 줄 (누가 무엇을 물었는지 열지 않고도 · 이 회사로 온 것만 · 못 읽으면 예전 그대로)
+  const lastAskP: Promise<{ name: string; line: string; at: string } | null> =
+    unreadChats > 0
+      ? Promise.resolve(
+          db()
+            .from('messages')
+            .select('body, created_at, user:users!messages_thread_user_id_fkey(name)')
+            .eq('company_id', admin.companyId)
+            .eq('from_admin', false)
+            .is('read_at', null)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .then(
+              (r) => {
+                const m = ((r.data ?? []) as unknown as { body: string; created_at: string; user: { name: string } | null }[]).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+                const line = m?.body.split('\n', 1)[0].trim()
+                return m && line ? { name: m.user?.name ?? '근무자', line, at: m.created_at } : null
+              },
+              () => null,
+            ),
+        )
+      : Promise.resolve(null)
   const counts = countApps(activeJobs, 'approved')
   const waitingBy = countApps(activeJobs, 'applied')
   // 확정 대기 지원자 카드에 쓰는 조회 (레벨·근무 이력·평가·답변 속도·주휴·겹침): 첫 조회가 끝나자마자 출발해
@@ -640,7 +662,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // notify: 줄 오른쪽에 바로 '미선발 알림' (끝난 행사의 대기 지원자 · 그 공고 id)
   // sub: 아래 작은 줄 (줄 글자가 잘려도 어떤 공고인지 보이게 공고 이름을 위로)
   // send: 줄 오른쪽에 바로 '보내기' (서류가 아직 안 간 확정자에게 서명 서류 · 그 공고 id)
-  type Todo = { key: string; icon: IconName; text: string; n: number; href: string; tone: string; unit?: string; notify?: string; sub?: string; send?: string }
+  type Todo = { key: string; icon: IconName; text: string; n: number; href: string; tone: string; unit?: string; notify?: string; sub?: string; send?: string; ask?: { name: string; line: string; at: string } }
   const [vpays, vreqs, vquotes, joinWait, jobsEver, appsEver, memberCount] = await vendorP
   const [reviews, otherTodo, myShift, joined, workedUnsignedAll] = await Promise.all([reviewsP, othersP, myShiftP, joinedP, workedUnsignedP])
   // 새로 합류한 다른 회사는 할 일이 없어도 '다른 회사' 줄에 (누르면 그 회사로) — 정기 개선 2026-11-22 20:35
@@ -690,7 +712,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const group = group0
   const todos: Todo[] = [
     // 새 문의 (따로 띄우던 띠를 할 일 맨 위로)
-    ...(unreadChats > 0 ? [{ key: 'chat', icon: 'chat' as const, text: '새 문의 · 답장해 주세요', n: unreadChats, unit: '건', href: soleUnread ? `/admin/chat/${soleUnread}` : '/admin/chat', tone: 'text-rose-600' }] : []),
+    // ✏️ 정기 개선 2026-12-02 02:36: 가장 최근 안 읽은 문의 한 줄 (ask)
+    ...(unreadChats > 0 ? [{ key: 'chat', icon: 'chat' as const, text: '새 문의 · 답장해 주세요', n: unreadChats, unit: '건', href: soleUnread ? `/admin/chat/${soleUnread}` : '/admin/chat', tone: 'text-rose-600', ask: (await lastAskP) ?? undefined }] : []),
     // 읽기만 하고 답하지 않은 문의 (문의 목록의 '답장 전'만 모아 보기로)
     ...(noReplyChats > 0 ? [{ key: 'noreply', icon: 'chat' as const, text: '읽고 아직 답하지 않은 문의', n: noReplyChats, unit: '건', href: noReply.only ? `/admin/chat/${noReply.only}` : '/admin/chat?noreply=1', tone: 'text-amber-700' }] : []),
     // 시작했는데 아직 안 온 확정자: 공고마다 한 줄 · 누르면 같은 화면 '오늘 진행 행사' 카드로 내려가 테두리가 한 번 (전화·근무 시작 버튼이 거기 있음)
@@ -1359,7 +1382,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                   <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-bg text-[17px] text-sub">
                     <Icon name={t.icon} />
                   </span>
-                  {t.sub ? (
+                  {t.ask ? (
+                    // ✏️ 정기 개선 2026-12-02 02:36: '이름: 물어본 말' 한 줄 · 새 문의가 오면 그 줄만 0.25초 톡 (움직임 줄이기면 없음)
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{t.text}</span>
+                      <span key={t.ask.at} className="block animate-[pop_0.25s_var(--ease-spring)_both] truncate text-xs text-mute motion-reduce:animate-none" data-todo-ask>
+                        <b className="font-semibold text-sub">{t.ask.name}</b> “{t.ask.line}”
+                      </span>
+                    </span>
+                  ) : t.sub ? (
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{t.text}</span>
                       <span className="block truncate text-xs text-mute">{t.sub}</span>
