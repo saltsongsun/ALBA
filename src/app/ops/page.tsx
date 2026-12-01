@@ -390,7 +390,24 @@ export default async function OpsPage(props: PageProps<'/ops'>) {
                     {c.company_name}
                     {c.verified === false && <span className="ml-1.5 rounded-full bg-amber-50 px-1.5 py-0.5 align-[1px] text-[10px] font-bold text-amber-700">확인 전</span>}
                   </span>
-                  <span className="shrink-0 text-xs text-mute tabular-nums">{Math.floor((now - Date.parse(c.created_at)) / DAY)}일 전 가입</span>
+                  {/* ✏️ 정기 개선 2026-12-01 10:36: 가입하고 일주일이 넘었으면 날짜를 주황으로 (오래 멈춘 회사부터 눈에 띄게 · 예전: 늘 흐린 회색) */}
+                  <span
+                    className={`shrink-0 text-xs tabular-nums ${now - Date.parse(c.created_at) >= 7 * DAY ? 'font-semibold text-amber-700' : 'text-mute'}`}
+                    data-ops-unstarted-age={Math.floor((now - Date.parse(c.created_at)) / DAY)}
+                  >
+                    {Math.floor((now - Date.parse(c.created_at)) / DAY)}일 전 가입
+                  </span>
+                  {/* ✏️ 정기 개선 2026-12-01 10:36: 그 회사 문의 연락처로 바로 전화 (첫 공고 올리기를 도와주게 · 연락처가 있을 때만 · 아이콘만 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+                  {c.contact_phone && (
+                    <a
+                      href={`tel:${c.contact_phone.replace(/[^\d+]/g, '')}`}
+                      aria-label={`${c.company_name}에 전화`}
+                      className="grid size-7 shrink-0 animate-pop place-items-center rounded-full bg-emerald-50 text-emerald-700 transition [animation-duration:250ms] active:scale-90 motion-reduce:animate-none"
+                      data-ops-unstarted-call
+                    >
+                      <Icon name="phone" />
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>
