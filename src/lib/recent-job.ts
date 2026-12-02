@@ -12,6 +12,10 @@ export type RecentJobValues = {
   /** ✏️ 정기 개선 2026-11-27 15:36: 가장 최근 공고의 '현장에서만 근무 시작' · '지원하면 바로 확정' (켰으면 true) — 같은 '똑같이 켜기' 칩만, 기본값은 그대로 */
   gpsRequired?: boolean | null
   autoApprove?: boolean | null
+  /** ✏️ 정기 개선 2026-12-02 13:36: 이 회사 지난 공고의 집결 장소·복장·준비물 (겹치지 않게 최근 2개씩 · 새 공고에서 눌러서 넣음) */
+  meetings?: string[]
+  dresses?: string[]
+  supplyList?: string[]
 }
 
 type Row = Pick<Job, 'location_name' | 'address' | 'lat' | 'lng' | 'gps_radius_m' | 'pay_day' | 'manager_name' | 'manager_phone'> & {
@@ -22,6 +26,10 @@ type Row = Pick<Job, 'location_name' | 'address' | 'lat' | 'lng' | 'gps_radius_m
   /** ✏️ 정기 개선 2026-11-27 15:36 */
   gps_required?: boolean | null
   auto_approve?: boolean | null
+  /** ✏️ 정기 개선 2026-12-02 13:36 */
+  meeting_point?: string | null
+  dress_code?: string | null
+  supplies?: string | null
 }
 
 function uniq<T>(list: T[], key: (t: T) => string, max: number): T[] {
@@ -63,5 +71,9 @@ export function recentJobValues(rows: Row[]): RecentJobValues {
     // ✏️ 정기 개선 2026-11-27 15:36: 같은 가장 최근 공고 하나에서
     gpsRequired: jobs.length ? jobs[0].gps_required === true : null,
     autoApprove: jobs.length ? jobs[0].auto_approve === true : null,
+    // ✏️ 정기 개선 2026-12-02 13:36: 최근 공고부터 겹치지 않는 값 2개씩 (빈 값은 건너뜀)
+    meetings: uniq(jobs.map((j) => t(j.meeting_point)), (s) => s, 2),
+    dresses: uniq(jobs.map((j) => t(j.dress_code)), (s) => s, 2),
+    supplyList: uniq(jobs.map((j) => t(j.supplies)), (s) => s, 2),
   }
 }

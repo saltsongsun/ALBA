@@ -36,7 +36,8 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
     db()
       .from('jobs')
       // ✏️ 정기 개선 2026-11-27 13:36: early_clamp 함께 읽음 (지난 공고처럼 켜기 칩) · 15:36: gps_required · auto_approve도
-      .select('location_name, address, lat, lng, gps_radius_m, pay_day, manager_name, manager_phone, conditions, early_clamp, gps_required, auto_approve, created_at').eq('company_id', admin.companyId)
+      // ✏️ 정기 개선 2026-12-02 13:36: meeting_point · dress_code · supplies도 (집결·복장·준비물 '최근' 칩 · 이 회사 공고만은 그대로)
+      .select('location_name, address, lat, lng, gps_radius_m, pay_day, manager_name, manager_phone, conditions, early_clamp, gps_required, auto_approve, meeting_point, dress_code, supplies, created_at').eq('company_id', admin.companyId)
       .order('created_at', { ascending: false })
       .limit(20)
       .then(

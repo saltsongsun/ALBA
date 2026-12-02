@@ -287,7 +287,14 @@ function RecentChips({ name, label, items, onPick, className = '' }: { name: str
             onPick(i)
           }}
         >
-          {picked === it.key && '✓ '}
+          {/* ✏️ 정기 개선 2026-12-02 13:36: 고른 칩의 ✓가 0.2초 톡 (움직임 줄이기면 그냥 나타남 · 글자는 예전과 같게 '✓ 값') */}
+          {picked === it.key && (
+            <>
+              <span className="inline-block animate-pop [animation-duration:200ms] motion-reduce:animate-none" data-recent-check>
+                ✓
+              </span>{' '}
+            </>
+          )}
           {it.text}
         </button>
       ))}
@@ -705,6 +712,8 @@ export default function JobForm({
             defaultValue={job?.meeting_point ?? ''}
             placeholder="08:40 촉석문 앞 운영본부 천막"
           />
+          {/* ✏️ 정기 개선 2026-12-02 13:36: 새 공고 — 이 회사 지난 공고에 쓴 집결 장소 (눌러서 넣고 시간만 고치면 됨 · 없으면 줄 없음) */}
+          {recent && <RecentChips name="meeting_point" label="최근" items={(recent.meetings ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ meeting_point: recent.meetings![i] })} className="mt-1.5" />}
         </Field>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Field label="위도">
@@ -926,9 +935,12 @@ export default function JobForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="복장">
             <input name="dress_code" className="input" defaultValue={job?.dress_code ?? ''} placeholder="검정 바지, 운동화 (상의 스태프 티 지급)" />
+            {/* ✏️ 정기 개선 2026-12-02 13:36: 새 공고 — 지난 공고의 복장 · 준비물 '최근' 칩 */}
+            {recent && <RecentChips name="dress_code" label="최근" items={(recent.dresses ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ dress_code: recent.dresses![i] })} className="mt-1.5" />}
           </Field>
           <Field label="준비물">
             <input name="supplies" className="input" defaultValue={job?.supplies ?? ''} placeholder="신분증, 보조배터리" />
+            {recent && <RecentChips name="supplies" label="최근" items={(recent.supplyList ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ supplies: recent.supplyList![i] })} className="mt-1.5" />}
           </Field>
           <Field label="현장 담당자">
             <input name="manager_name" className="input" defaultValue={job?.manager_name ?? ''} />

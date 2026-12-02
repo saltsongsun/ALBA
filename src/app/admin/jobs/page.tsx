@@ -269,6 +269,12 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                       </span>
                     )}
                     {waitingBy[j.id] > 0 && <span className="badge bg-amber-50 text-amber-700">대기 {waitingBy[j.id]}명</span>}
+                    {/* ✏️ 정기 개선 2026-12-02 13:36: 확정된 사람이 있는 진행·예정 공고인데 집결 장소가 비어 있으면 '집결 없음' (공고 화면 '집결 장소가 아직 없어요'와 같은 기준 · 근무가 다 끝났으면 없음 · 0.25초 톡) */}
+                    {tab === 'active' && approved > 0 && !j.meeting_point?.trim() && j.status !== 'cancelled' && !workOver(j, j.end_date) && (
+                      <span className="badge animate-pop bg-amber-50 text-amber-700 [animation-duration:250ms] motion-reduce:animate-none" data-job-no-meeting>
+                        집결 없음
+                      </span>
+                    )}
                     {unpaidOf(j.id) > 0 && <span className="badge bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
                     {j.event_name && (
                       <span className="text-xs font-semibold text-mute">
