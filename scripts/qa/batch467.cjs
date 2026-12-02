@@ -127,7 +127,8 @@ const day = (n) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOString().s
   ok('움직임 줄이기: 바로 (줄은 그대로)', ra === 'none', ra)
   await rest(`attendance?id=eq.${att(2)}`, 'PATCH', { paid: true, paid_at: new Date().toISOString() })
   await r.reload({ waitUntil: 'networkidle' })
-  ok("다 지급하면 '✓ 끝난 행사는 모두 지급했어요'", one(await r.locator('[data-settle-none]').innerText().catch(() => '')) === '✓ 끝난 행사는 모두 지급했어요' && (await r.locator('[data-settle-row]').count()) === 0)
+  // (정기 개선 2026-12-02 19:36: 글자 '✓' → 그려지는 체크 그림 — batch468)
+  ok("다 지급하면 '끝난 행사는 모두 지급했어요' + 체크", one(await r.locator('[data-settle-none]').innerText().catch(() => '')) === '끝난 행사는 모두 지급했어요' && (await r.locator('[data-settle-none] path.check-draw').count()) === 1 && (await r.locator('[data-settle-row]').count()) === 0)
 
   ok('화면 오류 없음', errs.length === 0, errs.join(' | '))
   await b.close()

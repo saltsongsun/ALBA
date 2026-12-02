@@ -104,6 +104,23 @@ export default function LedgerPanel({
           </ol>
           {code && <CopyCode code={code} label="연결 코드 복사" />}
           <p className="text-[11px] text-mute">코드에 이 회사 전용 비밀값이 들어 있어요 · 다른 사람에게 보내지 마세요</p>
+          {/* ✏️ 정기 개선 2026-12-02 19:36: 권한 허용에서 'This app is blocked'가 뜨면 (코드가 아니라 구글 계정 설정 때문 · 실제로 막혔던 일) — 해결 세 가지 · 접어 둠 · 펼치면 0.25초 올라옴 · 공통 화살표가 돌아감 */}
+          <details className="rounded-lg bg-white px-3 py-2 ring-1 ring-line" data-ledger-blocked>
+            {/* 화살표는 앱 공통 summary 화살표 (펼치면 돌아감) */}
+            <summary className="cursor-pointer font-semibold text-amber-800 select-none">‘This app is blocked’가 뜨면</summary>
+            <ol className="mt-2 list-decimal animate-[rise_0.25s_var(--ease-spring)_both] space-y-1.5 pl-5 text-sub motion-reduce:animate-none">
+              <li>
+                <b className="text-ink">구글 계정이 여러 개 로그인돼 있으면</b> · 시트를 편집할 수 있는 계정 하나만 로그인한 시크릿 창에서 배포 · 권한 허용을 다시 해요 (주소에 authuser=0이 보이면 첫 번째 계정으로 요청된 것)
+              </li>
+              <li>
+                <b className="text-ink">회사 구글 워크스페이스 계정이면</b> · 회사 관리자가 관리 콘솔 → 보안 → 액세스 및 데이터 관리 → API 관리 → 타사 앱 액세스 관리에서 이 Apps Script를 ‘신뢰함’으로 바꿔요
+              </li>
+              <li>
+                <b className="text-ink">그래도 막히면 서비스 계정으로</b> (Apps Script 없이) · 구글 클라우드에서 Google Sheets API를 켜고 서비스 계정 · 키(JSON)를 만들어요 → 거래장부 시트를 그 서비스 계정 이메일에 ‘편집자’로 공유 → Vercel 환경 변수{' '}
+                <code>GOOGLE_SA_EMAIL</code>(키의 client_email) · <code>GOOGLE_SA_KEY</code>(키의 private_key) · <code>LEDGER_SHEET_ID</code>(시트 주소 /d/ 뒤 글자)를 넣고 다시 배포해요
+              </li>
+            </ol>
+          </details>
         </div>
       )}
     </section>

@@ -119,8 +119,12 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
       )}
 
       {rows.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-sub" data-settle-none>
-          <span aria-hidden className="text-emerald-600">✓</span> 끝난 행사는 모두 지급했어요
+        // ✏️ 정기 개선 2026-12-02 19:36: 다 지급하면 체크가 그려지며 톡 (정산 탭 '모두 지급했어요'와 같은 모양 · 마지막 공고를 여기서 끝냈을 때 완료가 바로 보이게 · 움직임 줄이기면 바로)
+        <p className="flex animate-pop items-center gap-2 text-sm font-semibold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-settle-none>
+          <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} className="check-draw" />
+          </svg>
+          끝난 행사는 모두 지급했어요
         </p>
       ) : (
         <ul className="divide-y divide-line" data-settle-list>
