@@ -38,6 +38,7 @@ import RosterLock from '@/components/RosterLock'
 import { ROSTER_MINUTES, rosterUnlockedFor } from '@/lib/rosterLock'
 import JobViewStats from '@/components/JobViewStats'
 import ViewerInvite from '@/components/ViewerInvite'
+import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-02 10:36
 import { memberViewers, viewStats } from '@/lib/views'
 
 export const metadata: Metadata = { title: '공고 관리' }
@@ -349,6 +350,19 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
               </b>
             </Link>
           )}
+          {/* ✏️ 정기 개선 2026-12-02 10:36: 확정된 사람이 있는 다가오는 공고인데 집결 장소가 비어 있으면 한 줄 — 적어 두면
+              근무자 문의 화면('공고에 적힌 내 다음 근무')과 관리자 답장 제안('공고에 적힌 대로')에 바로 쓰여 '어디로 가요?' 문의가 줄어요 · 누르면 그 칸으로 */}
+          {approved.length > 0 && !job.meeting_point?.trim() && job.end_date >= today && !['done', 'cancelled'].includes(job.status) && (
+            <Link
+              href={`/admin/jobs/${job.id}/edit#meeting_point`}
+              className="mt-2 flex animate-pop items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm ring-1 ring-amber-200/70 transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none"
+              data-meeting-empty
+            >
+              <Icon name="pin" className="shrink-0 text-amber-700" />
+              <span className="min-w-0 flex-1 truncate font-semibold text-amber-900">집결 장소가 아직 없어요</span>
+              <span className="shrink-0 font-bold whitespace-nowrap text-brand-600">적기 →</span>
+            </Link>
+          )}
           {noContract && (
             <div className="mt-4 animate-pop rounded-2xl bg-amber-50/50 p-4 ring-1 ring-amber-200/70">
               <p className="font-bold">✍️ {contractName}를 받지 않는 {expertJob ? '의뢰' : '공고'}예요</p>
@@ -552,6 +566,9 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
         )}
       </div>
 
+      {/* ✏️ 정기 개선 2026-12-02 10:36: 대시보드 '공지 안 읽음'(#announce)으로 오면 공지 칸을 화면 가운데로 (기존 HashFocus · 앱 안에서 넘어오면 브라우저가 내려 주지 않아
+          위쪽 줄이 늘면 칸이 화면 밖에 있었음) */}
+      {showAnnounce && <HashFocus prefix="announce" />}
       {showAnnounce && (
         <Announce
           jobId={job.id}

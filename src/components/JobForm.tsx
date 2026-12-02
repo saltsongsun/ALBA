@@ -14,6 +14,7 @@ import { onPhoneInput, phoneShown } from './phoneTyping'
 import type { RecentJobValues } from '@/lib/recent-job'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 import UnsavedBar from './UnsavedBar'
+import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: 집결 칸으로 오면 가운데로·테두리 (기존 부품)
 
 type Tpl = { id: string; title: string; kind: string; is_default: boolean }
 
@@ -430,6 +431,11 @@ export default function JobForm({
         el.open = true
         el.scrollIntoView()
       }
+      // ✏️ 정기 개선 2026-12-02 10:36: 접힌 묶음 안의 칸(예: #meeting_point)으로 오면 그 묶음을 펼침 — 앱 안에서 넘어오면 브라우저가 대신 펼쳐 주지 않음 (가운데로·테두리는 HashFocus)
+      else if (el) {
+        const box = el.closest('details')
+        if (box) box.open = true
+      }
     }
     openHash()
     window.addEventListener('hashchange', openHash)
@@ -689,7 +695,16 @@ export default function JobForm({
           </Field>
         </div>
         <Field label="집결 장소 · 시간">
-          <input name="meeting_point" className="input" defaultValue={job?.meeting_point ?? ''} placeholder="08:40 촉석문 앞 운영본부 천막" />
+          {/* ✏️ 정기 개선 2026-12-02 10:36: 공고 화면 '집결 장소가 아직 없어요 · 적기 →'(#meeting_point)로 오면 이 칸이 화면 가운데로 · 테두리 0.3초 진하게
+              (기존 HashFocus — 앱 안에서 넘어와도 · 움직임 줄이기면 바로) · id만 더함, name·값은 그대로 */}
+          <HashFocus prefix="meeting_point" />
+          <input
+            id="meeting_point"
+            name="meeting_point"
+            className="input scroll-mt-28 transition-shadow duration-300 data-[hash-focus]:ring-2 data-[hash-focus]:ring-amber-300 motion-reduce:transition-none"
+            defaultValue={job?.meeting_point ?? ''}
+            placeholder="08:40 촉석문 앞 운영본부 천막"
+          />
         </Field>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Field label="위도">
