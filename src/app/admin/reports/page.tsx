@@ -14,6 +14,7 @@ import { isLedgerCompany } from '@/lib/ledger'
 import { SwipeHint } from '@/components/SwipeHint'
 import RosterLock, { RosterOpenBar } from '@/components/RosterLock'
 import { ROSTER_MINUTES, rosterUnlockedFor } from '@/lib/rosterLock'
+import SettleNow from './SettleNow' // ✏️ 사용자 요청 2026-12-02
 
 export const metadata: Metadata = { title: '정산 · 신고자료' }
 
@@ -137,6 +138,8 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
     <div className="space-y-5">
       <Flash m={sp.m} />
       <h1 className="text-2xl font-extrabold">정산 · 신고자료</h1>
+      {/* ✏️ 사용자 요청 2026-12-02: 맨 위 '지금 정산할 일' (끝난 행사 미지급 · 바로 지급 완료·이체 목록 · 대금 시트 연동) — 근무 기록이 있는 회사만 */}
+      {!never && <SettleNow companyId={admin.companyId} today={today} ledgerOn={ledgerOn} filesOpen={filesOpen} />}
 
       {never ? (
         <section className="card flex flex-col items-center gap-3 py-8 text-center" data-report-first>

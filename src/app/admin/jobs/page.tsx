@@ -194,6 +194,20 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
               </Link>
             )}
           </form>
+          {/* ✏️ 사용자 요청 2026-12-02: 지난 공고에 미지급이 있으면 '정산 화면에서 한 번에' 한 줄 (정산 · 신고자료 맨 위 '지금 정산할 일'로) */}
+          {tab === 'past' && Object.keys(unpaid).length > 0 && (
+            <Link
+              href="/admin/reports"
+              className="flex animate-pop items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none"
+              data-past-settle
+            >
+              <span aria-hidden>💰</span>
+              <span className="min-w-0 flex-1 truncate">
+                미지급 <b>{Object.keys(unpaid).length}건</b> · 정산 화면에서 한 번에
+              </span>
+              <span aria-hidden className="shrink-0 font-bold">→</span>
+            </Link>
+          )}
         </>
       )}
       {term && (

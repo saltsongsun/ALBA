@@ -2132,7 +2132,9 @@ export async function transferList(jobId: string): Promise<{ ok?: string; error?
 }
 
 /** 입금을 마친 뒤 한 번에: 이 공고의 퇴근까지 기록된 미지급 근무를 모두 지급 완료로 */
-export async function setAllPaid(jobId: string) {
+// ✏️ 사용자 요청 2026-12-02: 정산 화면 '지금 정산할 일'에서도 누름 (form의 from=reports면 정산 화면으로 돌아감 · 그 밖엔 예전처럼 공고 정산 탭 · 권한·회사 확인·바꾸는 내용은 그대로)
+export async function setAllPaid(jobId: string, form?: FormData) {
+  const fromReports = form instanceof FormData && form.get('from') === 'reports'
   const admin = await requireAdmin()
   if (!(await companyJob(admin, jobId))) return
   const unpaid = must(
@@ -2150,7 +2152,8 @@ export async function setAllPaid(jobId: string) {
   const paidTo = [...new Set(unpaid.map((r) => r.user_id))]
   await tellPaid(admin.id, jobId, paidTo)
   revalidatePath(`/admin/jobs/${jobId}`)
-  if (paidTo.length) back(`/admin/jobs/${jobId}?tab=pay`, `${paidTo.length}명을 지급 완료로 바꾸고 알렸어요.`)
+  if (fromReports) revalidatePath('/admin/reports') // ✏️ 2026-12-02
+  if (paidTo.length) back(fromReports ? '/admin/reports' : `/admin/jobs/${jobId}?tab=pay`, `${paidTo.length}명을 지급 완료로 바꾸고 알렸어요.`)
 }
 
 /**

@@ -161,7 +161,10 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   const date = typeof sp.date === 'string' && isDate(sp.date) && dates.includes(sp.date)
     ? sp.date
     : dates.includes(today) ? today : dates[0]
-  const tab = (['apps', 'att', 'pay', 'docs'] as const).find((t) => t === sp.tab) ?? (dates.includes(today) ? 'att' : 'apps')
+  // ✏️ 사용자 요청 2026-12-02: 끝난 행사(종료 · 마지막 날이 지남)는 정산 탭이 기본 · 행사 날은 출퇴근 · 그 밖엔 지원자 (주소에 탭이 있으면 그대로)
+  //   예전: 행사 날만 출퇴근, 끝난 행사도 지원자 탭이 먼저 떴음
+  const endedJob = ['done', 'after'].includes(jobPhase(job, today))
+  const tab = (['apps', 'att', 'pay', 'docs'] as const).find((t) => t === sp.tab) ?? (endedJob ? 'pay' : dates.includes(today) ? 'att' : 'apps')
   // 정산 탭 파일(정산표 엑셀·이체 목록)은 명단 잠금을 푼 10분 안에만 (보안 점검 2026-11-25)
   const payFilesLeft = tab === 'pay' ? await rosterUnlockedFor(admin.id) : 0
   const payFilesOpen = payFilesLeft > 0
