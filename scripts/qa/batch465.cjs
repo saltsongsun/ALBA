@@ -26,6 +26,8 @@ const day = (n) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOString().s
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
 
 ;(async () => {
+  // 오늘 공고를 하루 종일(00:00~23:59)로 — 저녁(18:00 뒤)에 돌려도 '근무가 다 끝났으면 없음'에 걸리지 않게 (시각과 상관없이 같은 결과)
+  await rest(`jobs?id=eq.${J}`, 'PATCH', { start_time: '00:00:00', end_time: '23:59:00' })
   const [j1] = await rest(`jobs?id=eq.${J}`)
   const { applications: _a, company: _c, ...base } = j1
   const [c1] = await rest(`companies?id=eq.${C1}`)

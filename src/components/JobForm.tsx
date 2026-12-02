@@ -672,7 +672,14 @@ export default function JobForm({
         title="장소 · 출퇴근 위치 확인"
         open={isNew}
         summary={brief(
-          [v('location_name') || v('address') || '장소 미입력', fd?.get('gps_required') ? '현장에서만 근무 시작' : '위치만 기록'].join(' · '),
+          // ✏️ 정기 개선 2026-12-02 15:36: 집결 장소도 요약에 (접혀 있어도 적었는지 바로 · 확정된 사람이 있는데 비었으면 '집결 없음' · 쓰는 대로 바뀜)
+          [
+            v('location_name') || v('address') || '장소 미입력',
+            v('meeting_point') ? `집결 ${v('meeting_point')}` : approved > 0 ? '집결 없음' : '',
+            fd?.get('gps_required') ? '현장에서만 근무 시작' : '위치만 기록',
+          ]
+            .filter(Boolean)
+            .join(' · '),
         )}
       >
         {/* 지난 공고의 장소: 누르면 장소명·주소·좌표·반경이 한 번에 (좌표를 다시 찾지 않게) */}

@@ -758,6 +758,19 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         ...(day !== today ? { sub: `${fmtDate(day)} 근무` } : {}),
       }
     }),
+    // ✏️ 정기 개선 2026-12-02 15:36: 오늘·내일 근무에 확정된 사람이 있는데 집결 장소가 비어 있는 공고 — 누르면 공고 고치기의 집결 칸으로
+    //   (전날·당일 '어디로 가요?' 문의·전화 줄이기 · 공고 화면 '집결 장소가 아직 없어요'·목록 '집결 없음'과 같은 기준 · 숫자는 확정 인원 · 근무가 다 끝났으면 없음)
+    ...activeJobs
+      .filter((j) => (covers(j, today) || covers(j, tomorrow)) && (counts[j.id] ?? 0) > 0 && !j.meeting_point?.trim() && !workOver(j, j.end_date))
+      .map((j) => ({
+        key: `meeting-${j.id}`,
+        icon: 'pin' as const,
+        text: `집결 장소 없음 · ${covers(j, today) ? '오늘' : '내일'} 근무`,
+        n: counts[j.id],
+        href: `/admin/jobs/${j.id}/edit#meeting_point`,
+        tone: covers(j, today) ? 'text-rose-600' : 'text-amber-700',
+        sub: j.title,
+      })),
     ...noticeUnread.map((j) => ({
       key: `notice-${j.id}`,
       icon: 'megaphone' as const,
