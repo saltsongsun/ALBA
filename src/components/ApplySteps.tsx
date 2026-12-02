@@ -6,24 +6,35 @@ const STEP_MS = 90
 export default function ApplySteps({ step, labels = ['지원', '확정', '서명', '출근'], also = [] }: { step: 1 | 2 | 3 | 4 | 5; labels?: string[]; also?: number[] }) {
   const steps = labels
   const total = steps.length
+  // ✏️ 정기 개선 2026-12-03 04:36: 뒤 단계를 이미 했는데 지금 단계가 남았으면 (예: 출근했는데 서명 안 함) 밀린 일 — 지금 단계를 주황 '!'로 (번호 대신 · 글자도 주황)
+  const late = also.some((a) => a > step)
   return (
     <ol className="flex items-center gap-1" aria-label={step > total ? `진행 단계 ${total}/${total} · 모두 마침` : `진행 단계 ${step}/${total}`} data-apply-steps={step}>
       {steps.map((s, i) => {
         const n = i + 1
         const done = n < step || also.includes(n)
         const now = n === step
+        const lateNow = now && late
         return (
           <li key={s} className="flex flex-1 items-center gap-1">
             <span
               className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-extrabold ${
-                done ? 'animate-pop bg-brand-600 text-white' : now ? 'animate-pop bg-brand-50 text-brand-700 ring-2 ring-brand-500' : 'bg-bg text-mute'
+                done
+                  ? 'animate-pop bg-brand-600 text-white'
+                  : lateNow
+                    ? 'animate-pop bg-amber-50 text-amber-700 ring-2 ring-amber-500'
+                    : now
+                      ? 'animate-pop bg-brand-50 text-brand-700 ring-2 ring-brand-500'
+                      : 'bg-bg text-mute'
               }`}
               style={done || now ? { animationDelay: `${i * STEP_MS}ms` } : undefined}
               data-step-dot={done ? 'done' : now ? 'now' : 'next'}
+              data-step-late={lateNow ? '' : undefined}
+              aria-label={lateNow ? `${s} 밀림` : undefined}
             >
-              {done ? '✓' : n}
+              {done ? '✓' : lateNow ? '!' : n}
             </span>
-            <span className={`text-xs font-semibold ${now ? 'text-brand-700' : done ? 'text-ink' : 'text-mute'}`}>{s}</span>
+            <span className={`text-xs font-semibold ${lateNow ? 'text-amber-700' : now ? 'text-brand-700' : done ? 'text-ink' : 'text-mute'}`}>{s}</span>
             {n < steps.length && (
               <span className="relative h-0.5 flex-1 overflow-hidden rounded bg-line">
                 {done && (
