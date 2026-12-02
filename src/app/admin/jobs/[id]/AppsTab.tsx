@@ -368,6 +368,9 @@ export default async function AppsTab({
     const s = scores[uid]
     return s?.length ? s.reduce((x, y) => x + y, 0) / s.length : 0
   }
+  // ✏️ 정기 개선 2026-12-02 08:36: 지원자 전문 분야 말이 의뢰 글에 있는지 (카드의 '✓ 분야 맞음'과 같은 기준)
+  const fieldOk = (a: AppRow) => specialtyMatch(a.user.specialty, `${job.title} ${job.task ?? ''} ${job.event_name ?? ''}`).length > 0
+  const fieldN = job.audience === 'expert' ? apps.filter((a) => a.status !== 'cancelled' && a.status !== 'rejected' && fieldOk(a)).length : 0
   const by: Record<string, (a: AppRow, b: AppRow) => number> = {
     time: () => 0,
     level: (a, b) => (levels.get(b.user_id)?.xp ?? -1) - (levels.get(a.user_id)?.xp ?? -1),
@@ -377,6 +380,8 @@ export default async function AppsTab({
       const bad = (u: string) => (rel[u]?.noShow ?? 0) * 3 + (rel[u]?.dismissed ?? 0) * 3 + (rel[u]?.late ?? 0)
       return bad(a.user_id) - bad(b.user_id) || (rel[b.user_id]?.days ?? 0) - (rel[a.user_id]?.days ?? 0)
     },
+    // ✏️ 정기 개선 2026-12-02 08:36: 전문가 의뢰만 — '✓ 분야 맞음' 지원자 먼저 (같으면 지원순 그대로)
+    ...(job.audience === 'expert' ? { field: (a: AppRow, b: AppRow) => Number(fieldOk(b)) - Number(fieldOk(a)) } : {}),
   }
   const cmp = by[sort] ?? by.time
   const sorted = [...apps]
@@ -669,6 +674,8 @@ export default async function AppsTab({
           options={(
             [
               ['time', '지원순'],
+              // ✏️ 정기 개선 2026-12-02 08:36: 전문가 의뢰에만 '분야 맞는 순'
+              ...(job.audience === 'expert' ? ([['field', '분야 맞는 순']] as const) : []),
               ['level', '레벨 높은 순'],
               ['rating', '평점 높은 순'],
               ['exp', '경험 많은 순'],
@@ -680,6 +687,12 @@ export default async function AppsTab({
             href: `/admin/jobs/${job.id}?tab=apps${k === 'time' ? '' : `&sort=${k}`}${shownDay ? `&day=${shownDay}` : ''}`,
           }))}
         />
+      )}
+      {/* ✏️ 정기 개선 2026-12-02 08:36: '분야 맞는 순'인데 맞는 사람이 없으면 한 줄 (순서는 지원순과 같음 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+      {sort === 'field' && job.audience === 'expert' && apps.length > 1 && fieldN === 0 && (
+        <p className="animate-pop text-xs font-semibold text-mute [animation-duration:250ms] motion-reduce:animate-none" data-field-none>
+          분야가 맞는 지원자가 아직 없어요 · 지원순으로 보여요
+        </p>
       )}
       {!recruitDone && addTools}
       {apps.length === 0 ? (
