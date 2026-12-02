@@ -1,11 +1,13 @@
 import Link from 'next/link'
-import { setAllPaid } from '@/app/actions/admin'
+import { announcePayday, setAllPaid } from '@/app/actions/admin'
 import { syncLedgerNow } from '@/app/actions/ledger'
 import TransferCopy from '@/components/TransferCopy'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { unpaidByJob, wageTotals } from '@/lib/data'
 import { allByIds, db, must } from '@/lib/db'
 import { won } from '@/lib/format'
+import { paydayGuess } from '@/lib/payday' // ✏️ 2026-12-02 22:36
+import { SIGNAL } from '@/lib/signals' // ✏️ 2026-12-02 22:36
 import { ledgerStatus } from '@/lib/ledger'
 import { detailTokens } from '@/lib/ledger-core'
 import { fmtDate, kstDateTime } from '@/lib/time'
@@ -23,7 +25,7 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
   const unpaid = await unpaidByJob(companyId, today).catch(() => ({}) as Awaited<ReturnType<typeof unpaidByJob>>)
   const ids = Object.keys(unpaid)
   const jobs = ids.length ? (must(await db().from('jobs').select('*').eq('company_id', companyId).in('id', ids)) as Job[]).filter((j) => ids.includes(j.id)) : []
-  const [wages, people, ledger, ledgerLogs] = await Promise.all([
+  const [wages, people, ledger, ledgerLogs, told] = await Promise.all([
     wageTotals(companyId, jobs).catch(() => ({}) as Awaited<ReturnType<typeof wageTotals>>),
     // 아직 지급 안 한 사람 (계좌 미등록을 세려고 · 퇴근까지 끝난 근무만 · 정산 탭 '모두 지급 완료'와 같은 기준)
     ids.length
@@ -54,6 +56,20 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
             () => [],
           )
       : Promise.resolve([] as { action: string; target_user_id: string | null; detail: string | null }[]),
+    // ✏️ 정기 개선 2026-12-02 22:36: 근무자에게 정산 예정일을 알린 공고 (담당자가 보냈거나 행사 종료 때 자동 · 이 회사 문의함에서만 · 못 읽으면 모두 알린 것으로 보고 칸을 안 띄움)
+    ids.length
+      ? db()
+          .from('messages')
+          .select('job_id, body')
+          .eq('company_id', companyId)
+          .eq('from_admin', true)
+          .in('job_id', ids)
+          .like('body', `${SIGNAL.payday}%`)
+          .then(
+            (r) => (r.error ? new Set(ids) : new Set(((r.data ?? []) as { job_id: string | null; body: string }[]).filter((m) => m.job_id && m.body.startsWith(SIGNAL.payday)).map((m) => m.job_id!))),
+            () => new Set(ids),
+          )
+      : Promise.resolve(new Set<string>()),
   ])
   const unpaidRows = people.filter((r) => !r.paid && r.clock_out && ids.includes(r.job_id))
   const noAccount = (id: string) => new Set(unpaidRows.filter((r) => r.job_id === id && !r.user?.bank_account_enc).map((r) => r.user_id)).size
@@ -173,6 +189,22 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
                       </span>
                     )}
                   </div>
+                )}
+                {/* ✏️ 정기 개선 2026-12-02 22:36: 근무자에게 정산 예정일을 아직 안 알린 공고 — '예정일 안 알림'을 누르면 날짜 + '근무자에게 알리기' (정산 탭 알림과 같은 동작 · '언제 들어와요?' 문의 줄이기)
+                    날짜는 지급일 글자로 짐작해 미리 넣음 · 펼치면 0.25초 올라옴 · 움직임 줄이기면 바로 */}
+                {!told.has(j.id) && (
+                  <details className="group" data-settle-payday>
+                    <summary className="badge inline-flex cursor-pointer bg-amber-50 text-amber-800 select-none before:hidden" data-settle-payday-toggle>
+                      예정일 안 알림 · 알리기
+                    </summary>
+                    <form action={announcePayday.bind(null, j.id)} className="mt-2 flex animate-[rise_0.25s_var(--ease-spring)_both] gap-2 motion-reduce:animate-none" data-settle-payday-form>
+                      <input type="hidden" name="from" value="reports" />
+                      <input type="date" name="payday" required defaultValue={paydayGuess(j.pay_day, j.end_date)?.date ?? ''} min={j.end_date} className="input min-w-0 flex-1 py-2" aria-label="정산 예정일" />
+                      <SubmitButton className="btn-primary btn-sm shrink-0" pendingText="알리는 중…" track="정산 예정일 알리기(정산 화면)">
+                        근무자에게 알리기
+                      </SubmitButton>
+                    </form>
+                  </details>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   <TransferCopy jobId={j.id} locked={!filesOpen} />

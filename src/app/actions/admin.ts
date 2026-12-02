@@ -396,11 +396,13 @@ export async function endEvent(jobId: string) {
  * 정산 예정일 알리기 (정산 탭): 이 행사에서 일한 근무자 모두에게 '💰 정산 예정일 안내' (앱 알림 + 문의함).
  * 근무자의 '지난 근무'에 그 날짜가 보임 · 사용자 요청 2026-11-06 "정산예정일자 고지기능 넣어줘"
  */
+// ✏️ 정기 개선 2026-12-02 22:36: 정산 화면 '지금 정산할 일'에서도 알림 (form의 from=reports면 정산 화면으로 돌아감 · 그 밖엔 예전처럼 공고 정산 탭 · 권한·회사 확인·보내는 내용은 그대로)
 export async function announcePayday(jobId: string, form: FormData) {
   const admin = await requireAdmin()
   const job = await companyJob(admin, jobId)
   if (!job) return
-  const path = `/admin/jobs/${jobId}?tab=pay`
+  const fromReports = form.get('from') === 'reports'
+  const path = fromReports ? '/admin/reports' : `/admin/jobs/${jobId}?tab=pay`
   const date = str(form, 'payday')
   if (!isDate(date)) back(path, '정산 예정일을 골라 주세요.')
   const memo = optLine(form, 'memo', 80)
@@ -419,6 +421,7 @@ export async function announcePayday(jobId: string, form: FormData) {
   })
   await audit(admin.id, 'job.payday', null, `${jobId} ${date} ${ids.length}명`, admin.companyId)
   revalidatePath(`/admin/jobs/${jobId}`)
+  if (fromReports) revalidatePath('/admin/reports') // ✏️ 2026-12-02 22:36
   back(path, `${ids.length}명에게 정산 예정일(${fmtDate(date)})을 알렸어요.`)
 }
 
