@@ -2022,10 +2022,14 @@ export async function nudgeWorkers(
   to = [...new Set(to)]
   // ✏️ 정기 개선 2026-11-28 21:36: 대시보드 '종료 안 누름' 줄에서 보낸 근무 종료 버튼도 대시보드 그 카드로 (받을 사람·회사 확인은 위와 같음)
   const toDash = from === 'dashboard' && (kind === 'clockin' || kind === 'clockout')
+  // ✏️ 정기 개선 2026-12-03 01:36: 정산 화면 '지금 정산할 일'의 '계좌 미등록 n명 · 요청'에서 보냈으면 정산 화면으로 (받을 사람·회사 확인은 위와 같음)
+  const toReports = kind === 'account' && from instanceof FormData && from.get('from') === 'reports'
   const backTo =
     toDash
       ? '/admin?from=today'
-      : kind === 'sign' || kind === 'contract'
+      : toReports
+        ? '/admin/reports?from=settle'
+        : kind === 'sign' || kind === 'contract'
         ? `/admin/jobs/${jobId}?tab=docs`
         : kind === 'account'
           ? `/admin/jobs/${jobId}?tab=pay`
@@ -2064,6 +2068,7 @@ export async function nudgeWorkers(
   await audit(admin.id, `nudge.${kind}`, null, `${jobId} ${date ?? ''} ${to.length}명`, admin.companyId)
   after(() => sendPush(to, { title, body: text, url: URL_OF, tag: `${kind}-${jobId}` }))
   revalidatePath('/admin/chat')
+  if (toReports) revalidatePath('/admin/reports') // ✏️ 2026-12-03 01:36
   redirect(`${backTo}&m=${encodeURIComponent(`${to.length}명에게 앱 알림을 보냈어요.`)}${hash}`)
 }
 

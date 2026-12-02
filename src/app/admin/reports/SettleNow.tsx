@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { announcePayday, setAllPaid } from '@/app/actions/admin'
+import { announcePayday, nudgeWorkers, setAllPaid } from '@/app/actions/admin' // ✏️ 2026-12-03 01:36 nudgeWorkers
 import { syncLedgerNow } from '@/app/actions/ledger'
 import TransferCopy from '@/components/TransferCopy'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
@@ -9,6 +9,7 @@ import { won } from '@/lib/format'
 import { paydayGuess } from '@/lib/payday' // ✏️ 2026-12-02 22:36
 import { SIGNAL } from '@/lib/signals' // ✏️ 2026-12-02 22:36
 import { ledgerStatus } from '@/lib/ledger'
+import { nudgeAgo } from '@/lib/nudge' // ✏️ 2026-12-03 01:36
 import { detailTokens } from '@/lib/ledger-core'
 import { fmtDate, kstDateTime } from '@/lib/time'
 import type { Job } from '@/lib/types'
@@ -25,7 +26,7 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
   const unpaid = await unpaidByJob(companyId, today).catch(() => ({}) as Awaited<ReturnType<typeof unpaidByJob>>)
   const ids = Object.keys(unpaid)
   const jobs = ids.length ? (must(await db().from('jobs').select('*').eq('company_id', companyId).in('id', ids)) as Job[]).filter((j) => ids.includes(j.id)) : []
-  const [wages, people, ledger, ledgerLogs, told] = await Promise.all([
+  const [wages, people, ledger, ledgerLogs, told, asked] = await Promise.all([
     wageTotals(companyId, jobs).catch(() => ({}) as Awaited<ReturnType<typeof wageTotals>>),
     // 아직 지급 안 한 사람 (계좌 미등록을 세려고 · 퇴근까지 끝난 근무만 · 정산 탭 '모두 지급 완료'와 같은 기준)
     ids.length
@@ -70,6 +71,27 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
             () => new Set(ids),
           )
       : Promise.resolve(new Set<string>()),
+    // ✏️ 정기 개선 2026-12-03 01:36: 공고마다 마지막으로 보낸 '💳 계좌 등록 요청' 시각 (정산 탭 '앱 알림'과 같은 글 · 이 회사 문의함에서만 · 금방 또 보내지 않게)
+    ids.length
+      ? db()
+          .from('messages')
+          .select('job_id, body, created_at')
+          .eq('company_id', companyId)
+          .eq('from_admin', true)
+          .in('job_id', ids)
+          .like('body', `${SIGNAL.account}%`)
+          .then(
+            (r) => {
+              const out = new Map<string, string>()
+              for (const m of (r.data ?? []) as { job_id: string | null; body: string; created_at: string }[]) {
+                if (!m.job_id || !m.body.startsWith(SIGNAL.account)) continue
+                if (!out.has(m.job_id) || m.created_at > out.get(m.job_id)!) out.set(m.job_id, m.created_at)
+              }
+              return out
+            },
+            () => new Map<string, string>(),
+          )
+      : Promise.resolve(new Map<string, string>()),
   ])
   const unpaidRows = people.filter((r) => !r.paid && r.clock_out && ids.includes(r.job_id))
   const noAccount = (id: string) => new Set(unpaidRows.filter((r) => r.job_id === id && !r.user?.bank_account_enc).map((r) => r.user_id)).size
@@ -148,6 +170,7 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
             const d = u.payday ? days(u.payday) : null
             const dueText = !u.payday ? '정산 예정일 없음' : d! < 0 ? `정산 예정 ${fmtDate(u.payday)} · ${-d!}일 지남` : d === 0 ? '오늘 정산' : `정산 예정 ${fmtDate(u.payday)} · D-${d}`
             const nAcc = noAccount(j.id)
+            const accAgo = nAcc > 0 ? nudgeAgo(asked.get(j.id)) : null
             const lg = ledger ? ledgerOf(j.id) : null
             return (
               // 위에서부터 차례로 살짝 올라옴 (0.25초 · 움직임 줄이기면 바로)
@@ -177,7 +200,30 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
                 </Link>
                 {(nAcc > 0 || (w?.incomplete ?? 0) > 0 || (lg && lg.exported + lg.paid > 0)) && (
                   <div className="flex flex-wrap gap-1.5 text-xs">
-                    {nAcc > 0 && <span className="badge bg-rose-50 text-rose-600" data-settle-noacc>계좌 미등록 {nAcc}명</span>}
+                    {/* ✏️ 정기 개선 2026-12-03 01:36: '계좌 미등록 n명'을 누르면 그 사람들에게 계좌 등록 요청 (정산 탭 '앱 알림'과 같은 동작 · 문의함 + 휴대폰 알림 → 계좌 칸으로)
+                        두 번 눌러야 보냄 · 끝나면 이 화면으로 · 보낸 적 있으면 옆에 'n분 전 요청' (방금이면 톡) */}
+                    {nAcc > 0 && (
+                      <form action={nudgeWorkers.bind(null, j.id, 'account', null)} className="contents" data-settle-noacc-form>
+                        <input type="hidden" name="from" value="reports" />
+                        <ConfirmSubmit
+                          className="badge bg-rose-50 text-rose-600 transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+                          confirmText={accAgo ? accAgo.confirm(nAcc) : `${nAcc}명에게 계좌 등록 요청?`}
+                          track="계좌 등록 요청(정산 화면)"
+                        >
+                          <span data-settle-noacc>계좌 미등록 {nAcc}명</span>
+                          {/* 칩(가로 줄)이 앞 칸 띄어쓰기를 지우지 않게 붙는 띄어쓰기 */}
+                          {'\u00a0· 요청'}
+                        </ConfirmSubmit>
+                      </form>
+                    )}
+                    {accAgo && (
+                      <span
+                        className={`self-center ${accAgo.recent ? 'font-semibold text-amber-700' : 'text-mute'} ${accAgo.when === '방금' ? 'inline-block animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                        data-settle-noacc-sent={accAgo.recent ? 'recent' : 'old'}
+                      >
+                        {accAgo.when} 요청
+                      </span>
+                    )}
                     {(w?.incomplete ?? 0) > 0 && (
                       <Link href={`/admin/jobs/${j.id}?tab=att`} className="badge bg-amber-50 text-amber-700" data-settle-incomplete>
                         퇴근 기록 없음 {w!.incomplete}건 →

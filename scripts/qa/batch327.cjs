@@ -72,7 +72,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const rf = n.locator('[data-report-first]')
   ok('근무 기록 한 번도 없음: 안내 한 줄', (await rf.count()) === 1 && one(await rf.textContent()).includes('아직 끝난 근무가 없어요'))
   ok('0원 칸·신고 파일·달 고르기 없음', (await n.locator('[data-report-summary]').count()) === 0 && (await n.locator('[data-report-downloads]').count()) === 0 && (await n.locator('[data-month-nav]').count()) === 0)
-  ok("'공고 보기 →' → 공고 화면", (await n.locator('[data-report-first-jobs]').getAttribute('href')) === '/admin/jobs')
+  // ✏️ 정기 개선 2026-12-03 01:36: 공고가 하나도 없으면 '공고 보기' 대신 '+ 첫 공고 올리기' (서류 빈 화면과 같게 · batch470)
+  ok("공고가 없으면 '+ 첫 공고 올리기' → 새 공고", (await n.locator('[data-report-first-new]').getAttribute('href').catch(() => '')) === '/admin/jobs/new' && (await n.locator('[data-report-first-jobs]').count()) === 0)
   ok('360px 옆으로 밀림 없음 (정산)', await noSide(n))
   if (SHOTS) await n.screenshot({ path: `${SHOTS}/reports-first.png` })
 

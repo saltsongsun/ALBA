@@ -4,7 +4,7 @@ import { db, must } from '@/lib/db'
 import { won } from '@/lib/format'
 import { monthlyRows } from '@/lib/reports'
 import { requireAdmin } from '@/lib/session'
-import { kstDate, kstDateTime, minutesText } from '@/lib/time'
+import { fmtDate, kstDate, kstDateTime, minutesText } from '@/lib/time' // ✏️ 2026-12-03 01:36 fmtDate
 import Empty from '@/components/Empty'
 import Icon from '@/components/Icon'
 import Flash from '@/components/Flash'
@@ -150,9 +150,8 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
             <p className="font-semibold text-sub">아직 끝난 근무가 없어요</p>
             <p className="text-sm text-balance text-mute">근무가 끝나면 지급액과 신고 파일이 여기에 모여요</p>
           </div>
-          <Link href="/admin/jobs" className="btn-gray btn-sm" data-report-first-jobs>
-            공고 보기 →
-          </Link>
+          {/* ✏️ 정기 개선 2026-12-03 01:36: 공고가 없으면 '+ 첫 공고 올리기' (서류 빈 화면과 같게) · 있으면 다음에 끝나는 행사 한 줄 + 공고 보기 */}
+          <FirstReportNext companyId={admin.companyId} today={today} />
         </section>
       ) : (
       <>
@@ -421,5 +420,53 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
       </details>
       )}
     </div>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-03 01:36: 근무 기록이 한 번도 없는 회사 (새 회사)의 정산 화면 — 다음에 할 일 하나
+ * · 공고가 하나도 없으면 '+ 첫 공고 올리기' (톡) · 있으면 '다음에 끝나는 행사 · 날짜 · 이름' (그날 지나면 여기 모임) + 공고 보기
+ * 이 회사 공고만 읽음 (company_id) · 못 읽으면 예전처럼 '공고 보기'만
+ */
+async function FirstReportNext({ companyId, today }: { companyId: string; today: string }) {
+  const jobs = await db()
+    .from('jobs')
+    .select('id, title, end_date, status')
+    .eq('company_id', companyId)
+    .limit(500)
+    .then(
+      (r) => (r.error ? null : ((r.data ?? []) as { id: string; title: string; end_date: string; status: string }[])),
+      () => null,
+    )
+  if (jobs && jobs.length === 0) {
+    return (
+      <Link href="/admin/jobs/new" className="btn-primary btn-sm animate-pop [animation-duration:250ms] motion-reduce:animate-none" data-report-first-new>
+        + 첫 공고 올리기
+      </Link>
+    )
+  }
+  // 아직 안 끝난 공고 중 가장 먼저 끝나는 것 (취소·임시 저장은 빼고 · 정렬에 기대지 않고 직접 고름)
+  const next = (jobs ?? [])
+    .filter((j) => j.end_date >= today && !['cancelled', 'draft'].includes(j.status))
+    .reduce<{ id: string; title: string; end_date: string } | null>((a, j) => (!a || j.end_date < a.end_date ? j : a), null)
+  return (
+    <>
+      {next && (
+        <Link
+          href={`/admin/jobs/${next.id}`}
+          className="flex w-full max-w-xs min-w-0 animate-[rise_0.25s_var(--ease-spring)_both] items-center gap-2 rounded-xl bg-bg px-3 py-2 text-left text-sm active:opacity-70 motion-reduce:animate-none"
+          data-report-first-next
+        >
+          <span className="shrink-0 text-xs text-sub tabular-nums">{next.end_date === today ? '오늘 끝' : `${fmtDate(next.end_date)} 끝`}</span>
+          <b className="min-w-0 flex-1 truncate">{next.title}</b>
+          <span aria-hidden className="shrink-0 text-mute">
+            ›
+          </span>
+        </Link>
+      )}
+      <Link href="/admin/jobs" className="btn-gray btn-sm" data-report-first-jobs>
+        공고 보기 →
+      </Link>
+    </>
   )
 }
