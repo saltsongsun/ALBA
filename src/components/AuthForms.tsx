@@ -11,6 +11,8 @@ import { login, setupAdmin, signup } from '@/app/actions/auth'
 import { addWorkerIdentity } from '@/app/actions/worker'
 import { signupCompany } from '@/app/actions/company'
 import { joinCodeCompany, requestJoin } from '@/app/actions/team'
+// ✏️ 정기 개선 2026-12-03 19:36: 회사 코드 미리보기 '이미 관리자예요'에 짧은 회사 이름
+import { companyParts } from './CompanyMark'
 import { BANKS, PRIVACY_ITEMS, RRN_NOTICE, THIRD_PARTY_ITEMS, THIRD_PARTY_ITEMS_VENDOR } from '@/lib/privacy'
 import { PhotoField } from './PhotoUpload'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
@@ -975,7 +977,8 @@ function joinCodeInput(e: React.FormEvent<HTMLInputElement>) {
 export function JoinCompanyForm({ signedIn, name, code, worker }: { signedIn: boolean; name?: string; code: string; worker: boolean }) {
   const [state, action] = useActionState(requestJoin, null)
   // 코드 8자리를 다 넣으면 어느 회사인지 바로 (잘못 친 코드로 내 정보까지 다 쓰고 나서야 막히지 않게) · 마지막에 친 코드의 답만 씀
-  const [co, setCo] = useState<null | 'checking' | 'none' | { name: string }>(null)
+  // ✏️ 정기 개선 2026-12-03 19:36: mine(이미 내 회사)·asked(이미 신청함)도 받음 (예전: { name: string }만)
+  const [co, setCo] = useState<null | 'checking' | 'none' | { name: string; mine?: boolean; asked?: boolean }>(null)
   const seq = useRef(0)
   const peek = (raw: string) => {
     const c = raw.toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -983,7 +986,8 @@ export function JoinCompanyForm({ signedIn, name, code, worker }: { signedIn: bo
     if (c.length !== 8) return setCo(null)
     setCo('checking')
     joinCodeCompany(c)
-      .then((r) => seq.current === my && setCo('name' in r ? { name: r.name } : 'none' in r ? 'none' : null))
+      // ✏️ 정기 개선 2026-12-03 19:36: 예전 .then((r) => … setCo('name' in r ? { name: r.name } : …)) → mine·asked도 그대로
+      .then((r) => seq.current === my && setCo('name' in r ? { name: r.name, mine: r.mine, asked: r.asked } : 'none' in r ? 'none' : null))
       .catch(() => seq.current === my && setCo(null))
   }
   // 초대 링크(?code=)로 왔으면 열자마자 확인
@@ -1034,6 +1038,24 @@ export function JoinCompanyForm({ signedIn, name, code, worker }: { signedIn: bo
               </span>
             ) : co === 'none' ? (
               <span className="block animate-[pop_0.25s_var(--ease-spring)_both]">코드에 맞는 회사가 없어요 · 대표 관리자에게 다시 확인해 주세요</span>
+            ) : co && (co.mine || co.asked) ? (
+              // ✏️ 정기 개선 2026-12-03 19:36: 이미 내 회사·이미 신청한 회사 코드면 신청을 누르기 전에 바로 알려 주고 갈 곳으로
+              //   (예전: 같은 '✓ ○○에 합류 신청해요'가 나오고, 누른 뒤에야 '이미 ○○ 관리자예요'·기다리는 화면)
+              //   한 줄: '✓ 테스트 · 이미 관리자예요   관리자 화면 →' (주식회사는 빼고 · 길게 누르면 전체 이름)
+              <span
+                className={`flex min-w-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-2 motion-reduce:animate-none ${co.mine ? 'text-brand-700' : 'text-amber-700'}`}
+                data-join-company
+                data-join-already={co.mine ? 'mine' : 'asked'}
+              >
+                <span className="flex min-w-0 items-center" title={co.name}>
+                  <span className="shrink-0">{co.mine ? '✓' : '⏳'}&nbsp;</span>
+                  <b className="min-w-0 truncate">{companyParts(co.name).core.trim()}</b>
+                  <span className="shrink-0">&nbsp;· {co.mine ? '이미 관리자예요' : '이미 신청했어요'}</span>
+                </span>
+                <Link href={co.mine ? '/admin' : '/start/wait'} className="ml-auto shrink-0 font-bold underline underline-offset-2" data-join-already-go>
+                  {co.mine ? '관리자 화면 →' : '기다리는 화면 →'}
+                </Link>
+              </span>
             ) : co ? (
               // 회사 이름이 길면 이름만 …로 줄이고 '에 합류 신청해요'는 붙여서 그대로
               <span className="flex min-w-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center" data-join-company>

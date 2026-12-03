@@ -33,12 +33,24 @@ async function tellOwners(companyId: string, title: string, body: string) {
  * 회사 코드 8자리를 다 넣으면 어느 회사인지 미리 보여 줌 (잘못 친 코드로 담당자·비밀번호까지 다 쓰고 나서야 막히지 않게).
  * 초대받은 사람만 아는 코드라 회사 이름만 돌려줌 · 코드를 하나씩 넣어 보지 못하게 IP당 한 시간 20번 (넘으면 확인 없이 가입 때 확인)
  */
-export async function joinCodeCompany(raw: string): Promise<{ name: string } | { none: true } | { limit: true }> {
+// ✏️ 정기 개선 2026-12-03 19:36: 로그인한 사람이면 그 회사와 내 사이도 같이 (mine: 이미 내 회사 · asked: 이미 신청함)
+//   → 신청을 누르기 전에 '이미 관리자예요 · 관리자 화면' / '이미 신청했어요 · 기다리는 화면'으로 (내 소속·내 신청만 봄 · 회사 id 등은 그대로 안 돌려줌)
+export async function joinCodeCompany(raw: string): Promise<{ name: string; mine?: boolean; asked?: boolean } | { none: true } | { limit: true }> {
   const code = normJoinCode(String(raw ?? ''))
   if (code.length !== 8) return { none: true }
   if (await overLimit(await ipKey('join-peek'), 20, 3600)) return { limit: true }
   const company = await companyByJoinCode(code)
-  return company ? { name: company.company_name } : { none: true }
+  // 예전: return company ? { name: company.company_name } : { none: true }
+  if (!company) return { none: true }
+  const user = await getUser()
+  if (!user) return { name: company.company_name }
+  const [{ count: member }, { count: asked }] = await Promise.all([
+    db().from('company_members').select('user_id', { count: 'exact', head: true }).eq('company_id', company.id).eq('user_id', user.id),
+    db().from('company_join_requests').select('user_id', { count: 'exact', head: true }).eq('company_id', company.id).eq('user_id', user.id),
+  ])
+  // 신청(requestJoin)과 같은 기준: 소속이거나 최고 관리자면 '이미 관리자'
+  if (member || (user.role === 'admin' && user.isSuper)) return { name: company.company_name, mine: true }
+  return asked ? { name: company.company_name, asked: true } : { name: company.company_name }
 }
 
 /**

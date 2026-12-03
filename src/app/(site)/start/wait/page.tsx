@@ -2,6 +2,9 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { cancelJoin, nudgeJoin } from '@/app/actions/team'
+// ✏️ 정기 개선 2026-12-03 19:36: 방금 승인된 회사가 하나면 그 회사 화면으로 바로 바꿔 열기
+import { switchCompany } from '@/app/actions/company'
+import { companyParts } from '@/components/CompanyMark'
 import ApplySteps from '@/components/ApplySteps'
 import AutoRefresh from '@/components/AutoRefresh'
 import Flash from '@/components/Flash'
@@ -53,6 +56,38 @@ export default async function WaitPage(props: PageProps<'/start/wait'>) {
       ])
     : [[] as Co[], [] as { bucket: string; created_at: string }[]]
   const coById = new Map(cos.map((c) => [c.id, c]))
+  // ✏️ 정기 개선 2026-12-03 19:36: 내 신청에 대한 대표 관리자의 답 (지난 7일 · 회사마다 마지막 한 번 · 나에 대한 기록만)
+  //   · 승인: 지금 내 회사인 곳만 초록 '관리자로 승인됐어요' (예전: 원래 쓰던 회사까지 다 '승인됐어요'로 보여서
+  //     A 회사 관리자가 B 회사에 신청하면 'A 승인됐어요'가 뜨고, B가 거절해도 그대로였음)
+  //   · 거절: 다시 신청 중도, 이미 내 회사도 아니면 '승인 안 됨' 한 줄 + 다시 신청
+  const since = new Date(Date.now() - 7 * 864e5).toISOString()
+  const decided = (await db()
+    .from('audit_logs')
+    .select('action, company_id, created_at')
+    .eq('target_user_id', user.id)
+    .in('action', ['company.join_approve', 'company.join_reject'])
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(20)
+    .then((r) => (r.data ?? []) as { action: string; company_id: string | null; created_at: string }[]))
+  const lastDecision = new Map<string, { action: string; created_at: string }>()
+  for (const d of decided.filter((x) => x.created_at >= since).sort((a, b) => b.created_at.localeCompare(a.created_at))) if (d.company_id && !lastDecision.has(d.company_id)) lastDecision.set(d.company_id, d)
+  const pendingIds = new Set(reqs.map((r) => r.company_id))
+  const approved = companies.filter((c) => lastDecision.get(c.id)?.action === 'company.join_approve' && !pendingIds.has(c.id))
+  const rejectedIds = [...lastDecision]
+    .filter(([id, d]) => d.action === 'company.join_reject' && !pendingIds.has(id) && !companies.some((c) => c.id === id))
+    .map(([id]) => id)
+  const rejected = rejectedIds.length
+    ? ((
+        await db()
+          .from('companies')
+          .select('id, company_name')
+          .in('id', rejectedIds)
+          .then((r) => (r.data ?? []) as { id: string; company_name: string }[])
+      )
+        .map((c) => ({ ...c, at: lastDecision.get(c.id)!.created_at }))
+        .sort((a, b) => b.at.localeCompare(a.at)))
+    : []
   const now = Date.now()
   const today = kstDate(now)
   /** 다시 알릴 수 있는 때: 신청(그때도 알림이 감)이나 마지막 '다시 알리기'에서 30분 뒤 */
@@ -66,18 +101,80 @@ export default async function WaitPage(props: PageProps<'/start/wait'>) {
     <div className="space-y-5 pt-4">
       <Flash m={sp.m} />
       {reqs.length > 0 && <AutoRefresh seconds={30} quiet />}
-      {companies.length > 0 && (
-        <Link href="/admin" className="card-link flex animate-pop items-center gap-3 p-4 ring-2 ring-emerald-200">
+      {/* ✏️ 정기 개선 2026-12-03 19:36: 초록 '승인됐어요'는 내 신청이 승인된 회사만 (예전 조건: companies.length > 0 · 이름: 내 회사 전부)
+          · 한 곳이면 누르면 그 회사 화면으로 바로 (지금 보던 회사가 달라도 · 여러 곳이면 예전처럼 관리자 화면) */}
+      {approved.length === 1 && (
+        <form action={switchCompany}>
+          <input type="hidden" name="company" value={approved[0].id} />
+          <input type="hidden" name="back" value="/admin" />
+          <button type="submit" className="card-link flex w-full animate-pop items-center gap-3 p-4 text-left ring-2 ring-emerald-200" data-join-approved={approved[0].id}>
+            <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-emerald-500 text-xl text-white">
+              ✓
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold text-emerald-700">관리자로 승인됐어요</span>
+              <span className="block truncate text-sm text-sub">{approved[0].name}</span>
+            </span>
+            <span className="shrink-0 text-sm font-bold text-emerald-700">관리자 화면 →</span>
+          </button>
+        </form>
+      )}
+      {approved.length > 1 && (
+        <Link href="/admin" className="card-link flex animate-pop items-center gap-3 p-4 ring-2 ring-emerald-200" data-join-approved={approved.length}>
           <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-emerald-500 text-xl text-white">
             ✓
           </span>
           <span className="min-w-0 flex-1">
             <span className="block font-bold text-emerald-700">관리자로 승인됐어요</span>
-            <span className="block truncate text-sm text-sub">{companies.map((c) => c.name).join(', ')}</span>
+            <span className="block truncate text-sm text-sub">{approved.map((c) => c.name).join(', ')}</span>
           </span>
           <span className="shrink-0 text-sm font-bold text-emerald-700">관리자 화면 →</span>
         </Link>
       )}
+      {/* ✏️ 정기 개선 2026-12-03 19:36: 원래 쓰던 회사는 회색 '내 회사' 한 줄로 (승인 소식이 아니라 돌아갈 곳 · 0.25초 올라옴) */}
+      {approved.length === 0 && companies.length > 0 && (
+        <Link
+          href="/admin"
+          className="card-link flex animate-[rise_0.25s_var(--ease-spring)_both] items-center gap-3 p-4 motion-reduce:animate-none"
+          data-wait-mine={companies.length}
+        >
+          <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-bg text-lg text-mute">
+            <Icon name="building" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold text-mute">내 회사</span>
+            <span className="flex min-w-0 font-bold" title={companies.map((c) => c.name).join(', ')}>
+              <span className="min-w-0 truncate">{companies[0].name}</span>
+              {companies.length > 1 && <span className="shrink-0">&nbsp;외 {companies.length - 1}곳</span>}
+            </span>
+          </span>
+          <span className="shrink-0 text-sm font-bold text-brand-600">관리자 화면 →</span>
+        </Link>
+      )}
+      {/* ✏️ 정기 개선 2026-12-03 19:36: 받아들여지지 않은 신청 (지난 7일) · '승인 안 됨 · 시각' + 다시 신청 (예전: 아무 표시 없이 사라짐) */}
+      {rejected.map((r, i) => (
+        <div
+          key={r.id}
+          className="card flex animate-[rise_0.25s_var(--ease-spring)_both] items-center gap-3 p-4 motion-reduce:animate-none"
+          style={{ animationDelay: `${Math.min(i, 3) * 60}ms` }}
+          data-join-rejected={r.id}
+        >
+          <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-bg text-lg font-bold text-mute">
+            ✕
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-bold" title={r.company_name}>
+              {companyParts(r.company_name).core.trim()}
+            </span>
+            <span className="block truncate text-sm text-sub">
+              승인 안 됨 · {kstDate(r.at) === today ? kstTime(r.at) : fmtDate(kstDate(r.at)).replace(/\(.\)$/, '')}
+            </span>
+          </span>
+          <Link href="/start?tab=join" className="btn-gray btn-sm shrink-0">
+            다시 신청
+          </Link>
+        </div>
+      ))}
 
       {reqs.length > 0 ? (
         <>
@@ -159,7 +256,8 @@ export default async function WaitPage(props: PageProps<'/start/wait'>) {
           </div>
         )
       )}
-      {reqs.length > 0 && (
+      {/* ✏️ 정기 개선 2026-12-03 19:36: 내 회사가 있는 관리자에게도 (예전 조건: reqs.length > 0) */}
+      {(reqs.length > 0 || companies.length > 0) && (
         <p className="text-center text-sm text-sub">
           다른 회사에도 합류하나요?{' '}
           <Link href="/start?tab=join" className="font-semibold text-brand-600">
