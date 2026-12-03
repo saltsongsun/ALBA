@@ -61,6 +61,10 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
         (o.default_hourly_wage && o.default_hourly_wage !== s.default_hourly_wage),
     )
     .slice(0, 3)
+  // ✏️ 정기 개선 2026-12-03 10:36: 문의 담당자·연락처가 빈 회사 — 이 회사 대표·관리자 본인의 이름·번호로 한 번에 채우기 (칸만 채우고 저장은 '설정 저장')
+  // 최고 관리자 권한으로 들러 본 회사(소속 아님)는 빼고 (운영자 번호가 다른 회사 연락처로 들어가지 않게)
+  const myRole = admin.companies.find((c) => c.id === admin.companyId)?.role
+  const fillMe = (!s.contact_name?.trim() || !s.contact_phone) && myRole && myRole !== 'super' && admin.phone ? { name: admin.name, phone: admin.phone } : undefined
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <Flash m={sp.m} />
@@ -84,6 +88,7 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
         companyId={admin.companyId}
         backJob={typeof sp.job === 'string' && isUuid(sp.job) ? sp.job : undefined}
         others={others}
+        me={fillMe /* ✏️ 정기 개선 2026-12-03 10:36 */}
       />
       {/* 대금 시트(거래장부) 연동: 장부 회사 관리자에게만 한 줄 → 연동 화면 */}
       {ledger && <LedgerLink status={ledger} />}

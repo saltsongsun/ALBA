@@ -456,8 +456,21 @@ function WorkerViewPreview({ formId, companyId, name, contactName, phone }: { fo
           <b className="block truncate" data-preview-name>
             {v.name || '상호를 넣어 주세요'}
           </b>
-          <span className="block truncate text-xs text-sub" data-preview-contact>
-            {v.phone ? `문의 ${v.contactName ? `${v.contactName} · ` : ''}${v.phone}` : '문의 연락처가 없어요 · 근무자가 연락할 곳이 없어요'}
+          {/* ✏️ 정기 개선 2026-12-03 10:36: 연락처가 없을 땐 주황 글씨로 끝까지 보이게 (360px에서 '근무자가 연락할 곳이 …'로 잘려 무슨 말인지 몰랐음)
+              · 고치다가 없음↔있음이 바뀌면 그 줄이 0.2초 톡 (처음 열 때·움직임 줄이기면 없음) */}
+          <span
+            key={v.phone ? 'ok' : 'none'}
+            className={`block text-xs ${v.phone ? 'truncate text-sub' : 'font-semibold break-keep text-amber-700'} ${edited ? 'animate-pop [animation-duration:200ms] motion-reduce:animate-none' : ''}`}
+            data-preview-contact
+            data-preview-missing={v.phone ? undefined : ''}
+          >
+            {v.phone ? (
+              `문의 ${v.contactName ? `${v.contactName} · ` : ''}${v.phone}`
+            ) : (
+              <>
+                <span className="inline-block">문의 연락처가 없어요 ·</span> <span className="inline-block">근무자가 연락할 곳이 없어요</span>
+              </>
+            )}
           </span>
         </span>
       </div>
@@ -473,6 +486,7 @@ export function SettingsForm({
   companyId,
   backJob,
   others = [],
+  me,
 }: {
   s: Settings
   firstJob?: boolean
@@ -482,6 +496,8 @@ export function SettingsForm({
   backJob?: string
   /** 여러 회사를 맡은 관리자: 운영 기본값을 채울 수 있는 내 다른 회사 (값이 다른 곳만 · 최대 3곳) */
   others?: OtherDefaults[]
+  /** ✏️ 정기 개선 2026-12-03 10:36: 문의 담당자·연락처가 빈 회사의 대표·관리자 본인 (이름·번호로 한 번에 채우기) */
+  me?: { name: string; phone: string }
 }) {
   const [state, action] = useActionState(saveSettings, null)
   const nextCard = (firstJob || !!backJob) && !!state?.ok
@@ -540,6 +556,8 @@ export function SettingsForm({
       </section>
       <section className="card space-y-4">
         <h2 className="font-bold">운영 기본값</h2>
+        {/* ✏️ 정기 개선 2026-12-03 10:36: 담당자·연락처가 비었으면 '내 이름·번호로 채우기' */}
+        {me && <FillFromMe formId="settings-form" me={me} />}
         {others.length > 0 && <FillFromCompany formId="settings-form" others={others} />}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
           <label>
@@ -579,6 +597,56 @@ export function SettingsForm({
       </SubmitButton>
       {nextCard && <SetupNext left={left} back={backJob} />}
     </form>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-03 10:36: 새 회사 — 문의 담당자·연락처를 내 이름·번호로 한 번에 (대개 회사를 연 사람이 첫 담당자라 다시 치지 않게).
+ * 칸만 채우고 저장은 '설정 저장'으로 (저장 바가 뜸) · 위 '계약서에 들어가는 정보'의 문의 연락처도 바로 ✓
+ * 채운 칸은 초록 테두리가 0.25초 한 번 · '✓ 내 이름·번호로 채웠어요'가 0.25초 톡 (움직임 줄이기면 테두리·톡 없이 글만)
+ */
+function FillFromMe({ formId, me }: { formId: string; me: { name: string; phone: string } }) {
+  const [n, setN] = useState(0)
+  const phone = phoneShown(me.phone)
+  const fill = () => {
+    const f = document.getElementById(formId) as HTMLFormElement | null
+    if (!f) return
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const pairs: [string, string][] = [
+      ['contact_name', me.name],
+      ['contact_phone', phone],
+    ]
+    for (const [name, v] of pairs) {
+      const el = f.elements.namedItem(name)
+      if (!(el instanceof HTMLInputElement)) continue
+      el.value = v
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      if (!still) el.animate?.([{ boxShadow: '0 0 0 3px rgb(16 185 129 / 0.5)' }, { boxShadow: '0 0 0 3px rgb(16 185 129 / 0)' }], { duration: 250, easing: 'ease-out' })
+    }
+    haptic()
+    setN((x) => x + 1)
+  }
+  return (
+    <div className="space-y-1" data-fill-me>
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={fill}
+          className="shrink-0 rounded-full border border-brand-200 bg-brand-50 px-3 py-1.5 text-[13px] font-semibold text-brand-700 transition duration-200 hover:border-brand-500 active:scale-95 motion-reduce:transition-none"
+          data-fill-me-button
+        >
+          내 이름·번호로 채우기
+        </button>
+        <span className="min-w-0 truncate text-xs text-mute tabular-nums" data-fill-me-who>
+          {me.name} · {phone}
+        </span>
+      </div>
+      {n > 0 && (
+        <p key={n} className="animate-pop text-xs font-semibold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-fill-me-done>
+          ✓ 내 이름·번호로 채웠어요 · 저장해야 바뀌어요
+        </p>
+      )}
+    </div>
   )
 }
 
