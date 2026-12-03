@@ -1,11 +1,11 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { useActionState, useRef } from 'react'
+import { useActionState, useEffect, useRef, useState } from 'react' // ✏️ 정기 개선 2026-12-03 16:36: useEffect·useState (같은 이름 알림 · 만든 회사로 내려가기)
 import { addCompanyAdmin, createCompany, switchCompany } from '@/app/actions/company'
 import BizNoField from './BizNoField'
 // ✏️ 정기 개선 2026-11-30 17:36: 회사 고르기 옆 첫 글자 표시
-import CompanyMark from './CompanyMark'
+import CompanyMark, { companyParts } from './CompanyMark' // ✏️ 정기 개선 2026-12-03 16:36: companyParts (같은 이름 비교)
 import { onPhoneInput } from './phoneTyping'
 import { FormMessage, SubmitButton } from './ui'
 
@@ -94,16 +94,37 @@ export function CompanySwitcher({
   )
 }
 
+/** ✏️ 정기 개선 2026-12-03 16:36: 회사 이름 비교용 (주식회사·㈜·(주)·띄어쓰기·대소문자는 빼고) — '테스트'와 '주식회사 테스트'를 같은 이름으로 */
+const sameNameKey = (name: string) => companyParts(name).core.replace(/\s+/g, '').toLowerCase()
+
 /** 회사 만들기 (최고 관리자) */
-export function CreateCompanyForm() {
+export function CreateCompanyForm({ existing = [] }: { existing?: { id: string; name: string; active: boolean }[] }) {
   const [state, action] = useActionState(createCompany, null)
+  // ✏️ 정기 개선 2026-12-03 16:36: 이미 있는 회사와 이름이 같으면 이름 칸 아래 주황 한 줄 + 그 회사 카드로 가는 링크 (막지는 않음 · 버튼은 '그래도 만들기')
+  // 같은 회사를 두 번 만들어 공고·근무자 기록이 두 곳으로 갈라지는 실수를 막으려고 · 비교는 이 화면에 이미 보이는 목록으로만 (서버에 묻지 않음)
+  const [typed, setTyped] = useState('')
+  const key = sameNameKey(typed)
+  const dup = key.length >= 2 ? existing.find((c) => sameNameKey(c.name) === key) : undefined
   return (
     <form action={action} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
+        {/* ✏️ 정기 개선 2026-12-03 16:36: 이름 칸 + 같은 이름 알림 (알림은 칸 이름(label) 밖에 — 읽어 주기에서 칸 이름이 길어지지 않게) */}
+        <div>
         <label>
           <span className="label">회사 이름 (상호)</span>
-          <input name="company_name" className="input" required placeholder="주식회사 ○○" />
+          <input name="company_name" className="input" required placeholder="주식회사 ○○" onInput={(e) => setTyped(e.currentTarget.value)} />
         </label>
+          {dup && (
+            // 다른 회사로 바뀌면 다시 톡 (0.2초 · 움직임 줄이기면 없음)
+            <span key={dup.id} className="mt-1 block animate-pop text-xs font-semibold break-keep text-amber-700 [animation-duration:200ms] motion-reduce:animate-none" data-dup-company={dup.id}>
+              <span className="inline-block">같은 이름의 회사가 이미 있어요 ·</span>{' '}
+              <a href={`#company-${dup.id}`} className="inline-block underline underline-offset-2">
+                {dup.name}
+                {dup.active ? '' : ' (사용 중지)'} 보기 ↑
+              </a>
+            </span>
+          )}
+        </div>
         <label>
           <span className="label">대표자 (선택)</span>
           <input name="ceo_name" className="input" />
@@ -121,9 +142,28 @@ export function CreateCompanyForm() {
       </div>
       <p className="hint">직인·주소·기본 시급 등은 그 회사로 들어가 ‘회사 설정’에서 채워요. 기본 서류 서식(근로계약서 등)은 자동으로 넣어 드려요.</p>
       <FormMessage state={state} />
-      <SubmitButton className="btn-primary">회사 만들기</SubmitButton>
+      {/* ✏️ 정기 개선 2026-12-03 16:36: 같은 이름이 있으면 '그래도 만들기' (예전: 늘 '회사 만들기') */}
+      <SubmitButton className="btn-primary">{dup ? '그래도 만들기' : '회사 만들기'}</SubmitButton>
     </form>
   )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-03 16:36: 회사를 만든 뒤 돌아오면 그 회사 카드로 내려가고(가운데) 테두리가 한 번 퍼짐 (0.3초)
+ * 움직임 줄이기면 바로 옮기고 테두리 없음 · 카드가 없으면 아무것도 안 함
+ */
+export function ScrollToNewCompany({ id }: { id: string }) {
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const el = document.getElementById(id)
+      if (!el) return
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+      el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+      if (!still) el.animate([{ boxShadow: '0 0 0 0 rgba(16, 185, 129, 0.45)' }, { boxShadow: '0 0 0 12px rgba(16, 185, 129, 0)' }], { duration: 300, delay: 350, easing: 'ease-out' })
+    }, 80)
+    return () => clearTimeout(t)
+  }, [id])
+  return null
 }
 
 /** 회사에 관리자 초대 (휴대폰 번호, 처음이면 이름도) */

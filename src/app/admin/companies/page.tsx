@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { removeCompanyAdmin, setCompanyActive, setCompanyVerified, switchCompany } from '@/app/actions/company'
-import { AddAdminForm, CreateCompanyForm } from '@/components/company'
+import { AddAdminForm, CreateCompanyForm, ScrollToNewCompany } from '@/components/company' // ✏️ 정기 개선 2026-12-03 16:36: ScrollToNewCompany
 import { phoneFmt } from '@/lib/format'
 import { ContactButtons } from '@/components/Contact'
 import Flash from '@/components/Flash'
@@ -10,7 +10,7 @@ import { db, must } from '@/lib/db'
 import { requireSuper } from '@/lib/session'
 import { companyRatings } from '@/lib/community'
 import { kstDate } from '@/lib/time'
-import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-11-29 04:36
+import { isBizNo, isUuid } from '@/lib/validate' // ✏️ 정기 개선 2026-11-29 04:36 · 2026-12-03 16:36: isUuid (?new= 확인)
 
 export const metadata: Metadata = { title: '회사 관리' }
 
@@ -80,9 +80,12 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
   companies.sort((a, b) => rank(a) - rank(b) || a.created_at.localeCompare(b.created_at))
   // 직접 가입해 확인을 기다리는 회사 (확인 전에는 해피워크 전체 회원 명단을 못 봄)
   const waiting = companies.filter((c) => c.active && c.verified === false)
+  // ✏️ 정기 개선 2026-12-03 16:36: 방금 만든 회사 (?new=id · 목록에 있는 회사만) — 그 카드로 내려가 '방금 만듦' + 테두리 한 번 · 안내는 떠 있는 알림으로 (내려가도 보이게)
+  const newId = typeof sp.new === 'string' && isUuid(sp.new) && companies.some((c) => c.id === sp.new) ? sp.new : undefined
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <Flash m={sp.m} />
+      <Flash m={sp.m} floating={!!newId /* ✏️ 정기 개선 2026-12-03 16:36 */} />
+      {newId && <ScrollToNewCompany id={`company-${newId}`} />}
       <div>
         <h1 className="text-2xl font-extrabold">회사 관리</h1>
         <p className="mt-1 text-sm text-sub">
@@ -118,6 +121,12 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
                   <h2 className="text-lg font-bold">
                     {c.company_name}
                     {c.id === platformId && <span className="badge ml-1.5 bg-brand-50 align-middle text-brand-700">기본 회사</span>}
+                    {/* ✏️ 정기 개선 2026-12-03 16:36: 방금 만든 회사 — 이름 옆 '방금 만듦' (0.25초 톡 · 움직임 줄이기면 없음) */}
+                    {c.id === newId && (
+                      <span className="badge ml-1.5 animate-pop bg-emerald-50 align-middle text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-company-new>
+                        방금 만듦
+                      </span>
+                    )}
                     {!c.active && <span className="badge ml-1.5 bg-gray-100 align-middle text-mute">사용 중지</span>}
                     {c.verified === false && <span className="badge ml-1.5 bg-amber-50 align-middle text-amber-700">확인 전</span>}
                   </h2>
@@ -223,7 +232,8 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
 
       <section className="card space-y-3">
         <h2 className="section-title mb-0">새 회사 만들기</h2>
-        <CreateCompanyForm />
+        {/* ✏️ 정기 개선 2026-12-03 16:36: 이미 있는 회사 이름을 넘겨 같은 이름이면 알려 줌 (최고 관리자 화면에 이미 보이는 목록만) */}
+        <CreateCompanyForm existing={companies.map((c) => ({ id: c.id, name: c.company_name, active: c.active }))} />
       </section>
     </div>
   )

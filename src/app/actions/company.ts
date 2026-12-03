@@ -226,7 +226,9 @@ export async function createCompany(_: FormState, form: FormData): Promise<FormS
   must(await db().from('company_members').insert({ company_id: id, user_id: admin.id, role: 'owner' }))
   await audit(admin.id, 'company.create', null, company_name, id)
   revalidatePath('/admin/companies')
-  back('/admin/companies', `${company_name}을(를) 만들었어요. 관리자를 초대해 주세요.`)
+  // ✏️ 정기 개선 2026-12-03 16:36: 만든 회사 카드로 바로 (?new=id → 회사 관리 화면이 그 카드로 내려가 '방금 만듦' 표시 · 관리자 초대 칸이 바로 보이게)
+  // 예전: back('/admin/companies', …)
+  back(`/admin/companies?new=${id}`, `${company_name}을(를) 만들었어요. 관리자를 초대해 주세요.`)
 }
 
 /**
