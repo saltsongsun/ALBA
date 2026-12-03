@@ -5,6 +5,8 @@ import { myPushLevel } from '@/app/actions/push'
 import SlotBar from '@/components/SlotBar'
 import Icon, { type IconName } from '@/components/Icon'
 import Link from 'next/link'
+// ✏️ 정기 개선 2026-12-03 13:36: 다른 회사 칩 이름 나누기 · 시작하기 '내 다른 회사 공고로 시작'의 회사 첫 글자
+import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
 import JobActions from '@/components/JobActions'
 import { InstallBanner } from '@/components/InstallGuide'
@@ -664,6 +666,29 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // send: 줄 오른쪽에 바로 '보내기' (서류가 아직 안 간 확정자에게 서명 서류 · 그 공고 id)
   type Todo = { key: string; icon: IconName; text: string; n: number; href: string; tone: string; unit?: string; notify?: string; sub?: string; send?: string; ask?: { name: string; line: string; at: string } }
   const [vpays, vreqs, vquotes, joinWait, jobsEver, appsEver, memberCount] = await vendorP
+  // ✏️ 정기 개선 2026-12-03 13:36: 공고를 한 번도 안 올린 새 회사 — 내가 대표·관리자로 있는 다른 회사에 공고가 있으면 '시작하기'에서 바로 그 공고 가져오기로
+  // 지금 회사에 소속일 때만 (최고 관리자 권한으로 들러 본 회사에는 내 회사 공고를 권하지 않음) · 새 공고 화면 '내 다른 회사 공고로 시작'과 같은 기준 (취소한 공고 빼고 · 최근 6개)
+  // 새 회사일 때만 읽음 (다른 때는 조회 없음) · 공고 내용은 읽지 않고 어느 회사인지만 · 못 읽으면 안 보임
+  const roleHere = admin.companies.find((c) => c.id === admin.companyId)?.role
+  const importFrom = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  const startImport =
+    jobsEver === 0 && roleHere && roleHere !== 'super' && importFrom.length > 0
+      ? await db()
+          .from('jobs')
+          .select('company_id, status')
+          .in('company_id', importFrom.map((c) => c.id))
+          .neq('status', 'cancelled')
+          .order('created_at', { ascending: false })
+          .limit(6)
+          .then(
+            (r) => {
+              const rows = ((r.data ?? []) as { company_id: string; status: string }[]).filter((j) => j.status !== 'cancelled' && importFrom.some((c) => c.id === j.company_id))
+              const names = [...new Set(rows.map((j) => j.company_id))].map((id) => importFrom.find((c) => c.id === id)!.name)
+              return rows.length > 0 ? { n: rows.length, first: names[0], more: names.length - 1 } : null
+            },
+            () => null,
+          )
+      : null
   const [reviews, otherTodo, myShift, joined, workedUnsignedAll] = await Promise.all([reviewsP, othersP, myShiftP, joinedP, workedUnsignedP])
   // 새로 합류한 다른 회사는 할 일이 없어도 '다른 회사' 줄에 (누르면 그 회사로) — 정기 개선 2026-11-22 20:35
   const otherUnread = [
@@ -1282,7 +1307,20 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               <input type="hidden" name="company" value={c.id} />
               {/* 누르면 그 회사로: 새 문의 n · 확정을 기다리는 지원자 n (있는 것만) */}
               <SubmitButton className={`chip max-w-full${c.joined ? ' relative' : ''}`} pendingText="바꾸는 중…" track="다른 회사 문의로 바꾸기">
-                <span className="min-w-0 truncate">{c.name}</span>
+                {/* ✏️ 정기 개선 2026-12-03 13:36: 360px에서 '주식회사 테...'처럼 정작 이름이 잘리던 것 → 화면엔 부르는 이름만 굵게 (뒤 숫자들과 구분 · 주식회사·㈜는 읽어 주기에만 · 길게 누르면 전체 이름)
+                    예전: <span className="min-w-0 truncate">{c.name}</span>
+                    법인 표시는 1px 안쪽에 숨김 (sr-only는 따로 떨어진 덩어리가 되어 복사·읽기에서 '주식회사↵테스트'로 끊김 → 한 줄 '주식회사 테스트' 그대로) */}
+                {(() => {
+                  const p = companyParts(c.name)
+                  const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                  return (
+                    <span className="min-w-0 truncate font-bold" title={c.name} data-other-name={p.core.trim()}>
+                      {p.pre && <span className={legal} data-legal>{p.pre}</span>}
+                      {p.core}
+                      {p.post && <span className={legal} data-legal>{p.post}</span>}
+                    </span>
+                  )
+                })()}
                 {/* 사흘 안에 관리자로 승인된 회사 (할 일이 없어도 보임 · 누르면 그 회사로) — 칩 위 모서리에 작은 꼬리표 (회사 이름 자리를 줄이지 않게) — 정기 개선 2026-11-22 20:35 */}
                 {c.joined && (
                   <span className="absolute -top-2 left-2.5 animate-pop rounded-full bg-brand-600 px-1.5 text-[10px] leading-4 font-bold whitespace-nowrap text-white" data-other-joined>
@@ -1563,6 +1601,30 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     )
                   )}
                 </Link>
+                {/* ✏️ 정기 개선 2026-12-03 13:36: '첫 공고 올리기' 바로 아래 — 또는 내 다른 회사 공고로 시작 (누르면 새 공고 화면의 '내 다른 회사 공고로 시작'이 펼쳐진 채로)
+                    회사 이름은 부르는 이름만 (길게 누르면 전체) · 공고 제목은 안 보임 · 360px에서 잘리지 않게 두 덩어리로 줄바꿈 · 0.25초 올라옴 (움직임 줄이기면 바로) */}
+                {st.key === 'job' && !st.done && startImport && (
+                  <Link
+                    href="/admin/jobs/new?import=1"
+                    className="mb-2 flex animate-[rise_0.25s_var(--ease-spring)_both] items-center gap-3 rounded-xl bg-white px-3 py-2.5 ring-1 ring-brand-100 transition active:scale-[0.99] motion-reduce:animate-none"
+                    data-start-import={startImport.n}
+                  >
+                    <CompanyMark name={startImport.first} className="size-8 rounded-full text-sm" />
+                    <span className="min-w-0 flex-1 leading-snug">
+                      <b className="block text-sm">또는 내 다른 회사 공고로 시작</b>
+                      <span className="block text-xs break-keep text-sub" title={startImport.first} data-start-import-from>
+                        <span className="inline-block">
+                          {companyParts(startImport.first).core.trim()}
+                          {startImport.more > 0 ? ` 외 ${startImport.more}곳` : ''} 공고 {startImport.n}개
+                        </span>{' '}
+                        <span className="inline-block">· 날짜만 바꿔 올려요</span>
+                      </span>
+                    </span>
+                    <span aria-hidden className="shrink-0 font-bold text-brand-600">
+                      ›
+                    </span>
+                  </Link>
+                )}
               </li>
               )
             })}

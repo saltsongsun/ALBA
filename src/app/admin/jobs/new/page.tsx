@@ -82,7 +82,11 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
       {/* 내 다른 회사 공고로 시작 (정기 개선 2026-11-24 13:35): 내용을 이 회사로 가져와 임시 저장 → 고치기에서 날짜만 바꿈 · 서버가 회사를 다시 확인 */}
       {others.length > 0 && (
         <div className="mb-4" data-import-jobs>
+          {/* ✏️ 정기 개선 2026-12-03 13:36: 관리자 홈 '시작하기'의 '내 다른 회사 공고로 시작'에서 오면(?import=1) 펼친 채로 + 테두리 한 번 반짝 */}
           <Fold
+            id="import"
+            open={sp.import === '1'}
+            flash={sp.import === '1'}
             title="내 다른 회사 공고로 시작"
             badge={<span className="text-xs font-semibold text-mute">· {others.length}개</span>}
             summary="내용을 가져와 날짜만 바꿔요"
