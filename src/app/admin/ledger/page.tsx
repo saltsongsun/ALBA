@@ -66,7 +66,11 @@ export default async function LedgerPage(props: { searchParams: Promise<Record<s
       <LedgerPanel status={status} from="/admin/ledger" full code={status.configured ? undefined : bridgeScript(proxySecret())} />
       {runs.length === 0 ? (
         <Empty icon="📒" title="아직 연동 기록이 없어요">
-          <span className="block">내일 아침 7시에 처음 맞추거나, 위 ‘지금 연동하기’를 눌러 보세요</span>
+          {/* ✏️ 정기 개선 2026-12-04 01:36: 연결 전에는 '지금 연동하기' 버튼이 없어서 (위 카드는 연결 방법만) — 연결 전/후 안내를 나눔 (data-ledger-empty)
+              예전: <span className="block">내일 아침 7시에 처음 맞추거나, 위 ‘지금 연동하기’를 눌러 보세요</span> (연결 전에도 같은 글) */}
+          <span className="block" data-ledger-empty={status.configured ? 'on' : 'off'}>
+            {status.configured ? '내일 아침 7시에 처음 맞추거나, 위 ‘지금 연동하기’를 눌러 보세요' : '위 ‘연결 방법’을 한 번만 하면, 그다음부터 매일 아침 7시에 맞춰요'}
+          </span>
         </Empty>
       ) : (
         [...byDay].map(([day, list]) => (

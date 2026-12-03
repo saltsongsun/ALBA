@@ -2012,7 +2012,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       {/* 휴대폰 알림 켜기·상태 (맨 아래) */}
       <div className="card space-y-4 p-4" data-push-settings>
         <PushToggle publicKey={pushPublicKey()} admin />
-        <PushLevel initial={await pushLevelP} admin />
+        {/* ✏️ 정기 개선 2026-12-04 01:36: 소속 회사 수를 넘겨 2곳 이상이면 '회사 n곳 모두 적용' (최고 관리자로 들러 본 회사는 빼고) · 예전: <PushLevel initial={await pushLevelP} admin /> */}
+        <PushLevel initial={await pushLevelP} admin companies={admin.companies.filter((c) => c.role !== 'super').length} />
       </div>
     </div>
   )
