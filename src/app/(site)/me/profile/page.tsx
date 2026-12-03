@@ -21,9 +21,9 @@ import { ProInfoForm } from '@/components/pro'
 import { ConfirmSubmit } from '@/components/ui'
 import { NicknameForm } from '@/components/community'
 import LiveNumber from '@/components/LiveNumber'
-import { myActivity } from '@/lib/community'
+import { ago, myActivity } from '@/lib/community' // ✏️ 2026-12-03 07:36 ago
 import { bizNoFmt, MEMBER_TYPES } from '@/lib/members'
-import { companiesSeeingWorker } from '@/lib/company'
+import { companiesSeeingWorker, infoViewsOfWorker } from '@/lib/company' // ✏️ 2026-12-03 07:36 infoViewsOfWorker
 import CompanyMark from '@/components/CompanyMark'
 import type { MemberType } from '@/lib/types'
 import { accountAskers, askersText } from '@/lib/accountAsk'
@@ -34,7 +34,11 @@ export const metadata: Metadata = { title: '내 정보' }
  * 여러 회사가 함께 쓰는 앱: 내 계좌·연락처·사진을 어느 회사가 보는지 (지원했거나 소속된 회사만 — 관리자 화면과 같은 기준)
  * 접힌 한 줄에 첫 글자·곳 수 · 펼치면 회사 이름 (누르면 그 회사 화면)
  */
-function SeenBy({ list }: { list: { id: string; name: string }[] }) {
+// ✏️ 정기 개선 2026-12-03 07:36: views — 목록에 있는 회사가 최근 90일에 '전체 보기'로 연 내 정보 (회사마다 가장 최근 · 못 읽으면 null이라 줄을 숨김)
+function SeenBy({ list, views = null }: { list: { id: string; name: string }[]; views?: Map<string, { at: string; fields: string[] }> | null }) {
+  const opened = views ? list.flatMap((c) => (views.has(c.id) ? [{ ...c, ...views.get(c.id)! }] : [])).sort((a, b) => b.at.localeCompare(a.at)) : null
+  // 접힌 줄: 최근 7일 안에 연 회사 수 (있을 때만 · 주황 짧게)
+  const recent7 = opened?.filter((v) => Date.now() - new Date(v.at).getTime() < 7 * 86_400_000).length ?? 0
   return (
     <details id="seen-by" className="group scroll-mt-20 border-t border-line pt-3" data-seen-by>
       <summary className="flex cursor-pointer list-none items-center gap-2 text-sm select-none before:hidden [&::-webkit-details-marker]:hidden">
@@ -46,6 +50,11 @@ function SeenBy({ list }: { list: { id: string; name: string }[] }) {
             {list.slice(0, 3).map((c) => (
               <CompanyMark key={c.id} name={c.name} className="size-6 rounded-full text-xs ring-2 ring-white" />
             ))}
+          </span>
+        )}
+        {recent7 > 0 && (
+          <span className="badge shrink-0 bg-amber-50 text-amber-700" data-seen-recent>
+            열람 {recent7}
           </span>
         )}
         <span className="shrink-0 font-semibold text-sub tabular-nums" data-seen-count>
@@ -70,6 +79,42 @@ function SeenBy({ list }: { list: { id: string; name: string }[] }) {
           ))}
         </ul>
       )}
+      {/* ✏️ 정기 개선 2026-12-03 07:36: 가린 정보를 연 기록 (회사 · 본 항목 · 언제) — 하루 안이면 주황, 줄마다 짧게 톡 (움직임 줄이기면 바로) */}
+      {opened && list.length > 0 && (
+        <div className="mt-3 border-t border-line pt-2.5" data-seen-views>
+          <p className="text-xs font-semibold text-mute">가린 정보를 연 기록 · 최근 90일</p>
+          {opened.length === 0 ? (
+            <p className="mt-1 text-sm text-sub" data-seen-views-none>
+              아직 연 회사가 없어요
+            </p>
+          ) : (
+            <ul className="mt-1.5 space-y-2">
+              {opened.slice(0, 5).map((v, i) => {
+                const fresh = Date.now() - new Date(v.at).getTime() < 86_400_000
+                return (
+                  <li
+                    key={v.id}
+                    className="flex animate-pop items-center gap-2 [animation-duration:250ms] motion-reduce:animate-none"
+                    style={{ animationDelay: `${i * 40}ms` }}
+                    data-seen-view={v.id}
+                  >
+                    <CompanyMark name={v.name} className="size-6 shrink-0 rounded-full text-xs" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{v.name}</p>
+                      <p className="text-xs text-sub" data-seen-view-fields>
+                        {v.fields.join(' · ')}
+                      </p>
+                    </div>
+                    <span className={`shrink-0 text-xs whitespace-nowrap tabular-nums ${fresh ? 'font-semibold text-amber-700' : 'text-mute'}`} data-seen-view-when={fresh ? 'fresh' : 'old'}>
+                      {ago(v.at)}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
     </details>
   )
 }
@@ -84,7 +129,7 @@ export default async function ProfilePage() {
   if (!me) return null
   // 커뮤니티 별명 (따로 읽음: 못 읽어도 내 정보 화면은 그대로)
   const type: MemberType = me.member_type === 'expert' || me.member_type === 'vendor' ? me.member_type : 'worker'
-  const [nickname, activity, seenBy, askers] = await Promise.all([
+  const [nickname, activity, seenBy, askers, infoViews] = await Promise.all([ // ✏️ 2026-12-03 07:36 infoViews
     db()
       .from('users')
       .select('nickname')
@@ -96,6 +141,8 @@ export default async function ProfilePage() {
     type === 'worker' ? companiesSeeingWorker(user.id).catch(() => null) : null,
     // 계좌 등록을 요청한 회사 (계좌가 없는 알바만 · 못 읽으면 줄을 숨김 — 정기 개선 2026-11-26 05:35)
     type === 'worker' && !me.bank_account_enc ? accountAskers(user.id).catch(() => []) : [],
+    // ✏️ 정기 개선 2026-12-03 07:36: 내 가린 정보를 연 기록 (알바만 · 못 읽으면 null → 기록 줄을 숨김)
+    type === 'worker' ? infoViewsOfWorker(user.id).catch(() => null) : null,
   ])
   const vendor = type === 'vendor'
   // 정보 채우기: 비어 있는 항목을 눌러 바로 그 칸으로 (급여·현장 연락이 빨라지게). 유형마다 다름
@@ -188,7 +235,7 @@ export default async function ProfilePage() {
               문의하기 →
             </Link>
           </p>
-          {seenBy && <SeenBy list={seenBy} />}
+          {seenBy && <SeenBy list={seenBy} views={infoViews} />}
         </div>
       )}
       {/* 가입 유형: 아르바이트 ↔ 전문가 (외주 업체는 사업자라 그대로) */}

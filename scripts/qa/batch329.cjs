@@ -80,7 +80,7 @@ const hm = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16)
 
     // ── 2. 아직 끝날 시각 전(23:59): 예전처럼 '● 근무 중'
     await go(a, `/admin/workers/${WY}#work-history`)
-    ok("끝날 시각 전: '● 근무 중' 그대로 · 종료 넣기 없음", (await a.locator('[data-work-history] [data-live]').count()) === 1 && (await a.locator('[data-live-over]').count()) === 0 && one(await a.locator('[data-work-history] li').first().textContent()).includes('오늘 근무 중'))
+    ok("끝날 시각 전: '● 근무 중' 그대로 · 종료 넣기 없음", (await a.locator('[data-work-history] [data-live]').count()) === 1 && (await a.locator('[data-live-over]').count()) === 0 && one(await a.locator('[data-work-history] li').first().textContent()).includes('23:59까지')) // ✏️ 정기 개선 2026-12-03 07:36: 예전 '오늘 근무 중' → 끝 시각 '23:59까지' (오른쪽 '● 근무 중'과 겹치지 않게)
 
     // ── 3. 근무 시간이 바뀐 사람(종료 00:05로 당김): 바뀐 시각 기준으로 '종료 안 누름'
     await go(a, `/admin/workers/${WZ}#work-history`)

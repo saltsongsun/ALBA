@@ -177,6 +177,11 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
         s: settle(job, rows.map((r) => calcDay(job, r))),
         live: workingToday(rows, today),
         liveOver: over ? shiftOf(job, over).end_time.slice(0, 5) : null,
+        // ✏️ 정기 개선 2026-12-03 07:36: 오늘 근무 중인 줄의 끝 시각 (오른쪽 '근무 중'과 같은 말을 한 번 더 쓰지 않고 '18:00까지')
+        liveEnd: (() => {
+          const r = rows.find((x) => !!x.clock_in && !x.clock_out && x.work_date === today)
+          return r ? shiftOf(job, r).end_time.slice(0, 5) : null
+        })(),
         paid: rows.filter((r) => r.clock_out).length > 0 && rows.filter((r) => r.clock_out).every((r) => r.paid),
       }
     })
@@ -475,7 +480,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
         ) : (
           // 휴대폰에서 옆으로 밀지 않게 행사마다 한 줄 (공고 · 일정·일수·지급총액 / 실지급·명세서)
           <ul className="-my-2 divide-y divide-line" data-work-history>
-            {perJob.map(({ job, s, live, liveOver, paid }) => (
+            {perJob.map(({ job, s, live, liveOver, liveEnd, paid }) => (
               <li key={job.id} className="flex items-start gap-3 py-3">
                 <div className="min-w-0 flex-1">
                   <Link href={`/admin/jobs/${job.id}?tab=pay`} className="line-clamp-2 font-semibold">
@@ -487,7 +492,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
                       liveOver ? (
                         <span className="font-semibold text-amber-700"> · {liveOver} 끝 · 종료 안 누름</span>
                       ) : (
-                        <span className="font-semibold text-emerald-600"> · 오늘 근무 중</span>
+                        // ✏️ 정기 개선 2026-12-03 07:36: 예전 ' · 오늘 근무 중' (오른쪽 '● 근무 중'과 겹침) → 끝 시각
+                        <span className="font-semibold text-emerald-600" data-live-end>{liveEnd ? ` · ${liveEnd}까지` : ' · 오늘 근무 중'}</span>
                       )
                     ) : (
                       <>

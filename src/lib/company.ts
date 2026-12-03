@@ -87,6 +87,45 @@ export async function companiesSeeingWorker(userId: string): Promise<{ id: strin
     .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 }
 
+// ✏️ 정기 개선 2026-12-03 07:36: 관리자가 '전체 보기'로 연 근무자 정보 (revealWorkerField·revealRrn이 남기는 기록과 같은 이름)
+const INFO_VIEW_LABEL: Record<string, string> = {
+  'phone.view': '휴대폰 번호',
+  'address.view': '주소',
+  'account.view': '계좌',
+  'emergency.view': '비상연락처',
+  'rrn.view': '주민등록번호',
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-03 07:36: 근무자 본인에게 — 어느 회사가 최근(90일) 내 가린 정보를 열어 봤는지 (회사마다 가장 최근 시각 + 본 항목).
+ * 내 기록(target_user_id = 나)만 읽고, 보여 줄 회사는 부르는 쪽('내 정보를 보는 회사' 목록)에서 다시 거름 · 관리자 이름·IP는 읽지 않음
+ */
+export async function infoViewsOfWorker(userId: string): Promise<Map<string, { at: string; fields: string[] }> | null> {
+  if (!isUuid(userId)) return null
+  const since = new Date(Date.now() - 90 * 86_400_000).toISOString()
+  const { data, error } = await db()
+    .from('audit_logs')
+    .select('company_id, action, created_at')
+    .eq('target_user_id', userId)
+    .in('action', Object.keys(INFO_VIEW_LABEL))
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(300)
+  if (error) return null
+  const by = new Map<string, { at: string; fields: string[] }>()
+  for (const r of (data ?? []) as { company_id: string | null; action: string; created_at: string }[]) {
+    const label = INFO_VIEW_LABEL[r.action]
+    if (!r.company_id || !label || r.created_at < since) continue
+    const cur = by.get(r.company_id)
+    if (!cur) by.set(r.company_id, { at: r.created_at, fields: [label] })
+    else {
+      if (r.created_at > cur.at) cur.at = r.created_at
+      if (!cur.fields.includes(label)) cur.fields.push(label)
+    }
+  }
+  return by
+}
+
 /** 이 회사 근무자들의 id (지원한 적이 있는 사람) */
 export async function companyWorkerIds(companyId: string): Promise<string[]> {
   // 지원이 1000건을 넘어도 잘리지 않게 끝까지 나눠 받음 (전엔 1000줄에서 말없이 잘려 명단·명단 내려받기·지난 근무자 알림에서 사람이 빠졌음)
