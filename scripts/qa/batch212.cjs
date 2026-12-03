@@ -54,7 +54,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   ok("번호 없는 공고: '회사 담당 김담당' + 전화(회사 문의 번호)", (await coLine.getAttribute('data-today-contact').catch(() => '')) === 'company' && one(await coLine.innerText().catch(() => '')) === '회사 담당 김담당' && coTel === 'tel:01077770212', `${one(await coLine.innerText().catch(() => ''))} ${coTel}`)
   ok('문자 버튼도 같은 번호', (await card(J4T).locator('a[href^="sms:"]').first().getAttribute('href').catch(() => '') ?? '').includes('01077770212'))
   const siteLine = card('경상남도').locator('[data-today-contact]')
-  ok("번호 있는 공고는 전처럼 '현장 담당 담당'", (await siteLine.getAttribute('data-today-contact').catch(() => '')) === 'site' && one(await siteLine.innerText().catch(() => '')) === '현장 담당 담당')
+  // ✏️ 정기 개선 2026-12-04 04:36: 담당자 이름 칸이 '담당'인 공고는 '현장 담당 담당' 대신 '현장 담당' (겹침 정리) · 예전 기대값: '현장 담당 담당'
+  ok("번호 있는 공고는 전처럼 '현장 담당' (이름 칸 '담당'은 겹치지 않게)", (await siteLine.getAttribute('data-today-contact').catch(() => '')) === 'site' && one(await siteLine.innerText().catch(() => '')) === '현장 담당')
   ok('360px 옆으로 안 밀림 (내 근무)', await noSide(w))
   if (SHOTS) await card(J4T).screenshot({ path: `${SHOTS}/today-company-contact.png` }).catch(() => {})
 

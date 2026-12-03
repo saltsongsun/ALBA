@@ -12,6 +12,7 @@ import { companyDocs, DOC_KIND_LABEL, DOC_LIMIT, filterQuery, parseDocFilter, ty
 import { requireAdmin } from '@/lib/session'
 import { fmtDate, fmtDateRange, kstDate, kstDateTime } from '@/lib/time'
 import type { DocTemplate } from '@/lib/types'
+import { DEFAULT_TEMPLATES } from '@/lib/default-templates' // ✏️ 정기 개선 2026-12-04 04:36: 서식이 없는 회사 안내 카드 (기본 서식 종류·개수)
 import SearchInput from '@/components/SearchInput'
 
 export const metadata: Metadata = { title: '서류' }
@@ -408,6 +409,44 @@ async function Templates({ companyId, others }: { companyId: string; others: { i
             </ul>
           </Fold>
         </div>
+      )}
+      {/* ✏️ 정기 개선 2026-12-04 04:36: 서식이 하나도 없는 회사(새 회사) — 빈 화면 대신 안내 카드 하나 (기본 서식 종류 · 한 번에 불러오기 · 직접 만들기)
+          위 '기본 서식 불러오기'(작은 회색 버튼)만으로는 처음 쓰는 회사가 무엇을 눌러야 할지 몰랐음 · 내 다른 회사 서식이 있으면 위 가져오기로 안내
+          0.25초 올라옴 (움직임 줄이기면 바로) · 예전: 서식이 없으면 아래 '앱이 자동으로 만드는 서류' 접힘 줄만 보였음 */}
+      {tpls.length === 0 && (
+        <section className="card animate-[rise_0.25s_var(--ease-spring)_both] space-y-3 motion-reduce:animate-none" data-tpl-empty>
+          <div className="flex items-start gap-3">
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-50 text-xl">
+              📝
+            </span>
+            <div className="min-w-0">
+              <p className="font-bold">아직 서식이 없어요</p>
+              <p className="text-sm text-sub">기본 서식을 한 번에 넣고, 필요하면 고쳐 써요</p>
+            </div>
+          </div>
+          <ul className="flex flex-wrap gap-1.5" aria-label="기본 서식" data-tpl-empty-kinds>
+            {DEFAULT_TEMPLATES.map((t) => (
+              <li key={t.title} className="badge bg-bg text-sub" title={t.title}>
+                {KIND[t.kind]}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <form action={restoreDefaultTemplates}>
+              <SubmitButton className="btn-primary btn-sm" pendingText="넣는 중…">
+                기본 서식 {DEFAULT_TEMPLATES.length}개 불러오기
+              </SubmitButton>
+            </form>
+            <Link href="/admin/docs/new" className="btn-soft btn-sm">
+              직접 만들기
+            </Link>
+          </div>
+          {theirs.length > 0 && (
+            <p className="text-xs text-mute" data-tpl-empty-import>
+              내 다른 회사 서식은 위 ‘다른 회사 서식 가져오기’에서 가져와요
+            </p>
+          )}
+        </section>
       )}
       <div className="grid gap-3 md:grid-cols-2">
         {tpls.map((t) => (

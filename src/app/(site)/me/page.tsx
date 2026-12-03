@@ -1168,10 +1168,13 @@ export default async function MePage(props: PageProps<'/me'>) {
                     {(() => {
                       // 현장 담당 번호가 없으면 회사 문의 담당자 (전화·문자 버튼은 같은 자리)
                       const co = !job.manager_phone ? coContact.get(job.company_id) : undefined
+                      // ✏️ 정기 개선 2026-12-04 04:36: 담당자 이름 칸에 '담당'·'담당자'·'현장 담당'을 그대로 적은 공고 — '현장 담당 담당'처럼 겹치지 않게 앞의 그 말만 뺌 (이름은 그대로)
+                      // 예전: label: `현장 담당 ${job.manager_name ?? ''}`.trim() · name: `담당자 ${job.manager_name ?? ''}`.trim() · label: `회사 담당 ${co.name ?? ''}`.trim()
+                      const bare = (n: string | null | undefined) => (n ?? '').trim().replace(/^(현장\s*)?담당(자)?(\s+|$)/, '').trim()
                       const who = job.manager_phone
-                        ? { label: `현장 담당 ${job.manager_name ?? ''}`.trim(), phone: job.manager_phone, name: `담당자 ${job.manager_name ?? ''}`.trim(), kind: 'site' }
+                        ? { label: `현장 담당 ${bare(job.manager_name)}`.trim(), phone: job.manager_phone, name: `담당자 ${bare(job.manager_name)}`.trim(), kind: 'site' }
                         : co
-                          ? { label: `회사 담당 ${co.name ?? ''}`.trim(), phone: co.phone, name: `${job.company?.company_name ?? '회사'} 담당자`, kind: 'company' }
+                          ? { label: `회사 담당 ${bare(co.name)}`.trim(), phone: co.phone, name: `${job.company?.company_name ?? '회사'} 담당자`, kind: 'company' }
                           : null
                       if (!who && !map) return null
                       return (
