@@ -10,6 +10,8 @@ const W = 'bbbbbbbb-0000-4000-8000-000000000002', AP = '33333333-0000-4000-8000-
 let fails = 0
 const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${x ? '  ' + x : ''}`) }
 const see = (p, t, ms = 8000) => p.getByText(t).first().waitFor({ timeout: ms }).then(() => true, () => false)
+// ✏️ 정기 개선 2026-12-03 22:36: 기본 공고(오늘 09:00~18:00)가 끝난 저녁에는 홈이 '오늘 근무 종료 전' · 지원만 한 사람은 '지원 결과'(확정 대기 아님 · 묶음 477)
+const endedNow = () => { const k = new Date(Date.now() + 9 * 3600e3); return k.getUTCHours() >= 18 }
 ;(async () => {
   const b = await chromium.launch()
   const errs = []
@@ -32,7 +34,8 @@ const see = (p, t, ms = 8000) => p.getByText(t).first().waitFor({ timeout: ms })
   // (서명이 남았으면 같은 카드가 '출퇴근 전 서명이 남았어요' · 묶음 97)
   ok('오늘 근무 카드는 그대로', await see(w, /오늘 근무가 있어요|서명이 남았어요|지금 근무 중이에요|근무 종료를 아직 안 눌렀어요|서명·근무 종료가 남았어요|뒤 시작|지금 시작할 시간이에요|근무 시작을 아직 안 눌렀어요|오늘 근무 시간이 지났어요/))
   // (오늘 근무가 있으면 인사 줄은 그 상태부터 — batch311)
-  ok('다른 근무가 없으면 인사 줄은 오늘 근무 상태', await see(w, /오늘 근무 (중|마침|있음)/))
+  // 예전: /오늘 근무 (중|마침|있음)/ — 종료 시각이 지난 근무 중은 '오늘 근무 종료 전' · 출근 없이 지났으면 '오늘 근무 시간 지남'
+  ok('다른 근무가 없으면 인사 줄은 오늘 근무 상태', await see(w, /오늘 근무 (중|마침|있음|종료 전|시간 지남)/))
   const y1 = await listTop(w)
   ok('공고 목록이 첫 화면에 보임', y1 < 740, `y=${Math.round(y1)}`)
   await w.getByRole('link', { name: /안녕하세요/ }).click()
@@ -41,7 +44,8 @@ const see = (p, t, ms = 8000) => p.getByText(t).first().waitFor({ timeout: ms })
 
   // 확정을 기다리는 지원자
   const a = await open(AP)
-  ok('대기 지원자: 확정 대기 건수', await see(a, '확정 대기 1건'))
+  // 예전: '확정 대기 1건' 만 — 지원한 공고가 오늘 끝났으면 '지원 결과 1건'
+  ok('대기 지원자: 확정 대기 건수', await see(a, endedNow() ? '지원 결과 1건' : '확정 대기 1건'))
   ok('대기 지원자: 공고 목록이 첫 화면에', (await listTop(a)) < 740)
 
   // 로그인 전: 소개 배너와 가입 버튼 그대로

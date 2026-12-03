@@ -17,6 +17,8 @@ const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAI
 const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json().catch(() => null))
 const one = (s) => (s ?? '').replace(/\s+/g, ' ').trim()
 const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1)
+// ✏️ 정기 개선 2026-12-03 22:36: 기본 공고(오늘 09:00~18:00)가 끝난 저녁에는 홈이 '오늘 근무 종료 전' · 지원만 한 사람은 '지원 결과'(확정 대기 아님 · 묶음 477)
+const endedNow = () => { const k = new Date(Date.now() + 9 * 3600e3); return k.getUTCHours() >= 18 }
 
 ;(async () => {
   // 지원한 적 없는 새 근무자
@@ -41,13 +43,17 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const w = await mk(W)
   await w.goto(`${D}/`, { waitUntil: 'networkidle' })
   const h1 = await hello(w)
-  ok("오늘 근무 중인 근무자: 인사 줄 '오늘 근무 중' (지원 권유 문구 없음)", h1.includes('오늘 근무 중') && !h1.includes('공고를 골라 지원해 보세요'), h1)
+  // 예전: h1.includes('오늘 근무 중') — 종료 시각(18:00)이 지났으면 '오늘 근무 종료 전'
+  const live1 = endedNow() ? '오늘 근무 종료 전' : '오늘 근무 중'
+  ok(`오늘 근무 중인 근무자: 인사 줄 '${live1}' (지원 권유 문구 없음)`, h1.includes(live1) && !h1.includes('공고를 골라 지원해 보세요'), h1)
   ok('360px 옆으로 안 밀림 (홈)', await noSide(w))
   if (SHOTS) await w.screenshot({ path: `${SHOTS}/home-hello-working.png` })
   const k = await mk(K)
   await k.goto(`${D}/`, { waitUntil: 'networkidle' })
   const h2 = await hello(k)
-  ok("확정 대기만 있는 근무자: 그대로 '확정 대기 1건' (오늘 근무 문구 없음)", h2.includes('확정 대기 1건') && !h2.includes('오늘 근무'), h2)
+  // 예전: h2.includes('확정 대기 1건') — 지원한 공고가 오늘 끝났으면 '지원 결과 1건'
+  const wait2 = endedNow() ? '지원 결과 1건' : '확정 대기 1건'
+  ok(`확정 대기만 있는 근무자: '${wait2}' (오늘 근무 문구 없음)`, h2.includes(wait2) && (!endedNow() || !h2.includes('확정 대기')) && !h2.includes('오늘 근무'), h2)
   const n = await mk(N)
   await n.goto(`${D}/`, { waitUntil: 'networkidle' })
   const h3 = await hello(n)

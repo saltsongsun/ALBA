@@ -120,12 +120,18 @@ export default async function HomePage(props: PageProps<'/'>) {
   const myLive = myApps.filter(
     (r) => r.job && r.job.audience === 'worker' && r.job.status !== 'cancelled' && r.job.end_date >= today && (!company || r.job.company_id === company.id),
   )
+  // ✏️ 정기 개선 2026-12-03 22:36: 오늘이 마지막 날이고 근무 시간까지 끝났는데 확정되지 않은 내 지원 — '확정 대기'가 아니라 '지원 결과'
+  //   (공고 화면·내 근무는 이미 '행사가 끝나 이번에는 확정되지 않았어요'인데 홈만 '확정 대기 1건'이라 계속 기다리는 줄 알았음)
+  const lapsedToday = (r: (typeof myLive)[number]) => r.status === 'applied' && doneToday(r.job!)
   // 회사 공고 모음: 이 회사의 지금 공고 가운데 내가 확정된 것 · 확정을 기다리는 것
   const hereApproved = company ? myLive.filter((r) => r.status === 'approved').length : 0
-  const hereWaiting = company ? myLive.filter((r) => r.status === 'applied').length : 0
+  // 예전: myLive.filter((r) => r.status === 'applied').length (오늘 끝난 행사 지원도 '대기'로 셈)
+  const hereWaiting = company ? myLive.filter((r) => r.status === 'applied' && !lapsedToday(r)).length : 0
+  const hereLapsed = company ? myLive.filter(lapsedToday).length : 0
   // 회사 공고 모음: 이 회사 담당자가 보낸 답장 가운데 아직 안 읽은 것 ('문의' 버튼에 숫자로)
   const coUnread =
-    company && user && hereApproved + hereWaiting > 0
+    // ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사 지원(결과)만 있어도 '문의' 버튼이 그대로 보여서 답장 수도 셈 (예전: hereApproved + hereWaiting > 0)
+    company && user && hereApproved + hereWaiting + hereLapsed > 0
       ? await db()
           .from('messages')
           .select('id', { count: 'exact', head: true })
@@ -325,13 +331,36 @@ export default async function HomePage(props: PageProps<'/'>) {
           : '오늘 근무가 있어요'
   // 로그인한 근무자: 소개 배너 대신 한 줄 인사 + 내 근무 현황 (공고 목록이 첫 화면에 보이게)
   const upcomingCount = myLive.filter((r) => r.status === 'approved' && r.job_id !== todayJob?.id).length
-  const waitingCount = myLive.filter((r) => r.status === 'applied').length
+  // ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사 지원은 '확정 대기'에서 빼고 '지원 결과'로 (예전: myLive.filter((r) => r.status === 'applied').length)
+  const waitingCount = myLive.filter((r) => r.status === 'applied' && !lapsedToday(r)).length
+  const lapsedCount = myLive.filter(lapsedToday).length
+  // ✏️ 정기 개선 2026-12-03 22:36: 인사 카드 한 줄 — 항목마다 작은 색 점 (초록 확정 · 주황 대기 · 회색 결과 · 오늘 근무는 상태 색, 근무 중이면 점이 살짝 깜빡임)
+  //   오늘 근무 문구는 위 오늘 카드와 같은 때를 말하게: 종료 시각이 지났는데 근무 중이면 '근무 중'이 아니라 '근무 종료 전' · 출근 없이 시간이 지났으면 '시간 지남'
+  //   예전: ['오늘 근무 중' | '오늘 근무 마침' | '오늘 근무 있음', '확정 n건', '확정 대기 n건'].join(' · ')
+  const helloParts = (
+    [
+      todayJob &&
+        (todayState === 'working'
+          ? outLate
+            ? { key: 'today', text: '오늘 근무 종료 전', dot: 'bg-rose-500' }
+            : { key: 'today', text: '오늘 근무 중', dot: 'bg-emerald-500', live: true }
+          : todayState === 'done'
+            ? { key: 'today', text: '오늘 근무 마침', dot: 'bg-gray-400' }
+            : shiftOver
+              ? { key: 'today', text: '오늘 근무 시간 지남', dot: 'bg-amber-400' }
+              : { key: 'today', text: '오늘 근무 있음', dot: 'bg-brand-500' }),
+      upcomingCount > 0 && { key: 'approved', text: `확정 ${upcomingCount}건`, dot: 'bg-emerald-500' },
+      waitingCount > 0 && { key: 'waiting', text: `확정 대기 ${waitingCount}건`, dot: 'bg-amber-400' },
+      lapsedCount > 0 && { key: 'result', text: `지원 결과 ${lapsedCount}건`, dot: 'bg-gray-400' },
+    ] as ({ key: string; text: string; dot: string; live?: boolean } | false | null | undefined)[]
+  ).filter((x): x is { key: string; text: string; dot: string; live?: boolean } => !!x)
 
   return (
     <>
       <Flash m={sp.m} />
       {/* 회사 공고 모음 링크로 가입한 직후: 가입은 끝났고 지원은 아직이라고 분명히 + 바로 다음 할 일 하나 */}
-      {company && user && sp.joined === '1' && hereApproved + hereWaiting === 0 && (
+      {/* ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사에 지원한 사람도 '지원은 아직'이 아니라서 뺌 (예전: hereApproved + hereWaiting === 0) */}
+      {company && user && sp.joined === '1' && hereApproved + hereWaiting + hereLapsed === 0 && (
         <div className="mb-3 animate-pop rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-200/70" data-co-joined>
           <p className="font-bold text-emerald-800">🎉 가입이 끝났어요</p>
           <p className="mt-1 text-sm text-pretty text-emerald-900">
@@ -431,7 +460,8 @@ export default async function HomePage(props: PageProps<'/'>) {
             </Link>
           </div>
           {user ? (
-            hereApproved + hereWaiting > 0 ? (
+            // ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사 지원만 있어도 이 줄 ('결과 n건' · 그 회사에 바로 문의할 수 있게) — 예전: hereApproved + hereWaiting > 0
+            hereApproved + hereWaiting + hereLapsed > 0 ? (
               // 이 회사에 이미 지원한 사람: 지금 어디까지 왔는지 (확정 · 확정 대기) 한 줄로 + 이 회사 담당자에게 바로 문의
               // (문의는 지원·대화가 있는 회사만 열려서, 지원한 회사에서만 보여 줌)
               <div className="flex gap-2">
@@ -445,6 +475,12 @@ export default async function HomePage(props: PageProps<'/'>) {
                       </>
                     )}
                     {hereWaiting > 0 && ` · 대기 ${hereWaiting}건`}
+                    {/* ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사라 확정되지 않은 지원 — '대기'가 아니라 '결과' (흐린 글씨 · 누르면 내 근무의 지원 결과) */}
+                    {hereLapsed > 0 && (
+                      <span className="text-mute" data-company-lapsed>
+                        {' · '}결과 {hereLapsed}건
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 font-bold whitespace-nowrap text-brand-600">내 근무 →</span>
                 </Link>
@@ -486,15 +522,19 @@ export default async function HomePage(props: PageProps<'/'>) {
             <span className="block truncate font-bold">{user.name}님, 안녕하세요</span>
             <span className="block truncate text-sm text-sub">
               {/* 오늘 근무가 있으면 그 상태부터 (위 오늘 카드와 맞게 · 근무 중인데 '공고를 골라 지원해 보세요'가 나오지 않게) */}
-              {upcomingCount + waitingCount === 0 && !todayJob
+              {/* ✏️ 정기 개선 2026-12-03 22:36: 항목마다 색 점 + 점 사이 간격 ('·'는 읽어 주기·복사에만 1px로 남겨 글자는 예전과 같음 · 한 줄 그대로) */}
+              {helloParts.length === 0
                 ? '함께하고 싶은 공고를 골라 지원해 보세요'
-                : [
-                    todayJob && (todayState === 'working' ? '오늘 근무 중' : todayState === 'done' ? '오늘 근무 마침' : '오늘 근무 있음'),
-                    upcomingCount > 0 && `확정 ${upcomingCount}건`,
-                    waitingCount > 0 && `확정 대기 ${waitingCount}건`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                : helloParts.map((p, i) => (
+                    <span key={p.key} className={`whitespace-nowrap${i > 0 ? ' ml-2.5' : ''}`} data-hello-part={p.key}>
+                      {i > 0 && <span className="inline-block size-px -mr-px overflow-hidden whitespace-pre"> · </span>}
+                      <span aria-hidden className="relative mr-1 inline-flex size-1.5 -translate-y-px align-middle">
+                        {p.live && <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden" data-hello-live />}
+                        <span className={`relative inline-flex size-1.5 rounded-full ${p.dot}`} />
+                      </span>
+                      {p.text}
+                    </span>
+                  ))}
             </span>
           </span>
           <span className="shrink-0 text-sm font-bold text-brand-600">내 근무 →</span>

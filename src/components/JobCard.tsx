@@ -106,8 +106,14 @@ export default function JobCard({
           ) : (
             <span className="badge bg-ink text-white">{when}</span>
           ))}
-        {myStatus && APP_STATUS[myStatus] && (
-          <span className={`badge ${APP_STATUS[myStatus].cls}`}>{APP_STATUS[myStatus].label}</span>
+        {/* ✏️ 정기 개선 2026-12-03 22:36: 행사가 끝났는데 확정되지 않은 내 지원은 '지원완료'(주황) 대신 '미확정'(회색) — 공고 화면·내 근무와 같은 말
+            예전: 늘 APP_STATUS[myStatus] (오늘 끝난 공고 카드에도 '지원완료'라 아직 기다리는 줄 알았음) */}
+        {myStatus === 'applied' && job.status !== 'cancelled' && job.end_date <= kstDate() && workOver(job, job.end_date) ? (
+          <span className="badge bg-gray-100 text-mute" data-card-lapsed>
+            미확정
+          </span>
+        ) : (
+          myStatus && APP_STATUS[myStatus] && <span className={`badge ${APP_STATUS[myStatus].cls}`}>{APP_STATUS[myStatus].label}</span>
         )}
         {job.status === 'cancelled' ? (
           <span className="badge bg-rose-50 text-rose-600">행사 취소</span>
