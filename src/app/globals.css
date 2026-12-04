@@ -1051,3 +1051,36 @@ html[data-text='lg'] {
 [data-tab-sliding] > * {
   transition-property: color, background-color, opacity;
 }
+
+/* ✏️ 정기 개선 2026-12-04 19:36: 정산 표 '새 계좌' 칩을 누르면 계좌 칸이 1.2초 동안 노랗게 빛났다가 사라짐 (AccountPeek)
+   움직임 줄이기면 빛나지 않고 잠깐 노란 바탕만 */
+[data-acc-flash] {
+  --acc-flash: rgb(254 243 199);
+  animation: acc-flash 1.2s ease-out 1;
+}
+/* 어두운 화면: 글자가 밝은 노랑이 되므로 바탕은 어두운 노랑 (밝은 바탕에 밝은 글자로 안 보이지 않게)
+   서류·명세서가 있는 화면은 늘 밝으므로 다른 어두운 화면 규칙과 같은 조건 */
+:root[data-theme='dark']:not(:has(.print-sheet)) [data-acc-flash] {
+  --acc-flash: #4a3a12;
+}
+@keyframes acc-flash {
+  0% {
+    background-color: var(--acc-flash);
+    box-shadow: 0 0 0 0 rgb(251 191 36 / 0.7);
+  }
+  25% {
+    box-shadow: 0 0 0 6px rgb(251 191 36 / 0);
+  }
+  70% {
+    background-color: var(--acc-flash);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-acc-flash] {
+    animation: none;
+    background-color: var(--acc-flash);
+  }
+}

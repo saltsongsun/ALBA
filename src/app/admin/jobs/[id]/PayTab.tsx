@@ -29,6 +29,9 @@ import LiveNumber from '@/components/LiveNumber'
 import LedgerPanel from '../../LedgerPanel'
 import { ledgerStatusIfOn } from '@/lib/ledger'
 import { SwipeHint } from '@/components/SwipeHint'
+// ✏️ 정기 개선 2026-12-04 19:36: 최근 계좌를 넣거나 바꾼 사람 '새 계좌' 칩
+import AccountPeek from '@/components/AccountPeek'
+import { newAccountDate } from '@/lib/newAccount'
 
 export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0 }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number }) {
   const userIds = [...new Set(atts.map((a) => a.user_id))]
@@ -431,6 +434,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                         <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" /> 근무 중 · 퇴근하면 계산
                       </span>
                     )}
+                    {/* ✏️ 정기 개선 2026-12-04 19:36: 지급 전인데 최근 14일 안에 계좌를 넣거나 바꿈 → '새 계좌 M/D' (누르면 계좌 칸으로 · 예전 계좌로 보내는 실수 막기) */}
+                    {!r.paid && r.user?.bank_account_enc && newAccountDate(r.user.bank_changed_at) && <AccountPeek date={newAccountDate(r.user.bank_changed_at)!} />}
                     {/* 급여가 늦었다고 물어본 사람 (지급 전일 때만) → 그 대화로 · 지급 완료하면 사라짐 */}
                     {payAsked.has(r.uid) && !r.paid && (
                       <Link href={`/admin/chat/${r.uid}`} className="mt-0.5 flex w-fit animate-pop items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-bold text-rose-600" data-pay-asked>
@@ -480,7 +485,14 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                   <td className={`text-right font-bold ${z(r.s.net)}`}>{won(r.s.net)}</td>
                   <td className="text-xs whitespace-nowrap text-sub">
                     {r.user?.bank_account_enc ? (
-                      `${r.user.bank_name ?? ''} ${maskAccount(decrypt(r.user.bank_account_enc))}`
+                      // ✏️ 정기 개선 2026-12-04 19:36: 칸 안 글자를 span으로 감쌈 ('새 계좌' 칩을 누르면 여기로 밀려 와 잠깐 노랗게 · 지급 전 새 계좌는 글자도 노란 갈색)
+                      //   예전: 글자만 그대로 (`은행 ****1234`)
+                      <span
+                        data-pay-acc
+                        className={`-mx-1 rounded-md px-1 py-0.5 ${!r.paid && newAccountDate(r.user.bank_changed_at) ? 'font-semibold text-amber-800' : ''}`}
+                      >
+                        {`${r.user.bank_name ?? ''} ${maskAccount(decrypt(r.user.bank_account_enc))}`}
+                      </span>
                     ) : (
                       <span className="text-rose-500">미등록</span>
                     )}

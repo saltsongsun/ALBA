@@ -60,6 +60,8 @@ export type WorkerLite = {
   /** 가입 유형 · 전문 분야 */
   member_type?: MemberType
   specialty?: string | null
+  /** ✏️ 정기 개선 2026-12-04 19:36: 급여 계좌를 마지막으로 넣거나 바꾼 때 (정산 탭 '새 계좌' 표시용 · 예전엔 읽지 않았음) */
+  bank_changed_at?: string | null
 }
 export type AppRow = Application & { user: WorkerLite }
 
@@ -75,7 +77,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   if (!isUuid(id)) notFound()
 
   // 공고와 지원·출퇴근·서류를 한 번에 읽음
-  const userCols = 'id, name, phone, birth_date, bank_name, bank_account_enc, account_holder, photo_at, careers, emergency_phone, address, member_type, specialty'
+  // ✏️ 정기 개선 2026-12-04 19:36: bank_changed_at 추가 (정산 탭 '새 계좌' · 예전: …, member_type, specialty 까지)
+  const userCols = 'id, name, phone, birth_date, bank_name, bank_account_enc, account_holder, bank_changed_at, photo_at, careers, emergency_phone, address, member_type, specialty'
   // 조회 현황·후기는 공고 내용과 상관없이 먼저 출발 (기다리는 횟수를 줄임). 못 읽으면 빈 값
   const viewP = Promise.all([viewStats([id]), admin.companyVerified ? memberViewers(id) : Promise.resolve([] as Awaited<ReturnType<typeof memberViewers>>)])
     .then(async ([vstats, mviewers]) => ({

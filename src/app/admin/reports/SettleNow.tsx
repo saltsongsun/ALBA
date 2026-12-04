@@ -13,6 +13,7 @@ import { nudgeAgo } from '@/lib/nudge' // ✏️ 2026-12-03 01:36
 import { detailTokens } from '@/lib/ledger-core'
 import { fmtDate, kstDateTime } from '@/lib/time'
 import type { Job } from '@/lib/types'
+import { newAccountDate } from '@/lib/newAccount' // ✏️ 2026-12-04 19:36
 
 /**
  * ✏️ 사용자 요청 2026-12-02 "정산에 통합해서 지금 정산 필요한 내용을 보고 업무 처리할 수 있게 · 대금 시트와 연동해서 업데이트도":
@@ -30,10 +31,11 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
     wageTotals(companyId, jobs).catch(() => ({}) as Awaited<ReturnType<typeof wageTotals>>),
     // 아직 지급 안 한 사람 (계좌 미등록을 세려고 · 퇴근까지 끝난 근무만 · 정산 탭 '모두 지급 완료'와 같은 기준)
     ids.length
-      ? allByIds<{ job_id: string; user_id: string; paid: boolean; clock_out: string | null; user: { bank_account_enc: string | null } | null }>(ids, (part, a, b) =>
+      // ✏️ 정기 개선 2026-12-04 19:36: bank_changed_at도 읽음 ('새 계좌 n명' · 예전: user:users(bank_account_enc)만)
+      ? allByIds<{ job_id: string; user_id: string; paid: boolean; clock_out: string | null; user: { bank_account_enc: string | null; bank_changed_at?: string | null } | null }>(ids, (part, a, b) =>
           db()
             .from('attendance')
-            .select('job_id, user_id, paid, clock_out, user:users(bank_account_enc)')
+            .select('job_id, user_id, paid, clock_out, user:users(bank_account_enc, bank_changed_at)')
             .eq('company_id', companyId)
             .eq('paid', false)
             .not('clock_out', 'is', null)
@@ -95,6 +97,9 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
   ])
   const unpaidRows = people.filter((r) => !r.paid && r.clock_out && ids.includes(r.job_id))
   const noAccount = (id: string) => new Set(unpaidRows.filter((r) => r.job_id === id && !r.user?.bank_account_enc).map((r) => r.user_id)).size
+  // ✏️ 정기 개선 2026-12-04 19:36: 지급 전인데 최근 14일 안에 계좌를 넣거나 바꾼 사람 (예전 계좌로 보내는 실수 막기 · 정산 탭 '새 계좌' 칩과 같은 기준)
+  const newAccount = (id: string) =>
+    new Set(unpaidRows.filter((r) => r.job_id === id && r.user?.bank_account_enc && newAccountDate(r.user.bank_changed_at)).map((r) => r.user_id)).size
   const ledgerOf = (id: string) => {
     const exported = new Set<string>()
     const paid = new Set<string>()
@@ -170,6 +175,7 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
             const d = u.payday ? days(u.payday) : null
             const dueText = !u.payday ? '정산 예정일 없음' : d! < 0 ? `정산 예정 ${fmtDate(u.payday)} · ${-d!}일 지남` : d === 0 ? '오늘 정산' : `정산 예정 ${fmtDate(u.payday)} · D-${d}`
             const nAcc = noAccount(j.id)
+            const nNew = newAccount(j.id) // ✏️ 2026-12-04 19:36
             const accAgo = nAcc > 0 ? nudgeAgo(asked.get(j.id)) : null
             const lg = ledger ? ledgerOf(j.id) : null
             return (
@@ -198,7 +204,8 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
                     </span>
                   )}
                 </Link>
-                {(nAcc > 0 || (w?.incomplete ?? 0) > 0 || (lg && lg.exported + lg.paid > 0)) && (
+                {/* ✏️ 2026-12-04 19:36: nNew > 0 일 때도 칩 줄을 띄움 (예전: 계좌 미등록·퇴근 기록 없음·장부만) */}
+                {(nAcc > 0 || nNew > 0 || (w?.incomplete ?? 0) > 0 || (lg && lg.exported + lg.paid > 0)) && (
                   <div className="flex flex-wrap gap-1.5 text-xs">
                     {/* ✏️ 정기 개선 2026-12-03 01:36: '계좌 미등록 n명'을 누르면 그 사람들에게 계좌 등록 요청 (정산 탭 '앱 알림'과 같은 동작 · 문의함 + 휴대폰 알림 → 계좌 칸으로)
                         두 번 눌러야 보냄 · 끝나면 이 화면으로 · 보낸 적 있으면 옆에 'n분 전 요청' (방금이면 톡) */}
@@ -223,6 +230,12 @@ export default async function SettleNow({ companyId, today, ledgerOn, filesOpen 
                       >
                         {accAgo.when} 요청
                       </span>
+                    )}
+                    {/* ✏️ 정기 개선 2026-12-04 19:36: '새 계좌 n명' → 그 정산 탭 (이름 아래 '새 계좌' 칩을 누르면 계좌 칸으로) */}
+                    {nNew > 0 && (
+                      <Link href={`/admin/jobs/${j.id}?tab=pay`} className="badge animate-pop bg-amber-50 text-amber-800 [animation-duration:250ms] motion-reduce:animate-none" data-settle-newacc>
+                        새 계좌 {nNew}명 →
+                      </Link>
                     )}
                     {(w?.incomplete ?? 0) > 0 && (
                       <Link href={`/admin/jobs/${j.id}?tab=att`} className="badge bg-amber-50 text-amber-700" data-settle-incomplete>
