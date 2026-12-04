@@ -19,6 +19,8 @@ import type { Job, Quote, QuoteRequest, Vendor, VendorPayment } from '@/lib/type
 import { isUuid } from '@/lib/validate'
 import { lowestQuote, payState } from '@/lib/vendors'
 import { quoteDue } from '@/lib/due' // ✏️ 정기 개선 2026-11-28 17:36
+// ✏️ 정기 개선 2026-12-04 16:36: 탭 밑줄 미끄러짐
+import TabSlide from '@/components/TabSlide'
 
 export const metadata: Metadata = { title: '외주 관리' }
 
@@ -188,7 +190,8 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
       )}
 
       {/* ✏️ 정기 개선 2026-11-28 19:36: 탭 누름 반응(살짝 흐려짐) · '업체' 탭에 거래 중인 업체 수 (위 요약 칸에 없는 숫자만) · 바꾼 탭 내용은 0.25초 살짝 올라옴 */}
-      <div className="flex border-b border-line">
+      {/* ✏️ 정기 개선 2026-12-04 16:36: relative 더함 (밑줄 미끄러짐 막대의 자리 기준 · 예전: flex border-b border-line) */}
+      <div className="relative flex border-b border-line">
         {TABS.map(([k, label]) => (
           <Link
             key={k}
@@ -205,6 +208,8 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
             )}
           </Link>
         ))}
+        {/* ✏️ 정기 개선 2026-12-04 16:36: 탭을 바꾸면 밑줄이 옛 탭에서 새 탭으로 0.25초 미끄러짐 (움직임 줄이기면 그대로 바뀜) */}
+        <TabSlide group="vendor-tabs" active={tab} />
       </div>
 
       {/* 새 회사: 등록한 업체가 아직 없으면 견적 양식 대신 '업체부터 등록' 한 단계만 */}

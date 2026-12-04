@@ -5,6 +5,8 @@ import Icon from '@/components/Icon'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import RevealTabs from '@/components/RevealTabs'
+// ✏️ 정기 개선 2026-12-04 16:36: 탭 밑줄 미끄러짐
+import TabSlide from '@/components/TabSlide'
 import { notFound } from 'next/navigation'
 import { cancelEvent, copyJobToCompany, deleteJob, duplicateJob, nudgeComing, setJobStatus } from '@/app/actions/admin'
 import Announce from '@/components/Announce'
@@ -610,11 +612,15 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           <Link
             key={k}
             href={`/admin/jobs/${job.id}?tab=${k}${k === 'att' ? `&date=${date}` : ''}#tabs`}
+            // ✏️ 정기 개선 2026-12-04 16:36: 고른 탭 표시(aria-current) 더함 — 아래 TabSlide가 밑줄을 그 탭으로 미끄러뜨림 (예전: 표시 없음 · 모양은 그대로)
+            aria-current={tab === k ? 'page' : undefined}
             className={`shrink-0 border-b-2 px-4 py-2.5 transition-colors duration-200 ${tab === k ? 'border-ink text-ink' : 'border-transparent text-mute hover:text-sub'}`}
           >
             {label}
           </Link>
         ))}
+        {/* ✏️ 정기 개선 2026-12-04 16:36: 탭을 바꾸면 밑줄이 옛 탭에서 새 탭으로 0.25초 미끄러짐 (움직임 줄이기면 그대로 바뀜) */}
+        <TabSlide group="job-tabs" active={tab} />
       </RevealTabs>
 
       {tab === 'apps' && (
