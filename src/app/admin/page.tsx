@@ -42,6 +42,7 @@ import { companyWorkerIds } from '@/lib/company'
 import StartsIn from '@/components/StartsIn'
 import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-11-29 06:36
 import NewsNote from '@/components/NewsNote'
+import StartDonePop from '@/components/StartDonePop' // ✏️ 정기 개선 2026-12-04 07:36
 import { won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { reliabilityFor, type Reliability } from '@/lib/reliability'
@@ -1553,12 +1554,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           <div className="h-2 overflow-hidden rounded-full bg-bg">
             <div className="h-full origin-left animate-grow rounded-full bg-brand-500" style={{ width: `${Math.round((startDone / startSteps.length) * 100)}%` }} />
           </div>
+          {/* ✏️ 정기 개선 2026-12-04 07:36: 지난번 본 뒤 새로 끝낸 단계만 ✓ 0.25초 톡 · 줄 잠깐 초록 · '방금 완료' (아래 data-step-* 표시를 씀 · 예전엔 그냥 '완료') */}
+          <StartDonePop companyId={admin.companyId} done={startSteps.filter((st) => st.done).map((st) => st.key)} />
           <ol className="divide-y divide-line">
             {startSteps.map((st, i) => {
               // 아직 안 한 첫 단계 = 지금 할 일 (연한 바탕 + 진한 번호로 어디부터 하면 되는지 바로 보이게)
               const next = !st.done && startSteps.findIndex((x) => !x.done) === i
               return (
-              <li key={st.key}>
+              // ✏️ 정기 개선 2026-12-04 07:36: data-step-key (예전: <li key={st.key}>)
+              <li key={st.key} data-step-key={st.key}>
                 <Link
                   href={st.href}
                   className={`flex items-center gap-3 py-2.5 transition active:scale-[0.99] ${next ? '-mx-2 my-1 rounded-xl bg-brand-50/70 px-2 ring-1 ring-brand-100' : ''}`}
@@ -1567,6 +1571,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                 >
                   <span
                     aria-hidden
+                    data-step-check={st.done ? '' : undefined} // ✏️ 정기 개선 2026-12-04 07:36
                     className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold ${st.done ? 'bg-emerald-500 text-white' : next ? 'bg-brand-600 text-white' : 'bg-brand-50 text-brand-700'}`}
                   >
                     {st.done ? '✓' : i + 1}
@@ -1589,7 +1594,10 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     ) : (
                       <span className={`block truncate text-sm font-bold ${st.done ? 'text-mute line-through' : ''}`}>{st.title}</span>
                     )}
-                    <span className="block truncate text-xs text-sub">{st.done ? '완료' : st.desc}</span>
+                    {/* ✏️ 정기 개선 2026-12-04 07:36: data-step-desc (방금 끝낸 단계는 '방금 완료'로) · 예전: <span className="block truncate text-xs text-sub">…</span> */}
+                    <span className="block truncate text-xs text-sub" data-step-desc>
+                      {st.done ? '완료' : st.desc}
+                    </span>
                   </span>
                   {next ? (
                     <span className="shrink-0 rounded-full bg-brand-600 px-2.5 py-1 text-xs font-bold text-white">지금 하기</span>

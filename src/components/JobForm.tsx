@@ -950,7 +950,8 @@ export default function JobForm({
             {recent && <RecentChips name="supplies" label="최근" items={(recent.supplyList ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ supplies: recent.supplyList![i] })} className="mt-1.5" />}
           </Field>
           <Field label="현장 담당자">
-            <input name="manager_name" className="input" defaultValue={job?.manager_name ?? ''} />
+            {/* ✏️ 정기 개선 2026-12-04 07:36: 칸에 '담당'을 그대로 적는 일이 있어 이름을 적는 칸인 걸 보이게 (예전: placeholder 없음) */}
+            <input name="manager_name" className="input" defaultValue={job?.manager_name ?? ''} placeholder="이름 (예: 김현장)" />
           </Field>
           <Field
             label="담당자 연락처"

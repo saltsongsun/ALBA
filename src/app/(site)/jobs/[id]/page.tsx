@@ -299,6 +299,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // 확정 근무를 24시간 안에(또는 이미 시작한 날) 취소하려 하면: 남은 시간 + 담당자 전화 (취소 칸 위에)
   // 현장 담당 번호가 없을 때 대신 보여 줄 회사 문의 번호 (로그인한 회원에게만 · 번호를 모아 가지 못하게)
   const coPhone = user && !job.manager_phone ? company.contact_phone || company.company_phone || null : null
+  // ✏️ 정기 개선 2026-12-04 07:36: 담당자 이름 칸 앞의 '담당'·'담당자'·'현장 담당'만 뺀 이름 (내 근무 오늘 카드와 같은 규칙 · '담당'만 적었으면 빈 이름)
+  const mgrName = (job.manager_name ?? '').trim().replace(/^(현장\s*)?담당(자)?(\s+|$)/, '').trim()
   const nextDay = app?.status === 'approved' ? (app.available_dates ?? dates).filter((d) => d >= kstDate()).sort()[0] : undefined
   const untilMin = nextDay ? Math.round((kstAt(nextDay, job.start_time).getTime() - Date.now()) / 60_000) : null
   const soonCancel =
@@ -586,11 +588,13 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           ))}
           {(job.manager_name || coPhone) && (
             <Row k="담당자">
+              {/* ✏️ 정기 개선 2026-12-04 07:36: 담당자 이름 칸에 '담당'·'담당자'만 적은 공고 — '담당자 · 담당 010-…'처럼 겹치지 않게 앞의 그 말만 뺀 이름(mgrName)으로
+                  예전: {job.manager_name} 그대로 (세 곳) · 이름 속 '담당'(김담당)은 그대로 */}
               {/* 담당자 휴대폰은 로그인한 회원에게만 (검색에 노출되거나 누구나 모아 가지 못하게) */}
               {!job.manager_phone && coPhone ? (
                 // 현장 담당 번호가 없는 공고: 회사 문의 담당자로 (회사 설정의 문의 연락처)
                 <div className="space-y-1">
-                  {job.manager_name && <span className="block">{job.manager_name}</span>}
+                  {mgrName && <span className="block">{mgrName}</span>}
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5" data-manager-contact="company">
                     <span className="whitespace-nowrap">
                       회사 담당{company.contact_name ? ` ${company.contact_name}` : ''} <span className="text-sub tabular-nums">{phoneFmt(coPhone)}</span>
@@ -602,12 +606,13 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 // 이름·번호 한 줄 + 전화·문자 (넓으면 옆에, 좁으면 아래 한 줄 — '문자'만 따로 떨어지지 않게)
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5" data-manager-contact>
                   <span className="whitespace-nowrap">
-                    {job.manager_name} <span className="text-sub tabular-nums">{phoneFmt(job.manager_phone)}</span>
+                    {mgrName && `${mgrName} `}
+                    <span className="text-sub tabular-nums">{phoneFmt(job.manager_phone)}</span>
                   </span>
-                  <ContactButtons phone={job.manager_phone} name={`담당자 ${job.manager_name ?? ''}`.trim()} showNumber={false} />
+                  <ContactButtons phone={job.manager_phone} name={`담당자 ${mgrName}`.trim()} showNumber={false} />
                 </div>
               ) : (
-                job.manager_name
+                mgrName || job.manager_name
               )}
             </Row>
           )}
