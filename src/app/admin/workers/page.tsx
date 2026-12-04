@@ -19,6 +19,8 @@ import { ONLINE_MS, phoneFmt } from '@/lib/format'
 import Presence from '@/components/Presence'
 import SearchInput from '@/components/SearchInput'
 import SortSelect from '@/components/SortSelect'
+// ✏️ 정기 개선 2026-12-04 10:36: 고른 거르기 칩이 줄 밖에 숨지 않게
+import ChipInView from '@/components/ChipInView'
 import LevelBadge from '@/components/LevelBadge'
 import { companyLevels } from '@/lib/xpCompany'
 import { SIGNAL } from '@/lib/signals'
@@ -322,6 +324,8 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
         </p>
       )}
       <div className="fade-x flex gap-1.5 overflow-x-auto pb-1" data-filter-row>
+        {/* ✏️ 정기 개선 2026-12-04 10:36: '알림 꺼짐'처럼 뒤쪽 칩을 고르면 360px에선 오른쪽 밖에 숨어 무엇을 골랐는지 안 보였음 → 보이는 곳까지 밀어 줌 */}
+        <ChipInView active={`${t ?? ''}|${f ?? ''}`} />
         {(
           [
             [null, null, '전체'],
@@ -338,6 +342,8 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
           <Link
             key={label}
             href={listHref({ t: tk, f: fk, s: sort })}
+            // ✏️ 정기 개선 2026-12-04 10:36: 고른 칩 표시(aria-current) 추가 — 화면 읽기와 ChipInView용 (모양은 그대로 · 예전: 표시 없음)
+            aria-current={t === tk && f === fk ? 'page' : undefined}
             className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold ${t === tk && f === fk ? 'bg-ink text-white' : 'bg-white text-sub ring-1 ring-line'}`}
           >
             {label}

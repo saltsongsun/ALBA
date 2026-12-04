@@ -10,6 +10,8 @@ import { requireUser } from '@/lib/session'
 import { fmtDate, kstDate } from '@/lib/time'
 import { DUE_TONE, payDue, quoteDue } from '@/lib/due'
 import { db } from '@/lib/db'
+// ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
+import ChipInView from '@/components/ChipInView'
 import { ASK_INVOICE, ASK_PAYDUE, invoiceTag } from '@/lib/signals'
 
 export const metadata: Metadata = { title: '견적 · 대금' }
@@ -85,6 +87,8 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
       {/* 견적도 대금도 아직 없으면: 0원 칸 두 개와 빈 칸 두 개 대신 안내 하나만 (같은 '아직 없어요'를 여러 번 보이지 않게) */}
       {firmList.length > 1 && (
         <nav className="fade-x -mt-2 flex gap-1.5 overflow-x-auto pb-1" aria-label="회사별로 보기" data-pro-firms>
+          {/* ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 오른쪽 밖에 있으면 보이는 곳까지 밀어 줌 */}
+          <ChipInView active={co ?? ''} />
           <Link href="/pro/money" scroll={false} className={`chip ${co ? '' : 'bg-ink text-white ring-0 hover:bg-ink'}`} aria-current={co ? undefined : 'true'}>
             전체
           </Link>

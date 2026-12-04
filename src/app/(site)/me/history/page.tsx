@@ -16,6 +16,8 @@ import PaydayLine from '@/components/PaydayLine'
 import { FIX_DAYS, parseFix, pendingFix } from '@/lib/signals'
 import { FixRequest } from '@/components/worker'
 import { CopyButton } from '@/components/ui'
+// ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
+import ChipInView from '@/components/ChipInView'
 
 export const metadata: Metadata = { title: '지난 근무' }
 
@@ -235,6 +237,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
         <>
           {companies.length > 1 && (
             <nav aria-label="회사별 보기" className="fade-x -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" data-history-companies>
+              {/* ✏️ 정기 개선 2026-12-04 10:36: 회사가 여러 곳이라 고른 회사 칩이 오른쪽 밖에 있으면 보이는 곳까지 밀어 줌 */}
+              <ChipInView active={pick} />
               {[{ id: '', name: '전체', n: all.length }, ...companies].map((c) => {
                 const on = c.id === pick
                 return (

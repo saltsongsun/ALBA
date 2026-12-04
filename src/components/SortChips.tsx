@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useOptimistic, useTransition } from 'react'
+// ✏️ 정기 개선 2026-12-04 10:36: 고른 칩이 줄 밖에 숨지 않게 (ChipInView)
+import ChipInView from '@/components/ChipInView'
 
 /**
  * 목록 정렬 칩 (공고 지원자 탭 등): 누르면 그 칩이 기다리지 않고 바로 켜지고,
@@ -23,6 +25,8 @@ export default function SortChips({
   const [shown, setShown] = useOptimistic(value)
   return (
     <nav aria-label={label} className="peer fade-x flex gap-1.5 overflow-x-auto pb-1" data-sort-chips={shown} data-pending={pending ? '' : undefined}>
+      {/* ✏️ 정기 개선 2026-12-04 10:36: 고른 칩이 360px에서 오른쪽 밖에 숨어 있으면 보이는 곳까지 밀어 줌 (처음엔 바로 · 누르면 부드럽게) */}
+      <ChipInView active={shown} />
       {options.map((o) => {
         const on = shown === o.value
         return (

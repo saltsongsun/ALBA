@@ -10,6 +10,8 @@ import { ContactButtons } from '@/components/Contact'
 import LevelBadge from '@/components/LevelBadge'
 import { companyLevels, type LevelUser } from '@/lib/xpCompany'
 import SortChips from '@/components/SortChips'
+// ✏️ 정기 개선 2026-12-04 10:36: 고른 날짜 칩이 줄 밖에 숨지 않게
+import ChipInView from '@/components/ChipInView'
 import { SORT_DIM } from '@/lib/sortDim'
 import LazyDetails from '@/components/LazyDetails'
 import MediaOnly from '@/components/MediaOnly'
@@ -618,6 +620,8 @@ export default async function AppsTab({
       {multi && (
         <div className="space-y-2">
           <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
+            {/* ✏️ 정기 개선 2026-12-04 10:36: 여러 날 공고에서 뒤쪽 날짜를 고르면 그 칩이 보이는 곳까지 밀어 줌 */}
+            <ChipInView active={shownDay ?? ''} selector="[data-chip-on]" />
             {dates.map((d) => {
               // 인원 미정: 숫자는 최대 인원이라 '부족'은 아무도 확정 안 된 날만
               const short = d >= today && (tbd ? byDay[d] === 0 : byDay[d] < job.headcount)
