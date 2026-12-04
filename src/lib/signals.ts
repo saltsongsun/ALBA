@@ -60,6 +60,9 @@ export const SIGNAL = {
   account: '💳 계좌 등록 요청', // 담당자 → 근무자
   // 근무자 → 요청한 회사: 계좌를 등록했어요 (알리기만 · 답장 필요 없음 — 정기 개선 2026-11-26 05:35)
   accountDone: '💳 계좌 등록함',
+  // ✏️ 정기 개선 2026-12-04 22:36: 근무자 → 아직 지급 전인 회사: 받을 계좌를 바꿨어요 (알리기만 · 계좌번호는 담지 않음)
+  // '💳 계좌 등록'으로 시작하지 않게 (accountAskers가 그 말로 찾음)
+  accountChanged: '💳 계좌 변경',
   fix: '✏️ 기록 정정 요청', // 근무자 → 담당자: 출근·종료 시각이 잘못 찍힘
   fixDone: '✅ 기록 정정', // 담당자 → 근무자: 요청대로 고침
   fixNo: '↩️ 기록 정정 안 함', // 담당자 → 근무자: 그대로 둠
@@ -180,6 +183,7 @@ export function needsReply(body: string): boolean {
     head.startsWith(SIGNAL.late) ||
     head.startsWith(SIGNAL.coming) ||
     head.startsWith(SIGNAL.accountDone) ||
+    head.startsWith(SIGNAL.accountChanged) || // ✏️ 정기 개선 2026-12-04 22:36: 계좌 변경 알림도 답장할 일 아님
     head.startsWith('⚠️') ||
     head.startsWith('🕒 근무 종료 늦게 입력')
   )
@@ -191,6 +195,7 @@ export function askTag(body: string): { label: string; urgent: boolean } | null 
   if (head.startsWith(SIGNAL.arrive)) return { label: '출근 확인', urgent: true }
   if (head.startsWith(ASK_MISSED.slice(0, 20))) return { label: '출근 기록', urgent: true }
   if (head.startsWith(SIGNAL.fix)) return { label: '기록 정정', urgent: false }
+  if (head.startsWith(SIGNAL.accountChanged)) return { label: '계좌 변경', urgent: false } // ✏️ 정기 개선 2026-12-04 22:36
   if (isNoEndAsk(head)) return { label: '종료 기록', urgent: false }
   if (head.startsWith(ASK_CONFIRM.slice(0, 12))) return { label: '확정 문의', urgent: false }
   if (isDocsAsk(head)) return { label: '서류 요청', urgent: false }

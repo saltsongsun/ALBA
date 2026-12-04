@@ -644,7 +644,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
         (sp.unlock && !payFilesOpen ? (
           <RosterLock next={`/admin/jobs/${job.id}?tab=pay`} minutes={ROSTER_MINUTES} title="정산 파일 잠금" desc="계좌번호가 있어 한 번 더 확인해요." button="잠금 풀기" />
         ) : (
-          <PayTab company={admin.companyName} job={job} atts={atts} users={users} origin={origin} filesOpen={payFilesOpen} filesLeft={payFilesLeft} />
+          // ✏️ 정기 개선 2026-12-04 22:36: ?acc=근무자 → 그 사람 '새 계좌' 칩을 저절로 한 번 (예전: peekUser 없음)
+          <PayTab company={admin.companyName} job={job} atts={atts} users={users} origin={origin} filesOpen={payFilesOpen} filesLeft={payFilesLeft} peekUser={typeof sp.acc === 'string' && isUuid(sp.acc) ? sp.acc : undefined} />
         ))}
       {/* worked: 이 공고에 출근 기록이 있는 사람 (서명 안 하고 일한 사람을 서류 탭에서 빨갛게 — 정기 개선 2026-11-23 20:35) */}
       {tab === 'docs' && <DocsTab company={admin.companyName} job={job} approved={approved} docs={docs} templates={templates} users={users} origin={origin} lastNudge={lastSignNudge} missing={docsMissing} changes={docChanges} flashKey={typeof sp.m === 'string' ? sp.m : ''} worked={new Set(atts.map((a) => a.user_id))} />}

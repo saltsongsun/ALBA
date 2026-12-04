@@ -47,3 +47,39 @@ export function askersText(list: readonly { name: string }[]): string {
   if (list.length <= 2) return list.map((a) => a.name).join('·')
   return `${list[0].name} 외 ${list.length - 1}곳`
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-04 22:36: 이 근무자에게 아직 지급하지 않은 근무(종료까지 찍힘 · 지급 전)가 있는 회사.
+ * - 근무자 내 정보: 계좌를 바꾸는 동안 '저장하면 ○○에 알려요 · 지급 전 n건' 한 줄
+ * - 계좌를 바꿔 저장하면: 이 회사들 문의함에만 '💳 계좌 변경'을 알림 (옛 계좌로 보내는 실수 막기)
+ * 회사마다 자기 회사 건수만 셈 (다른 회사 건수는 담지 않음) · 가장 최근 근무의 공고를 붙임
+ */
+export type UnpaidCompany = { companyId: string; jobId: string; name: string; n: number }
+
+export async function unpaidCompanies(userId: string): Promise<UnpaidCompany[]> {
+  const rows = must(
+    await db()
+      .from('attendance')
+      .select('company_id, job_id, work_date')
+      .eq('user_id', userId)
+      .eq('paid', false)
+      .not('clock_out', 'is', null)
+      .order('work_date', { ascending: false })
+      .limit(300),
+  ) as { company_id: string | null; job_id: string; work_date: string }[]
+  // 회사마다 건수 + 가장 최근 근무의 공고 (받아 온 순서에 기대지 않고 날짜로 직접 고름)
+  const by = new Map<string, { jobId: string; date: string; n: number }>()
+  for (const r of rows) {
+    if (!r.company_id) continue
+    const cur = by.get(r.company_id)
+    if (!cur) by.set(r.company_id, { jobId: r.job_id, date: r.work_date, n: 1 })
+    else {
+      cur.n++
+      if (r.work_date > cur.date) Object.assign(cur, { jobId: r.job_id, date: r.work_date })
+    }
+  }
+  if (!by.size) return []
+  const { data } = await db().from('companies').select('id, company_name').in('id', [...by.keys()])
+  const names = new Map(((data ?? []) as { id: string; company_name: string | null }[]).map((c) => [c.id, (c.company_name ?? '').trim()]))
+  return [...by].map(([companyId, v]) => ({ companyId, jobId: v.jobId, n: v.n, name: names.get(companyId) || '회사' }))
+}

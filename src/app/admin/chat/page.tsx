@@ -371,7 +371,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                     const acct = !hit && !m.from_admin && m.body.startsWith(SIGNAL.accountDone)
                     const tag = !hit && !m.from_admin ? (paid ? { label: '✓ 지급함', urgent: false, done: true } : acct ? { label: '✓ 계좌 등록', urgent: false, done: true } : askTag(m.body)) : null
                     // 머리말과 같은 말은 빼고 내용만 (계산서: '개막식 음향 · 1,500,000원')
-                    const rest = tag && (acct || /^(📍|✏️)/.test(m.body)) ? m.body.split('\n').slice(1).join(' ').trim() : tag && m.body.startsWith(ASK_INVOICE) ? m.body.slice(ASK_INVOICE.length).trim() : ''
+                    // ✏️ 정기 개선 2026-12-04 22:36: '계좌 변경'도 머리말을 빼고 내용만 (예전: acct || /^(📍|✏️)/)
+                    const rest = tag && (acct || /^(📍|✏️)/.test(m.body) || m.body.startsWith(SIGNAL.accountChanged)) ? m.body.split('\n').slice(1).join(' ').trim() : tag && m.body.startsWith(ASK_INVOICE) ? m.body.slice(ASK_INVOICE.length).trim() : ''
                     return (
                       <p className={`truncate text-sm ${unread ? 'font-semibold text-ink' : 'text-sub'}`} data-chat-snippet>
                         {m.from_admin && <span className="text-mute">답장: </span>}

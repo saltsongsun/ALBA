@@ -30,7 +30,8 @@ export type ChatMessage = {
  * 근무자가 보낸 현장 알림·요청을 관리자가 바로 처리할 화면 (그 공고의 출퇴근·지원자 탭, 그 날짜).
  * 해당하지 않는 일반 문의면 null
  */
-export function adminActionFor(m: Pick<ChatMessage, 'from_admin' | 'body' | 'created_at' | 'job'>): { href: string; label: string } | null {
+// ✏️ 정기 개선 2026-12-04 22:36: sender_id(있으면) 추가 — '계좌 변경'은 그 사람 줄로 바로 (예전: from_admin·body·created_at·job)
+export function adminActionFor(m: Pick<ChatMessage, 'from_admin' | 'body' | 'created_at' | 'job'> & { sender_id?: string | null }): { href: string; label: string } | null {
   if (m.from_admin || !m.job) return null
   const head = m.body.split('\n', 1)[0]
   const base = `/admin/jobs/${m.job.id}`
@@ -55,6 +56,8 @@ export function adminActionFor(m: Pick<ChatMessage, 'from_admin' | 'body' | 'cre
   if (head.startsWith('⚠️ 확정 취소')) return { href: `${base}?tab=apps`, label: '빈자리 채우기 →' }
   // 요청했던 계좌를 등록했어요 → 그 공고 정산 탭 (지급할 차례 · 정기 개선 2026-11-26 05:35)
   if (head.startsWith(SIGNAL.accountDone)) return { href: `${base}?tab=pay`, label: '정산 탭 보기 →' }
+  // ✏️ 정기 개선 2026-12-04 22:36: 지급 전에 계좌를 바꿨어요 → 그 공고 정산 탭 (새 계좌 칩으로 바로 확인)
+  if (head.startsWith(SIGNAL.accountChanged)) return { href: `${base}?tab=pay${m.sender_id ? `&acc=${m.sender_id}` : ''}`, label: '정산 탭에서 새 계좌 보기 →' }
   return null
 }
 

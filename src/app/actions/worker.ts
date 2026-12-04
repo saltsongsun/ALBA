@@ -25,7 +25,7 @@ import { canOpenJobDocs } from '@/lib/doc-access'
 import { validMessageId } from '@/lib/deleted'
 import { canApplyTo, myWorkTab, parseSpecialty } from '@/lib/members'
 import { linkVendorAccount } from '@/lib/partners'
-import { accountAskers, askersText } from '@/lib/accountAsk'
+import { accountAskers, askersText, unpaidCompanies } from '@/lib/accountAsk' // ✏️ 정기 개선 2026-12-04 22:36: unpaidCompanies 추가 (예전: accountAskers, askersText)
 import type { FormState } from './auth'
 
 function back(path: string, msg: string): never {
@@ -1010,6 +1010,40 @@ export async function updateProfile(_: FormState, form: FormData): Promise<FormS
         ),
       )
       told = ` ${askersText(askers)}에 알렸어요.`
+    }
+  }
+  // ✏️ 정기 개선 2026-12-04 22:36: 이미 있던 계좌의 번호나 은행을 바꿨으면 → 아직 지급 전인 근무가 있는 회사에만 '💳 계좌 변경'을 알림
+  // (그 회사 문의함 + 담당자 휴대폰 · 계좌번호는 담지 않음 · 회사마다 자기 회사 건수만) — 옛 계좌로 보내는 실수 막기
+  // 예금주만 바뀐 경우·주소만 고친 경우는 알리지 않음 (지급 화면의 '새 계좌' 표시는 그대로)
+  const acctMoved = !!account && !!prevAccount && (prevAccount.replace(/\D/g, '') !== account.replace(/\D/g, '') || (cur?.bank_name ?? null) !== bankName)
+  if (acctMoved) {
+    const owed = await unpaidCompanies(user.id).catch(() => [])
+    const sent = await Promise.all(
+      owed.map((c) =>
+        db()
+          .from('messages')
+          .insert({
+            thread_user_id: user.id,
+            sender_id: user.id,
+            from_admin: false,
+            company_id: c.companyId,
+            job_id: c.jobId,
+            body: `${SIGNAL.accountChanged}\n받을 계좌를 바꿨어요. 지급 전 근무 ${c.n}건은 새 계좌로 보내 주세요.`,
+          })
+          .then((r) => !r.error),
+      ),
+    )
+    const toldTo = owed.filter((_, i) => sent[i])
+    if (toldTo.length) {
+      const name = user.name
+      after(() =>
+        Promise.all(
+          toldTo.map((c) =>
+            sendAdminPush(c.companyId, { title: '💳 계좌 변경', body: `${name} · 받을 계좌를 바꿨어요 (지급 전 ${c.n}건)`, url: `/admin/chat/${user.id}`, tag: `account-changed-${user.id}` }),
+          ),
+        ),
+      )
+      told = ` 지급 전인 ${askersText(toldTo)}에 바뀐 걸 알렸어요.`
     }
   }
   // 다른 사람 명의 계좌면 지급이 늦어질 수 있어 알려 줌 (저장은 그대로)

@@ -26,7 +26,8 @@ import { bizNoFmt, MEMBER_TYPES } from '@/lib/members'
 import { companiesSeeingWorker, infoViewsOfWorker } from '@/lib/company' // ✏️ 2026-12-03 07:36 infoViewsOfWorker
 import CompanyMark from '@/components/CompanyMark'
 import type { MemberType } from '@/lib/types'
-import { accountAskers, askersText } from '@/lib/accountAsk'
+import { accountAskers, askersText, unpaidCompanies } from '@/lib/accountAsk' // ✏️ 정기 개선 2026-12-04 22:36: unpaidCompanies 추가
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-04 22:36: 계좌 변경 한 줄에 부르는 이름만
 
 export const metadata: Metadata = { title: '내 정보' }
 
@@ -129,7 +130,8 @@ export default async function ProfilePage() {
   if (!me) return null
   // 커뮤니티 별명 (따로 읽음: 못 읽어도 내 정보 화면은 그대로)
   const type: MemberType = me.member_type === 'expert' || me.member_type === 'vendor' ? me.member_type : 'worker'
-  const [nickname, activity, seenBy, askers, infoViews] = await Promise.all([ // ✏️ 2026-12-03 07:36 infoViews
+  // ✏️ 정기 개선 2026-12-04 22:36: owed 추가 (예전: [nickname, activity, seenBy, askers, infoViews])
+  const [nickname, activity, seenBy, askers, infoViews, owed] = await Promise.all([ // ✏️ 2026-12-03 07:36 infoViews
     db()
       .from('users')
       .select('nickname')
@@ -143,6 +145,8 @@ export default async function ProfilePage() {
     type === 'worker' && !me.bank_account_enc ? accountAskers(user.id).catch(() => []) : [],
     // ✏️ 정기 개선 2026-12-03 07:36: 내 가린 정보를 연 기록 (알바만 · 못 읽으면 null → 기록 줄을 숨김)
     type === 'worker' ? infoViewsOfWorker(user.id).catch(() => null) : null,
+    // ✏️ 정기 개선 2026-12-04 22:36: 계좌가 있으면 아직 지급 전인 근무가 있는 회사 (계좌를 바꾸는 동안 '저장하면 ○○에 알려요' · 못 읽으면 줄을 숨김)
+    me.bank_account_enc ? unpaidCompanies(user.id).catch(() => []) : [],
   ])
   const vendor = type === 'vendor'
   // 정보 채우기: 비어 있는 항목을 눌러 바로 그 칸으로 (급여·현장 연락이 빨라지게). 유형마다 다름
@@ -316,6 +320,8 @@ export default async function ProfilePage() {
         ownName={type === 'worker' ? me.name : undefined}
         payWord={type === 'worker' ? '급여' : '대금'}
         waiting={askers.length ? askersText(askers) : undefined}
+        // ✏️ 정기 개선 2026-12-04 22:36: 지급 전인 회사 · 건수 (계좌를 바꾸는 동안 한 줄 · 좁은 한 줄이라 '주식회사' 같은 말은 빼고 부르는 이름만)
+        owed={owed.length ? { to: askersText(owed.map((c) => ({ name: companyParts(c.name).core.trim() }))), n: owed.reduce((k, c) => k + c.n, 0) } : undefined}
       />
       </div>
       {!vendor && (

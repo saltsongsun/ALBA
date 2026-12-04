@@ -1334,8 +1334,14 @@ export function ProfileForm({
   ownName,
   payWord = '급여',
   waiting,
+  owed,
 }: {
   initial: { address: string; emergency_phone: string; bank_name: string; bank_account: string; account_holder: string }
+  /**
+   * ✏️ 정기 개선 2026-12-04 22:36: 아직 지급 전인 근무가 있는 회사 ('○○' · '○○ 외 2곳')와 건수 —
+   * 이미 있던 계좌의 번호·은행을 바꾸는 동안 '저장하면 ○○에 알려요 · 지급 전 n건' 한 줄 (저장하면 서버가 그 회사에만 알림)
+   */
+  owed?: { to: string; n: number }
   /** 계좌 등록을 요청한 회사 ('○○' · '○○ 외 2곳') — 계좌가 없는 동안 한 줄로 (정기 개선 2026-11-26 05:35) */
   waiting?: string
   /** 전문가·외주 업체는 '대금' (위 정보 채우기 칸 '대금 계좌'와 같은 말) */
@@ -1347,6 +1353,8 @@ export function ProfileForm({
   const [state, action] = useActionState(updateProfile, null)
   const ref = useRef<HTMLFormElement>(null)
   const [acct, setAcct] = useState(initial.bank_account)
+  // ✏️ 정기 개선 2026-12-04 22:36: 은행도 따라감 (계좌 변경 한 줄 · 서버와 같은 기준: 번호 숫자나 은행이 바뀜)
+  const [bank, setBank] = useState(initial.bank_name)
   const acctDigits = acct.replace(/\D/g, '').length
   const acctReady = acctDigits >= 10 && acctDigits <= 16
   useEffect(() => {
@@ -1371,6 +1379,7 @@ export function ProfileForm({
   const onInput = (e: React.FormEvent<HTMLFormElement>) => {
     const el = e.target as HTMLInputElement
     if (el.name === 'bank_account') setAcct(el.value)
+    if (el.name === 'bank_name') setBank(el.value) // ✏️ 정기 개선 2026-12-04 22:36
     if (!PROFILE_FIELDS.includes(el.name as ProfileField) || !need.includes(el.name as ProfileField)) return
     if (el.value.trim()) el.removeAttribute('data-missing')
     else el.setAttribute('data-missing', '')
@@ -1401,6 +1410,20 @@ export function ProfileForm({
               </>
             )}
           </span>
+        </p>
+      )}
+      {/* ✏️ 정기 개선 2026-12-04 22:36: 이미 있던 계좌를 바꾸는 중이고 지급 전 근무가 있으면 → 저장하면 그 회사에 알린다는 한 줄 (톡 0.25초 · 움직임 줄이기면 안 움직임)
+          옛 계좌로 보내는 실수를 막으려고 · 처음 등록·계좌 지우기는 해당 없음 */}
+      {owed && initial.bank_account && acctReady && (acct.replace(/\D/g, '') !== initial.bank_account.replace(/\D/g, '') || bank !== initial.bank_name) && (
+        <p
+          className="flex animate-pop items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 [animation-duration:250ms] motion-reduce:animate-none"
+          data-account-owed
+        >
+          <Icon name="check" className="shrink-0" />
+          {/* 회사 이름이 길면 이름만 줄임 (건수는 늘 보이게) */}
+          <span className="shrink-0">저장하면</span>
+          <b className="min-w-0 truncate">{owed.to}</b>
+          <span className="-ml-1.5 shrink-0 whitespace-nowrap">에 알려요 · 지급 전 {owed.n}건</span>
         </p>
       )}
       <div className="grid grid-cols-[1fr_1.2fr] gap-3">

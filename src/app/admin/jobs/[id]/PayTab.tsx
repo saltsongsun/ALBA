@@ -33,7 +33,8 @@ import { SwipeHint } from '@/components/SwipeHint'
 import AccountPeek from '@/components/AccountPeek'
 import { newAccountDate } from '@/lib/newAccount'
 
-export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0 }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number }) {
+// ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
+export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
   const userIds = [...new Set(atts.map((a) => a.user_id))]
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전: 외주 비용 → 업체 이름 → 주휴 → 계좌 요청 → 정산일 안내를 차례로)
   const noAccountIds = userIds.filter((uid) => !users.get(uid)?.bank_account_enc)
@@ -435,7 +436,7 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                       </span>
                     )}
                     {/* ✏️ 정기 개선 2026-12-04 19:36: 지급 전인데 최근 14일 안에 계좌를 넣거나 바꿈 → '새 계좌 M/D' (누르면 계좌 칸으로 · 예전 계좌로 보내는 실수 막기) */}
-                    {!r.paid && r.user?.bank_account_enc && newAccountDate(r.user.bank_changed_at) && <AccountPeek date={newAccountDate(r.user.bank_changed_at)!} />}
+                    {!r.paid && r.user?.bank_account_enc && newAccountDate(r.user.bank_changed_at) && <AccountPeek date={newAccountDate(r.user.bank_changed_at)!} auto={!!peekUser && peekUser === r.uid} />}
                     {/* 급여가 늦었다고 물어본 사람 (지급 전일 때만) → 그 대화로 · 지급 완료하면 사라짐 */}
                     {payAsked.has(r.uid) && !r.paid && (
                       <Link href={`/admin/chat/${r.uid}`} className="mt-0.5 flex w-fit animate-pop items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-bold text-rose-600" data-pay-asked>

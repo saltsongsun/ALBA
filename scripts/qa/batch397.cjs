@@ -93,6 +93,12 @@ const doneMsgs = async () => (await rest(`messages?thread_user_id=eq.${W}`)).fil
   await w.waitForTimeout(500)
   ok('계좌를 바꾸거나 다시 등록해도 같은 회사에 두 번 안 감', (await doneMsgs()).length === before + 1)
   ok('다시 등록 안내에는 회사 이름 없음', !(await w.locator('#profile-form').innerText().catch(() => '')).includes('알렸어요'))
+  // ✏️ 정기 개선 2026-12-04 22:36: 위에서 계좌를 '바꿔' 저장한 건 이제 지급 전 근무가 있는 회사에 '💳 계좌 변경'으로 알림 (batch485에서 자세히 확인).
+  //    여기선 보냈는지만 확인하고 지운 뒤, 아래 '✓ 계좌 등록' 표시를 그대로 확인 (예전: 바꿔도 아무 글 없음)
+  const chg = (await rest(`messages?thread_user_id=eq.${W}`)).filter((m) => !m.from_admin && (m.body ?? '').startsWith('💳 계좌 변경'))
+  const owedC1 = ((await rest(`attendance?user_id=eq.${W}`)) ?? []).some((r) => r.company_id === C1 && !r.paid && r.clock_out)
+  ok(`계좌를 바꾸면 지급 전 근무가 있는 회사에만 '💳 계좌 변경' (첫째 회사 지급 전 ${owedC1 ? '있음' : '없음'} · 계좌번호 없음)`, chg.some((m) => m.company_id === C1) === owedC1 && chg.every((m) => !m.body.includes('110987654321')), JSON.stringify(chg.map((m) => m.company_id)))
+  for (const m of chg) await rest(`messages?id=eq.${m.id}`, 'DELETE')
 
   // ── 3. 관리자(첫째 회사): 문의 목록 초록 '✓ 계좌 등록' · 답장 전 아님 · 대화에 '정산 탭 보기 →' ──
   const a = await mk(A)
