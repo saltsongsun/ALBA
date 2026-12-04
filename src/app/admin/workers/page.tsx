@@ -24,6 +24,7 @@ import ChipInView from '@/components/ChipInView'
 import LevelBadge from '@/components/LevelBadge'
 import { companyLevels } from '@/lib/xpCompany'
 import { SIGNAL } from '@/lib/signals'
+import { newAccountDate } from '@/lib/newAccount' // ✏️ 정기 개선 2026-12-05 01:36: 명단 '새 계좌 M/D'
 // ✏️ 정기 개선 2026-11-29 12:36: 명단이 비었을 때 공고 모음 링크 공유 · 지원받는 공고 수 (공고 화면과 같은 기준)
 import { ShareButton } from '@/components/ui'
 import { workOver } from '@/lib/pay'
@@ -55,6 +56,7 @@ type Row = {
   birth_date: string | null
   active: boolean
   bank_account_enc: string | null
+  bank_changed_at?: string | null // ✏️ 정기 개선 2026-12-05 01:36: '새 계좌 M/D' 표시용
   photo_at: string | null
   created_at: string
   attendance: { work_date: string }[] | null
@@ -141,7 +143,7 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
     let query = db()
       .from('users')
       .select(
-        `id, name, phone, role, member_type, birth_date, active, bank_account_enc, photo_at, created_at, emergency_phone, address, careers, attendance(work_date), ratings:worker_ratings!worker_ratings_user_id_fkey(score)${admin.isSuper ? ', last_seen_at' : ''}`,
+        `id, name, phone, role, member_type, birth_date, active, bank_account_enc, bank_changed_at, photo_at, created_at, emergency_phone, address, careers, attendance(work_date), ratings:worker_ratings!worker_ratings_user_id_fkey(score)${admin.isSuper ? ', last_seen_at' : ''}`,
       )
       .eq('attendance.company_id', admin.companyId)
       .eq('ratings.company_id', admin.companyId)
@@ -439,9 +441,13 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
                   <SortHit on={sort === 'recent'}>최근 {fmtDate(stat[u.id].last)}</SortHit>
                 </>
               )}{' '}
-              · 계좌{' '}
+              ·{' '}
+              {/* ✏️ 정기 개선 2026-12-05 01:36: '새 계좌 M/D'일 땐 앞의 '계좌'를 빼서 같은 말이 두 번 나오지 않게 (예전: 늘 '· 계좌 ') */}
+              {!(u.bank_account_enc && newAccountDate(u.bank_changed_at)) && <>계좌{' '}</>}
               {u.bank_account_enc ? (
-                '등록'
+                // ✏️ 정기 개선 2026-12-05 01:36: 최근 14일 안에 넣거나 바꾼 계좌면 '등록' 대신 노란 '새 계좌 M/D' (0.25초 톡 · 움직임 줄이기면 없음)
+                //   보내기 전에 새 계좌인지 한눈에 · 예전: 늘 '등록'
+                <NewAcc u={u} />
               ) : u.active && applied.has(u.id) ? (
                 // 우리 회사 지원자면: 누르면 근무자 화면의 '계좌 등록 요청' 버튼으로 바로 (가운데로 오고 번쩍임 · 정기 개선 2026-11-26 03:35)
                 <Link
@@ -520,7 +526,7 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
                 <td className="whitespace-nowrap">{stat[u.id]?.last ? fmtDate(stat[u.id].last) : '-'}</td>
                 <td className="whitespace-nowrap">
                   {u.bank_account_enc ? (
-                    '등록'
+                    <NewAcc u={u} /* ✏️ 정기 개선 2026-12-05 01:36: 넓은 화면 표도 같게 (예전: 늘 '등록') */ />
                   ) : u.active && applied.has(u.id) ? (
                     // 넓은 화면 표도 같게: 누르면 '계좌 등록 요청' 버튼으로 (정기 개선 2026-11-26 03:35)
                     <Link
@@ -681,5 +687,20 @@ async function AdminRoster({
         관리자 초대·빼기는 회사 설정에서 →
       </Link>
     </div>
+  )
+}
+
+/** ✏️ 정기 개선 2026-12-05 01:36: 명단의 계좌 칸 — 최근 14일 안에 넣거나 바꾼 계좌면 노란 '새 계좌 M/D', 아니면 '등록' (계좌번호는 보이지 않음) */
+function NewAcc({ u }: { u: { bank_changed_at?: string | null } }) {
+  const d = newAccountDate(u.bank_changed_at)
+  if (!d) return <>등록</>
+  return (
+    <b
+      className="inline-block animate-pop font-semibold whitespace-nowrap text-amber-700 [animation-duration:250ms] motion-reduce:animate-none"
+      title={`${d}에 계좌를 넣거나 바꿨어요`}
+      data-roster-newacc={d}
+    >
+      새 계좌 {d}
+    </b>
   )
 }

@@ -168,7 +168,18 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
       const label = (told && parsePayday(told.body)) || paydayLabel(last.job.pay_day, last.job.end_date)
       const allPaid = rows.filter((r) => r.job_id === last.job_id).every((r) => r.paid)
       // 정산일이 지났다는 문의면 날짜를 다시 알리기보다 사과하고 바로 확인 (근무자 '지난 근무'의 '정산일 지남 · 문의')
-      payReply = allPaid ? '급여는 지급했어요. 통장을 확인해 주세요.' : lastAsk.body.startsWith(ASK_PAYLATE.slice(0, 12)) ? '늦어져서 죄송해요. 바로 확인해서 입금해 드릴게요.' : label ? `정산 예정일은 ${label}이에요.` : null
+      // ✏️ 정기 개선 2026-12-05 01:36: 근무자의 '💳 계좌 변경' 알림이면 정산일만 알리는 대신 '새 계좌 확인 · 그날 새 계좌로' 답장 제안
+      //   (예전: 글에 '지급'이 있어 '정산 예정일은 ○○이에요.'만 제안됨 · 다 지급한 뒤면 예전처럼 '급여는 지급했어요')
+      const acctChanged = lastAsk.body.startsWith(SIGNAL.accountChanged)
+      payReply = allPaid
+        ? '급여는 지급했어요. 통장을 확인해 주세요.'
+        : acctChanged
+          ? `새 계좌 확인했어요. ${label ? `${label}에 ` : ''}새 계좌로 보내 드릴게요.`
+          : lastAsk.body.startsWith(ASK_PAYLATE.slice(0, 12))
+            ? '늦어져서 죄송해요. 바로 확인해서 입금해 드릴게요.'
+            : label
+              ? `정산 예정일은 ${label}이에요.`
+              : null
     }
   }
 
