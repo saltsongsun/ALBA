@@ -323,7 +323,10 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
             <dt className="text-mute">주소</dt>
             <dd>{u.address ? <RevealInfo userId={u.id} field="address" masked={maskAddress(u.address)} /> : '-'}</dd>
             <dt className="text-mute">계좌</dt>
-            <dd>
+            {/* ✏️ 정기 개선 2026-12-05 04:36: 명단의 '새 계좌 M/D ›'를 누르고 오면(#account-new) 이 줄이 가운데로 오고 '전체 보기'가 번쩍 (움직임 줄이기면 테두리만)
+                예전: <dd> (바로 가기 자리 없음) */}
+            <dd id="account-new" className="scroll-mt-24">
+              <HashFlash id="account-new" />
               {account ? (
                 <RevealInfo userId={u.id} field="account" masked={`${u.bank_name ?? ''} ${maskAccount(account)} (예금주 ${maskName(u.account_holder ?? u.name)})`.trim()} />
               ) : (

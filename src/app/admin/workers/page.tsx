@@ -443,11 +443,12 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
               )}{' '}
               ·{' '}
               {/* ✏️ 정기 개선 2026-12-05 01:36: '새 계좌 M/D'일 땐 앞의 '계좌'를 빼서 같은 말이 두 번 나오지 않게 (예전: 늘 '· 계좌 ') */}
-              {!(u.bank_account_enc && newAccountDate(u.bank_changed_at)) && <>계좌{' '}</>}
+              {/* ✏️ 정기 개선 2026-12-05 04:36: '새 계좌'는 우리 회사 지원자에게만 → 그 밖의 회원은 예전처럼 '계좌 등록' (예전 조건: 계좌 있음 + 14일 안) */}
+              {!(u.bank_account_enc && applied.has(u.id) && newAccountDate(u.bank_changed_at)) && <>계좌{' '}</>}
               {u.bank_account_enc ? (
                 // ✏️ 정기 개선 2026-12-05 01:36: 최근 14일 안에 넣거나 바꾼 계좌면 '등록' 대신 노란 '새 계좌 M/D' (0.25초 톡 · 움직임 줄이기면 없음)
                 //   보내기 전에 새 계좌인지 한눈에 · 예전: 늘 '등록'
-                <NewAcc u={u} />
+                <NewAcc u={u} mine={applied.has(u.id)} /* ✏️ 정기 개선 2026-12-05 04:36: 우리 회사 지원자만 (예전: <NewAcc u={u} />) */ />
               ) : u.active && applied.has(u.id) ? (
                 // 우리 회사 지원자면: 누르면 근무자 화면의 '계좌 등록 요청' 버튼으로 바로 (가운데로 오고 번쩍임 · 정기 개선 2026-11-26 03:35)
                 <Link
@@ -526,7 +527,7 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
                 <td className="whitespace-nowrap">{stat[u.id]?.last ? fmtDate(stat[u.id].last) : '-'}</td>
                 <td className="whitespace-nowrap">
                   {u.bank_account_enc ? (
-                    <NewAcc u={u} /* ✏️ 정기 개선 2026-12-05 01:36: 넓은 화면 표도 같게 (예전: 늘 '등록') */ />
+                    <NewAcc u={u} mine={applied.has(u.id)} /* ✏️ 정기 개선 2026-12-05 01:36: 넓은 화면 표도 같게 (예전: 늘 '등록') · 04:36: 우리 회사 지원자만 */ />
                   ) : u.active && applied.has(u.id) ? (
                     // 넓은 화면 표도 같게: 누르면 '계좌 등록 요청' 버튼으로 (정기 개선 2026-11-26 03:35)
                     <Link
@@ -691,16 +692,23 @@ async function AdminRoster({
 }
 
 /** ✏️ 정기 개선 2026-12-05 01:36: 명단의 계좌 칸 — 최근 14일 안에 넣거나 바꾼 계좌면 노란 '새 계좌 M/D', 아니면 '등록' (계좌번호는 보이지 않음) */
-function NewAcc({ u }: { u: { bank_changed_at?: string | null } }) {
-  const d = newAccountDate(u.bank_changed_at)
+// ✏️ 정기 개선 2026-12-05 04:36 (회사 간 자료 분리): '새 계좌 M/D'(바꾼 날)는 우리 회사에 지원한 사람에게만 (mine) — 그 밖의 해피워크 회원은 예전처럼 '등록'만
+//   (근무자 상세 화면도 계좌 칸·'최근 변경'은 우리 회사와 관계있는 사람에게만 보임 · 예전: 명단에 있는 모든 회원에게 바꾼 날이 보였음)
+// ✏️ 정기 개선 2026-12-05 04:36 (인터랙션): 누르면 그 사람 화면의 계좌 줄로 바로 (가운데로 오고 '전체 보기'가 번쩍 · 움직임 줄이기면 테두리만)
+//   보내기 전에 새 번호를 바로 확인하게 · 예전: 글자만 (누를 수 없음) · '미등록 ›'(→ 계좌 등록 요청)과 같은 방식
+function NewAcc({ u, mine }: { u: { id: string; bank_changed_at?: string | null }; mine: boolean }) {
+  const d = mine ? newAccountDate(u.bank_changed_at) : null
   if (!d) return <>등록</>
   return (
-    <b
-      className="inline-block animate-pop font-semibold whitespace-nowrap text-amber-700 [animation-duration:250ms] motion-reduce:animate-none"
-      title={`${d}에 계좌를 넣거나 바꿨어요`}
-      data-roster-newacc={d}
-    >
-      새 계좌 {d}
-    </b>
+    <Link href={`/admin/workers/${u.id}#account-new`} className="tap whitespace-nowrap text-amber-700 underline-offset-2 hover:underline" data-roster-newacc-link>
+      <b
+        className="inline-block animate-pop font-semibold whitespace-nowrap text-amber-700 [animation-duration:250ms] motion-reduce:animate-none"
+        title={`${d}에 계좌를 넣거나 바꿨어요`}
+        data-roster-newacc={d}
+      >
+        새 계좌 {d}
+      </b>{' '}
+      ›
+    </Link>
   )
 }
