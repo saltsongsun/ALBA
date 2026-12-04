@@ -505,7 +505,8 @@ export default async function AttTab({
 
       {/* 배치별 보기 (배치를 하나라도 정했을 때만) */}
       {positions.length > 0 && roster.length > 0 && (
-        <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
+        // ✏️ 정기 개선 2026-12-04 13:36: data-pos-row 표시만 더함 (점검용 · 예전: 표시 없음)
+        <div data-pos-row className="fade-x flex gap-1.5 overflow-x-auto pb-1">
           {(
             [
               [null, '전체', roster.length],
@@ -516,13 +517,20 @@ export default async function AttTab({
             <Link
               key={label}
               href={posHref(value)}
+              // ✏️ 정기 개선 2026-12-04 13:36: 고른 칩 표시(data-chip-on·aria-current) — 아래 KeepChipInView가 그 칩을 줄 안으로 데려옴 (예전: 표시 없음)
+              data-chip-on={pos === value ? '' : undefined}
+              aria-current={pos === value ? 'true' : undefined}
+              // ✏️ 정기 개선 2026-12-04 13:36: 0명인 배치('미배치 0' 등)는 글자를 흐리게 (고른 칩은 그대로 · 누를 수 있음 · 예전: 다른 칩과 같은 색)
+              data-pos-zero={n === 0 && pos !== value ? '' : undefined}
               className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold transition active:scale-95 ${
-                pos === value ? 'bg-brand-600 text-white' : 'bg-white text-sub ring-1 ring-line'
+                pos === value ? 'bg-brand-600 text-white' : `bg-white ring-1 ring-line ${n === 0 ? 'text-mute' : 'text-sub'}`
               }`}
             >
               {label} {n}
             </Link>
           ))}
+          {/* ✏️ 정기 개선 2026-12-04 13:36: 배치가 많아 고른 배치 칩이 360px 줄 밖에 숨어 있으면 가운데로 (날짜 줄과 같은 KeepChipInView · 움직임 줄이기면 바로) */}
+          <KeepChipInView on={pos ?? 'all'} />
         </div>
       )}
       <datalist id={`pos-${job.id}`}>

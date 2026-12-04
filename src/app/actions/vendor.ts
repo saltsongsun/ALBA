@@ -381,6 +381,9 @@ export async function unselectQuote(quoteId: string) {
 export async function setRequestStatus(requestId: string, status: QuoteRequest['status']) {
   const admin = await requireAdmin()
   if (!isUuid(requestId) || !['open', 'closed', 'cancelled'].includes(status)) return
+  // ✏️ 정기 개선 2026-12-04 13:36: 이 회사 견적 요청인지 먼저 확인 (다른 회사 요청이면 '마감했어요' 같은 안내 없이 그냥 끝냄)
+  //   예전: 바꾸기는 회사로 걸러져 안 됐지만, 바뀐 것처럼 안내 문구가 떴음
+  if (!(await companyRow(admin, 'quote_requests', requestId, 'id'))) return
   must(await db().from('quote_requests').update({ status }).eq('id', requestId).eq('company_id', admin.companyId))
   const path = `/admin/vendors/requests/${requestId}`
   refresh(path)
@@ -434,6 +437,9 @@ export async function setPaymentDue(paymentId: string, form: FormData) {
 export async function markInvoice(paymentId: string, received: boolean) {
   const admin = await requireAdmin()
   if (!isUuid(paymentId)) return
+  // ✏️ 정기 개선 2026-12-04 13:36: 이 회사 지급 건인지 먼저 확인 (다른 회사 건이면 아무것도 안 하고 기록도 안 남김)
+  //   예전: 바꾸기는 회사로 걸러져 안 됐지만, '세금계산서 받음' 기록(audit)은 그대로 남았음
+  if (!(await companyRow(admin, 'vendor_payments', paymentId, 'id'))) return
   must(await db().from('vendor_payments').update({ invoice_at: received ? kstDate() : null }).eq('id', paymentId).eq('company_id', admin.companyId))
   await audit(admin.id, received ? 'vpay.invoice' : 'vpay.invoice_undo', null, paymentId, admin.companyId)
   // 업체가 '세금계산서를 보냈어요'라고 한 문의 화면에서도 누름 → 그 화면도 바로 '받음'으로
