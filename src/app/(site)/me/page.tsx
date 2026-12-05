@@ -48,6 +48,8 @@ import { accountAskers, askersText } from '@/lib/accountAsk'
 import { VIEW_COOKIE } from '@/lib/view'
 // ✏️ 정기 개선 2026-12-01 20:36: 이번 주 칸의 회사 첫 글자 (문의함·공고 모음과 같은 규칙)
 import { companyInitial } from '@/components/CompanyMark'
+// ✏️ 정기 개선 2026-12-06 02:36: 서명한 서류를 달별로 묶을 때 '2026년 11월' (관리자 서류 메뉴·지난 공고와 같은 글자)
+import { monthLabel } from '@/lib/docList'
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -1546,34 +1548,87 @@ export default async function MePage(props: PageProps<'/me'>) {
       {docs.some((d) => d.status === 'signed') && (
         <section>
           <h2 className="section-title">서명한 서류</h2>
-          {/* 행사마다 쌓이므로 최근 4건만 펼쳐 두고 나머지는 더 보기 */}
-          <ShowMore
-            limit={4}
-            className="card divide-y divide-line py-1"
-            restClassName="divide-y divide-line border-t border-line"
-            items={docs
-              .filter((d) => d.status === 'signed')
-              .map((d) => (
-                <Link key={d.id} href={docOpen(d.job_id) ? `/docs/${d.id}` : docInquiryHref(d.job_id)} className="flex items-center justify-between gap-3 py-3 text-sm">
-                  <span className="min-w-0">
-                    <b className={`block ${docOpen(d.job_id) ? '' : 'text-mute'}`}>{d.title}</b>
-                    <span className="block truncate text-xs text-mute">{docJobLine(d.job_id)}</span>
-                  </span>
-                  {docOpen(d.job_id) ? (
-                    docChanged(d) ? (
-                      // 서명 뒤 일정이 바뀐 서류: 열면 위에 바뀐 내용이 보임
-                      <span className="shrink-0 text-xs font-semibold whitespace-nowrap text-amber-700" data-my-doc-changed>
-                        일정 바뀜 →
-                      </span>
-                    ) : (
-                      <span className="shrink-0 whitespace-nowrap text-mute">보기 →</span>
-                    )
+          {/* ✏️ 정기 개선 2026-12-06 02:36: 서명한 달이 두 달 이상이면 서명한 달별로 묶어 접고 펴기 (아래 data-my-doc-months · 관리자 '서류' 메뉴와 같은 모양)
+              한 줄 모양·글자는 그대로 · 한 달뿐이면 예전 그대로 (예전: 달 구분 없이 최근 4건 + 더 보기) */}
+          {(() => {
+            const signed = docs.filter((d) => d.status === 'signed')
+            const docRow = (d: (typeof signed)[number]) => (
+              <Link key={d.id} href={docOpen(d.job_id) ? `/docs/${d.id}` : docInquiryHref(d.job_id)} className="flex items-center justify-between gap-3 py-3 text-sm">
+                <span className="min-w-0">
+                  <b className={`block ${docOpen(d.job_id) ? '' : 'text-mute'}`}>{d.title}</b>
+                  <span className="block truncate text-xs text-mute">{docJobLine(d.job_id)}</span>
+                </span>
+                {docOpen(d.job_id) ? (
+                  docChanged(d) ? (
+                    // 서명 뒤 일정이 바뀐 서류: 열면 위에 바뀐 내용이 보임
+                    <span className="shrink-0 text-xs font-semibold whitespace-nowrap text-amber-700" data-my-doc-changed>
+                      일정 바뀜 →
+                    </span>
                   ) : (
-                    <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-mute">🔒 관리자 문의</span>
-                  )}
-                </Link>
-              ))}
-          />
+                    <span className="shrink-0 whitespace-nowrap text-mute">보기 →</span>
+                  )
+                ) : (
+                  <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-mute">🔒 관리자 문의</span>
+                )}
+              </Link>
+            )
+            // 서명한 달 (한국 시각 · 서명 시각이 없는 서류가 하나라도 있으면 예전 목록 그대로)
+            const byMonth = new Map<string, typeof signed>()
+            for (const d of signed) if (d.signed_at) byMonth.set(kstDate(d.signed_at).slice(0, 7), [...(byMonth.get(kstDate(d.signed_at).slice(0, 7)) ?? []), d])
+            const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+            if (months.length <= 1 || signed.some((d) => !d.signed_at))
+              return (
+                // 행사마다 쌓이므로 최근 4건만 펼쳐 두고 나머지는 더 보기
+                <ShowMore limit={4} className="card divide-y divide-line py-1" restClassName="divide-y divide-line border-t border-line" items={signed.map(docRow)} />
+              )
+            const thisMonth = kstDate().slice(0, 7)
+            return (
+              <div className="space-y-3" data-my-doc-months>
+                {months.map(([ym, list], i) => {
+                  const firms = new Set(list.map((d) => jobsById.get(d.job_id)?.company_id).filter(Boolean)).size
+                  const changed = list.filter((d) => docOpen(d.job_id) && docChanged(d)).length
+                  return (
+                    // 달마다 접고 펴기: 접으면 '2026년 11월 · 서류 n건 · 회사 n곳 · 일정 바뀜 n건' 한 줄만
+                    //   펼쳐 두는 달: 가장 최근 달 · 서명 뒤 일정이 바뀐 서류가 있는 달 (확인할 서류가 접혀 숨지 않게)
+                    <details key={ym} open={i === 0 || changed > 0} className="group/month" data-my-doc-month={ym}>
+                      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-1 py-1.5 transition-colors duration-200 select-none before:hidden active:bg-bg [&::-webkit-details-marker]:hidden">
+                        {/* 펴면 화살표가 0.2초 돌아감 (움직임 줄이기면 바로) */}
+                        <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition-transform duration-200 group-open/month:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="flex items-center gap-1.5 text-[15px] font-bold">
+                            {monthLabel(ym)}
+                            {ym === thisMonth && <span className="badge bg-brand-50 text-brand-700">이번 달</span>}
+                          </h3>
+                          {/* 서류 수 · 여러 회사면 몇 곳 · 서명 뒤 일정이 바뀐 서류(주황) */}
+                          <p className="text-xs text-sub tabular-nums" data-my-doc-month-sum>
+                            <span className="whitespace-nowrap">서류 {list.length}건</span>
+                            {firms > 1 && (
+                              <span className="whitespace-nowrap" data-my-doc-month-firms={firms}>
+                                {' '}
+                                · 회사 {firms}곳
+                              </span>
+                            )}
+                            {changed > 0 && (
+                              <span className="font-semibold whitespace-nowrap text-amber-700" data-my-doc-month-changed={changed}>
+                                {' '}
+                                · 일정 바뀜 {changed}건
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      </summary>
+                      {/* 펼치면 줄들이 0.2초 내려오며 나타남 (움직임 줄이기면 바로) · 달 안에서는 최근에 서명한 것부터 */}
+                      <div className="card mt-2 divide-y divide-line py-1 animate-[slide-down_0.2s_ease-out_both]" data-my-doc-month-list>
+                        {[...list].sort((a, b) => (b.signed_at ?? '').localeCompare(a.signed_at ?? '')).map(docRow)}
+                      </div>
+                    </details>
+                  )
+                })}
+              </div>
+            )
+          })()}
         </section>
       )}
     </div>
