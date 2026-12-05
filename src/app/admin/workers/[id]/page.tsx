@@ -33,6 +33,8 @@ import { companyLevels } from '@/lib/xpCompany'
 import { workerPaydays } from '@/lib/worker-payday'
 import { todayWorkLine, type WorkMsg } from '@/lib/todayWork' // ✏️
 import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
+// ✏️ 정기 개선 2026-12-05 23:36: 근무 이력을 달별로 묶을 때 '2026년 11월' (지난 공고·대금 지급과 같은 글자)
+import { monthLabel } from '@/lib/docList'
 
 export const metadata: Metadata = { title: '근무자 정보' }
 
@@ -482,8 +484,10 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           <p className="text-center text-sm text-mute">근무 기록이 없습니다.</p>
         ) : (
           // 휴대폰에서 옆으로 밀지 않게 행사마다 한 줄 (공고 · 일정·일수·지급총액 / 실지급·명세서)
-          <ul className="-my-2 divide-y divide-line" data-work-history>
-            {perJob.map(({ job, s, live, liveOver, liveEnd, paid }) => (
+          // ✏️ 정기 개선 2026-12-05 23:36: 행사가 두 달 이상에 걸치면 시작한 달별로 묶어 접고 펴기 (아래 data-work-months · 지난 공고·대금 지급과 같은 모양)
+          //   한 줄 모양·글자는 그대로 · 한 달뿐이면 예전 그대로 (예전: 달 구분 없이 한 목록)
+          (() => {
+            const workRow = ({ job, s, live, liveOver, liveEnd, paid }: (typeof perJob)[number]) => (
               <li key={job.id} className="flex items-start gap-3 py-3">
                 <div className="min-w-0 flex-1">
                   <Link href={`/admin/jobs/${job.id}?tab=pay`} className="line-clamp-2 font-semibold">
@@ -564,8 +568,65 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
                   </div>
                 )}
               </li>
-            ))}
-          </ul>
+            )
+            // 시작한 달별 (최근 달부터 · 행사 순서는 예전처럼 시작일 최근 순)
+            const byMonth = new Map<string, typeof perJob>()
+            for (const p of perJob) byMonth.set(p.job.start_date.slice(0, 7), [...(byMonth.get(p.job.start_date.slice(0, 7)) ?? []), p])
+            const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+            if (months.length <= 1)
+              return (
+                <ul className="-my-2 divide-y divide-line" data-work-history>
+                  {perJob.map(workRow)}
+                </ul>
+              )
+            // 지급 전 (위 '지급 전' 칩·요약과 같은 기준: 오늘 근무 중이라 계산 전인 것은 빼고)
+            const unpaidOf = (list: typeof perJob) => list.filter((p) => !p.paid && p.s.net > 0 && !(p.live > 0 && p.s.days === 0)).reduce((n, p) => n + p.s.net, 0)
+            return (
+              <div className="-my-1 space-y-2" data-work-history data-work-months>
+                {months.map(([ym, list], i) => {
+                  const unpaid = unpaidOf(list)
+                  return (
+                    // 달마다 접고 펴기: 접으면 '2026년 11월 · 행사 n개 · n일 · 실지급 · 지급 전' 한 줄만
+                    //   펼쳐 두는 달: 가장 최근 달 · 지급 전이 남은 달 · 오늘 근무 중인 행사가 있는 달 (할 일이 접혀 숨지 않게)
+                    <details key={ym} open={i === 0 || unpaid > 0 || list.some((p) => p.live > 0)} className="group/month" data-work-month={ym}>
+                      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-1 py-1.5 transition-colors duration-200 select-none before:hidden active:bg-bg [&::-webkit-details-marker]:hidden">
+                        {/* 펴면 화살표가 0.2초 돌아감 (움직임 줄이기면 바로) */}
+                        <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition-transform duration-200 group-open/month:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="flex items-center gap-1.5 text-[15px] font-bold">
+                            {monthLabel(ym)}
+                            {ym === today.slice(0, 7) && <span className="badge bg-brand-50 text-brand-700">이번 달</span>}
+                          </h3>
+                          {/* 전화로 '이번 달 얼마예요?' 물을 때 바로: 행사 수 · 일한 날 · 실지급 · 지급 전(주황) */}
+                          <p className="text-xs text-sub tabular-nums" data-work-month-sum>
+                            <span className="whitespace-nowrap">
+                              행사 {list.length}개 · {list.reduce((n, p) => n + p.s.days, 0)}일
+                            </span>
+                            <span className="whitespace-nowrap">
+                              {' '}
+                              · 실지급 <b className="text-ink">{won(list.reduce((n, p) => n + p.s.net, 0))}</b>
+                            </span>
+                            {unpaid > 0 && (
+                              <span className="font-semibold whitespace-nowrap text-amber-700" data-work-month-unpaid>
+                                {' '}
+                                · 지급 전 {won(unpaid)}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      </summary>
+                      {/* 펼치면 줄들이 0.2초 내려오며 나타남 (움직임 줄이기면 바로) */}
+                      <ul className="divide-y divide-line animate-[slide-down_0.2s_ease-out_both]" data-work-month-list>
+                        {list.map(workRow)}
+                      </ul>
+                    </details>
+                  )
+                })}
+              </div>
+            )
+          })()
         )}
       </Fold>
 
