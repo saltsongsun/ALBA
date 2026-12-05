@@ -5,7 +5,8 @@ import { notFound } from 'next/navigation'
 import Empty from '@/components/Empty'
 import { allPages, db } from '@/lib/db'
 import { requireAdmin } from '@/lib/session'
-import { AGE_BANDS, ageBand, GENDER_LABEL, ROLE_LABEL, screenName } from '@/lib/usage'
+// ✏️ 정기 개선 2026-12-06 05:35: isKnownScreen — 앱에 없는 주소는 '없는 주소'로 따로 (예전: screenName까지만)
+import { AGE_BANDS, ageBand, GENDER_LABEL, isKnownScreen, ROLE_LABEL, screenName } from '@/lib/usage'
 
 export const metadata: Metadata = { title: '인사이트' }
 
@@ -51,6 +52,18 @@ async function inChunks<T>(ids: string[], read: (chunk: string[]) => PromiseLike
   const out: T[] = []
   for (let i = 0; i < ids.length; i += 100) out.push(...(await read(ids.slice(i, i + 100))))
   return out
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-06 05:35: 화면 이름 — 앱에 없는 주소(옛 링크·잘못 친 주소)는 회색 주소 + '없는 주소' (예전: 이름 없는 주소는 모양 그대로 같은 글씨로)
+ */
+function Scr({ p }: { p: string }) {
+  if (isKnownScreen(p)) return <>{screenName(p)}</>
+  return (
+    <span data-unknown-screen={p}>
+      <span className="font-normal text-mute">{p}</span> <span className="badge bg-amber-50 text-amber-700">없는 주소</span>
+    </span>
+  )
 }
 
 /**
@@ -207,6 +220,13 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
   if (shallow) hints.push({ tone: 'amber', text: `'${screenName(shallow[0])}'은 끝까지 본 사람이 ${pct(shallow[1].end, shallow[1].n)}%뿐이에요 (중요한 내용을 위로)` })
   const bigExit = [...exits.entries()].filter(([p]) => (screenTotals.get(p) ?? 0) >= 10).sort((a, b) => b[1] / (screenTotals.get(b[0]) ?? 1) - a[1] / (screenTotals.get(a[0]) ?? 1))[0]
   if (bigExit) hints.push({ tone: 'brand', text: `'${screenName(bigExit[0])}'을 본 뒤 앱을 닫는 경우가 ${pct(bigExit[1], screenTotals.get(bigExit[0]) ?? 1)}%로 가장 많아요` })
+  // ✏️ 정기 개선 2026-12-06 05:35: 앱에 없는 주소로 들어온 기록 (옛 링크·잘못 친 주소 · 버튼 주소가 틀렸을 수도) — 가장 많은 주소 하나 + 몇 곳 더
+  const unknownScreens = [...screenTotals.entries()].filter(([p]) => !isKnownScreen(p)).sort((a, b) => b[1] - a[1])
+  if (unknownScreens.length)
+    hints.push({
+      tone: 'amber',
+      text: `없는 주소로 들어온 기록 ${unknownScreens.reduce((n, [, c]) => n + c, 0)}번 · '${unknownScreens[0][0]}'${unknownScreens.length > 1 ? ` 외 ${unknownScreens.length - 1}곳` : ''} (공유된 링크나 버튼 주소를 확인해 보세요)`,
+    })
 
   // 단계: 이 기간에 지원한 근로자 → 확정 → 서명 → 출근 (성별·나이대별, 실제 기록 기준)
   const apps = (
@@ -435,7 +455,7 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
                   const best = Math.max(...shares)
                   return (
                     <tr key={p}>
-                      <td className="whitespace-nowrap font-semibold">{screenName(p)}</td>
+                      <td className="whitespace-nowrap font-semibold">{/* ✏️ 정기 개선 2026-12-06 05:35: Scr (예전: screenName(p)) */}<Scr p={p} /></td>
                       {segs.map((s, i) => {
                         const c = cell.get(key(p, s))
                         return (
@@ -462,7 +482,8 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
                   return (
                     <li key={k} className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate">
-                        {screenName(a)} <span className="text-mute">→</span> <b>{screenName(b)}</b>
+                        {/* ✏️ 정기 개선 2026-12-06 05:35: Scr (예전: screenName) */}
+                        <Scr p={a} /> <span className="text-mute">→</span> <b><Scr p={b} /></b>
                       </span>
                       <span className="shrink-0 text-xs text-mute tabular-nums">{n}번</span>
                     </li>
@@ -477,7 +498,7 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
               <ol className="space-y-1.5 text-sm">
                 {topExits.map(([p, n]) => (
                   <li key={p} className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate">{screenName(p)}</span>
+                    <span className="min-w-0 flex-1 truncate">{/* ✏️ 정기 개선 2026-12-06 05:35: Scr (예전: screenName(p)) */}<Scr p={p} /></span>
                     <span className="shrink-0 text-xs text-mute tabular-nums">{pct(n, lastOf.size)}%</span>
                   </li>
                 ))}
@@ -509,7 +530,7 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
                     <tr key={label}>
                       <td className="min-w-[9rem]">
                         <span className="font-semibold">{label}</span>
-                        <span className="block text-[11px] text-mute">{screenName(mostAt(b.at))}</span>
+                        <span className="block text-[11px] text-mute">{/* ✏️ 정기 개선 2026-12-06 05:35: Scr (예전: screenName) */}<Scr p={mostAt(b.at)} /></span>
                       </td>
                       <td className="text-right tabular-nums">{b.n}</td>
                       {clickSegs.map((s) => (
@@ -533,7 +554,7 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
                 {rages.map((r) => (
                   <li key={`${r.path}|${r.label}`} className="flex items-center gap-2">
                     <span className="min-w-0 flex-1">
-                      <b className="break-all">{r.label}</b> <span className="text-xs text-mute">{screenName(r.path)}</span>
+                      <b className="break-all">{r.label}</b> <span className="text-xs text-mute">{/* ✏️ 정기 개선 2026-12-06 05:35: Scr (예전: screenName) */}<Scr p={r.path} /></span>
                     </span>
                     <span className="shrink-0 text-xs text-mute tabular-nums">{r.sessions.size}명</span>
                   </li>
@@ -549,7 +570,7 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
                 {errors.map((r) => (
                   <li key={`${r.path}|${r.label}`} className="flex items-center gap-2">
                     <span className="min-w-0 flex-1">
-                      <b>{r.label}</b> <span className="text-xs text-mute">{screenName(r.path)}</span>
+                      <b>{r.label}</b> <span className="text-xs text-mute">{/* ✏️ 정기 개선 2026-12-06 05:35: Scr (예전: screenName) */}<Scr p={r.path} /></span>
                     </span>
                     <span className="shrink-0 text-xs text-mute tabular-nums">{r.sessions.size}명</span>
                   </li>
@@ -569,7 +590,7 @@ export default async function InsightsPage(props: { searchParams: Promise<Record
                 return (
                   <li key={p} className="space-y-1">
                     <div className="flex items-baseline gap-2">
-                      <span className="min-w-0 flex-1 truncate font-semibold">{screenName(p)}</span>
+                      <span className="min-w-0 flex-1 truncate font-semibold">{/* ✏️ 정기 개선 2026-12-06 05:35: Scr (예전: screenName(p)) */}<Scr p={p} /></span>
                       <span className="shrink-0 text-xs text-mute tabular-nums">
                         평균 {Math.round(d.sum / d.n)}% · 끝까지 <b className={end < 40 ? 'text-amber-700' : 'text-ink'}>{end}%</b>
                       </span>

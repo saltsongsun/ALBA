@@ -603,6 +603,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               key={a.id}
               id={`wait-${a.id}`}
               className="card-link scroll-mt-20 py-4 target:ring-2 target:ring-brand-300"
+              // ✏️ 정기 개선 2026-12-06 05:35: '이번 주' 칸을 눌러 내려오면 테두리가 짧게 한 번 퍼짐 (globals.css [data-target-land])
+              data-target-land
               data-waiting-app={a.job_id}
               data-waiting-lapsed={lapsed ? '' : undefined}
             >
@@ -974,6 +976,7 @@ export default async function MePage(props: PageProps<'/me'>) {
             // 이 근무는 아래 '예정된 근무' 목록에 다시 나오지 않음 → 달력에 넣기·전날 출근 확인도 여기에 (이번 주 칸을 누르면 이 카드로)
             <div
               id={`work-${nextApp.id}`}
+              data-target-land // ✏️ 정기 개선 2026-12-06 05:35: '이번 주' 칸을 눌러 내려오면 테두리가 짧게 한 번 퍼짐
               className="card scroll-mt-20 space-y-2 bg-[linear-gradient(160deg,color-mix(in_oklab,var(--color-brand-500)_10%,white)_0%,white_60%)] ring-brand-100 target:ring-2 target:ring-brand-300"
               data-next-work
             >
@@ -1417,7 +1420,12 @@ export default async function MePage(props: PageProps<'/me'>) {
           <h2 className="section-title">예정된 근무</h2>
           <div className="stagger space-y-2">
             {restUpcoming.map((a) => (
-              <div key={a.id} id={`work-${a.id}`} className="card scroll-mt-20 py-4 target:ring-2 target:ring-brand-300">
+              <div
+                key={a.id}
+                id={`work-${a.id}`}
+                className="card scroll-mt-20 py-4 target:ring-2 target:ring-brand-300"
+                data-target-land // ✏️ 정기 개선 2026-12-06 05:35: '이번 주' 칸을 눌러 내려오면 테두리가 짧게 한 번 퍼짐 (예전: 이 속성 없음 · 나머지 그대로)
+              >
               <div className="flex items-center gap-3">
                 <Link href={`/jobs/${a.job_id}`} className="min-w-0 flex-1">
                   <p className="font-bold">{a.job.title}</p>

@@ -72,7 +72,40 @@ const SCREEN: Record<string, string> = {
   '/admin/vendors': '외주',
   '/admin/insights': '인사이트',
 }
-export const screenName = (p: string) => SCREEN[p] ?? p
+/**
+ * ✏️ 정기 개선 2026-12-06 05:35: 이름이 없던 화면도 이름표 — 인사이트·전체 현황에 '/admin/weekly' 같은 주소 대신 이름 (위 이름들은 그대로)
+ * 이름은 각 화면 제목과 같은 말 · 주소 모양은 screenOf와 같게 (번호는 [id], 견적 링크 비밀값은 [token])
+ */
+const SCREEN_MORE: Record<string, string> = {
+  '/community/[id]/edit': '커뮤니티 글 고치기',
+  '/community/company/[id]': '회사 후기',
+  '/community/play': '놀이터',
+  '/join/[id]': '긴급 투입',
+  '/pro/money': '견적 · 대금',
+  '/setup': '처음 설정',
+  '/start/wait': '관리자 승인 대기',
+  '/quote/[token]': '견적 요청 (외주)',
+  '/print/cert/[id]/[id]': '근무확인서',
+  '/print/contract/[id]': '종이 근로계약서',
+  '/print/payslip/[id]': '임금명세서 한 번에',
+  '/print/payslip/[id]/[id]': '임금명세서',
+  '/print/roster/[id]': '종이 출석부',
+  '/ops': '전체 현황',
+  '/admin/ops': '전체 현황',
+  '/admin/community': '커뮤니티 관리',
+  '/admin/companies': '회사 관리',
+  '/admin/docs/[id]': '서식 편집',
+  '/admin/jobs/[id]/qr': '긴급 투입 QR',
+  '/admin/jobs/poster': '모집 QR',
+  '/admin/ledger': '대금 시트 기록',
+  '/admin/weekly': '주간 근무 · 주휴',
+  '/admin/vendors/[id]': '외주사 정보',
+  '/admin/vendors/requests/[id]': '견적 비교',
+}
+// ✏️ 정기 개선 2026-12-06 05:35: 위 이름 다음에 SCREEN_MORE도 봄 (예전: SCREEN만 · 모르는 화면은 모양 그대로 — 이건 그대로)
+export const screenName = (p: string) => (Object.hasOwn(SCREEN, p) ? SCREEN[p] : Object.hasOwn(SCREEN_MORE, p) ? SCREEN_MORE[p] : p)
+/** ✏️ 정기 개선 2026-12-06 05:35: 앱에 있는 화면인지 — 아니면 없는 주소로 들어온 기록 (인사이트에서 '없는 주소'로 따로 보이게 · 링크 확인용) */
+export const isKnownScreen = (p: string) => Object.hasOwn(SCREEN, p) || Object.hasOwn(SCREEN_MORE, p)
 
 /** 버튼 이름·오류 안내 등 행동 이름표 다듬기 (서버에서 한 번 더): 숫자는 #, 한 줄, 40자까지 */
 export function cleanEventLabel(raw: unknown): string | null {

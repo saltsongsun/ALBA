@@ -1004,6 +1004,16 @@ html[data-text='lg'] {
     animation: none;
   }
 }
+/* ✏️ 정기 개선 2026-12-06 05:35: 내 근무 '이번 주' 칸을 눌러 내려온 근무 카드 — 부드럽게 내려간 뒤(0.3초 기다림) 테두리가 짧게 한 번 퍼짐 (0.3초 · 움직임 줄이기면 없음)
+   [data-target-ring]과 같은 모양인데, 그건 바로 퍼져서 긴 화면에선 내려가는 동안 끝나 버림 */
+[data-target-land]:target {
+  animation: flash-ring 0.3s ease-out 0.3s 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-target-land]:target {
+    animation: none;
+  }
+}
 /* 같은 화면의 칩(#이름)을 눌러 접힌 카드가 펼쳐지며 내려왔을 때: 그 카드 테두리가 짧게 한 번 (어디가 열렸는지 보이게 · 움직임 줄이기면 없음) — 정기 개선 2026-11-21 13:35 */
 .fold-card:target {
   animation: flash-ring 0.3s ease-out 1;
