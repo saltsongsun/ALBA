@@ -19,7 +19,8 @@ const JOINED_DAYS = 3
  */
 export default async function Team({ admin }: { admin: AdminUser }) {
   const owner = admin.isSuper || admin.companies.find((c) => c.id === admin.companyId)?.role === 'owner'
-  const [members, reqs, code, myWaiting] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-05 10:36: 다섯째 renewedAt 추가 (예전: [members, reqs, code, myWaiting] 네 개)
+  const [members, reqs, code, myWaiting, renewedAt] = await Promise.all([
     db()
       .from('company_members')
       .select('user_id, role, created_at')
@@ -43,6 +44,20 @@ export default async function Team({ admin }: { admin: AdminUser }) {
           .select('company_id', { count: 'exact', head: true })
           .eq('user_id', admin.id)
           .then((r) => (r.error ? 0 : (r.count ?? 0)), () => 0),
+    // ✏️ 정기 개선 2026-12-05 10:36: 이 회사 초대 코드를 마지막으로 바꾼 때 (이 회사 기록만 · 대표 관리자만 읽음 · 못 읽으면 표시 안 함) — 예전: 읽지 않음
+    owner
+      ? db()
+          .from('audit_logs')
+          .select('created_at')
+          .eq('company_id', admin.companyId)
+          .eq('action', 'company.join_code_renew')
+          .order('created_at', { ascending: false })
+          .limit(20)
+          .then(
+            (r) => ((r.data ?? []) as { created_at: string }[]).reduce<string | null>((a, x) => (!a || x.created_at > a ? x.created_at : a), null),
+            () => null,
+          )
+      : null,
   ])
   const ids = [...members.map((m) => m.user_id), ...reqs.map((r) => r.user_id)]
   const people = new Map(
@@ -55,6 +70,15 @@ export default async function Team({ admin }: { admin: AdminUser }) {
   const ownerNames = members.filter((m) => m.role === 'owner').map((m) => people.get(m.user_id)?.name).filter(Boolean)
   // 대표 관리자 먼저
   const sorted = [...members].sort((a, b) => (a.role === b.role ? 0 : a.role === 'owner' ? -1 : 1))
+  // ✏️ 정기 개선 2026-12-05 10:36: 초대 코드를 바꾼 지 10분 안이면 '방금 바꿈'(새 코드를 다시 알려 줄 차례) · 30일 안이면 언제 바꿨는지 작게
+  const renewedAgo = renewedAt ? now - Date.parse(renewedAt) : Infinity
+  const justRenewed = renewedAgo < 10 * 60_000
+  const renewedLabel =
+    renewedAt && !justRenewed && renewedAgo < 30 * 864e5
+      ? kstDate(renewedAt) === today
+        ? `오늘 ${kstTime(renewedAt)} 바꿈`
+        : `${fmtDate(kstDate(renewedAt)).replace(/\(.\)$/, '')} 바꿈`
+      : null
 
   return (
     // 관리자 홈 '○○ 관리자가 됐어요 ›'·처음 시작 단계에서 #admins로 오면 테두리가 한 번 퍼짐 (어디인지 보이게 · 움직임 줄이기면 없음)
@@ -111,18 +135,54 @@ export default async function Team({ admin }: { admin: AdminUser }) {
 
       {owner && code ? (
         <div className="space-y-2.5 rounded-2xl p-4 ring-1 ring-line">
-          <p className="text-sm font-semibold text-sub">관리자 초대 코드</p>
+          {/* ✏️ 정기 개선 2026-12-05 10:36: 제목 줄 오른쪽에 언제 바꿨는지 — 방금(10분 안)이면 초록 '방금 바꿈' 톡 (0.25초 · 움직임 줄이기면 안 움직임), 30일 안이면 'M/D 바꿈'
+              예전: <p className="text-sm font-semibold text-sub">관리자 초대 코드</p> 한 줄만 */}
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-sub">관리자 초대 코드</p>
+            {justRenewed ? (
+              <span
+                className="badge shrink-0 animate-pop bg-emerald-50 text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none"
+                data-join-code-renewed="just"
+              >
+                방금 바꿈
+              </span>
+            ) : renewedLabel ? (
+              <span className="shrink-0 text-xs text-mute" data-join-code-renewed="past">
+                {renewedLabel}
+              </span>
+            ) : null}
+          </div>
+          {/* ✏️ 정기 개선 2026-12-05 10:36: 방금 바꾼 코드는 글자가 차례로 톡 (한 글자 0.25초, 0.02초씩 차례 · 움직임 줄이기면 그냥 보임) — 예전: 늘 {fmtJoinCode(code)} 글자 그대로 */}
           <p className="font-mono text-3xl font-extrabold tracking-[0.15em]" data-join-code>
-            {fmtJoinCode(code)}
+            {justRenewed
+              ? [...fmtJoinCode(code)].map((ch, i) => (
+                  <span
+                    key={i}
+                    className="inline-block animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none"
+                    style={{ animationDelay: `${i * 20}ms` }}
+                    data-join-code-char
+                  >
+                    {ch}
+                  </span>
+                ))
+              : fmtJoinCode(code)}
           </p>
-          <p className="text-sm text-sub">직원에게 이 코드를 알려 주세요</p>
+          {/* ✏️ 정기 개선 2026-12-05 10:36: 방금 바꿨으면 '새 코드를 다시 알려 주세요' (예전 코드는 막혔으니) — 예전: 늘 '직원에게 이 코드를 알려 주세요' */}
+          {justRenewed ? (
+            <p className="text-sm font-semibold text-emerald-700" data-join-code-hint="renewed">
+              새 코드를 다시 알려 주세요
+            </p>
+          ) : (
+            <p className="text-sm text-sub">직원에게 이 코드를 알려 주세요</p>
+          )}
           {/* 버튼 셋 한 줄 (360px에서 '새 코드로 바꾸기'가 아래 줄로 떨어지지 않게 짧게) */}
           <div className="flex flex-wrap gap-2" data-join-tools>
+            {/* ✏️ 정기 개선 2026-12-05 10:36: 방금 바꿨으면 공유 버튼을 파랗게 (다음에 할 일) — 예전: 늘 className="btn-soft btn-sm" */}
             <ShareButton
               title={`${admin.companyName} 관리자 초대`}
               text={`해피워크에서 ${admin.companyName} 관리자로 가입해 주세요.\n회사 코드: ${fmtJoinCode(code)}`}
               path={`/start?tab=join&code=${code}`}
-              className="btn-soft btn-sm"
+              className={justRenewed ? 'btn-primary btn-sm' : 'btn-soft btn-sm'}
             />
             <CopyButton text={fmtJoinCode(code)} label="코드 복사" />
             <form action={renewJoinCode}>
