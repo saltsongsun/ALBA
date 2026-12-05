@@ -135,7 +135,7 @@ const JPEG = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(__dirname, 'f
   if (SHOTS) {
     const s = await page(A, { deviceScaleFactor: 2 })
     await s.goto(`${D}/admin/jobs?tab=past`, { waitUntil: 'networkidle' })
-    await s.addStyleTag({ content: '[data-bottom-nav]{visibility:hidden!important}' })
+    await s.addStyleTag({ content: '[data-bottom-nav],[data-admin-tabbar]{visibility:hidden!important}' })
     await s.locator('[data-jobs-months]').screenshot({ path: `${SHOTS}/490-past-months-report.png` }).catch(() => {})
     await s.context().close()
   }

@@ -17,7 +17,9 @@ import { GroupContact } from '@/components/GroupContact'
 import { fmtDate, kstDate } from '@/lib/time'
 import type { Job, Quote, QuoteRequest, Vendor, VendorPayment } from '@/lib/types'
 import { isUuid } from '@/lib/validate'
-import { lowestQuote, payState } from '@/lib/vendors'
+import { lowestQuote, payState, vatTotal } from '@/lib/vendors' // ✏️ 정기 개선 2026-12-05 17:36: vatTotal (달 합계)
+// ✏️ 정기 개선 2026-12-05 17:36: 지급 완료를 달별로 묶을 때 '2026년 11월' (서류 메뉴·지난 공고와 같은 글자)
+import { monthLabel } from '@/lib/docList'
 import { quoteDue } from '@/lib/due' // ✏️ 정기 개선 2026-11-28 17:36
 // ✏️ 정기 개선 2026-12-04 16:36: 탭 밑줄 미끄러짐
 import TabSlide from '@/components/TabSlide'
@@ -149,6 +151,21 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
         rank[a.st.key] - rank[b.st.key] ||
         (a.st.key === 'paid' ? (b.p.paid_at ?? '').localeCompare(a.p.paid_at ?? '') : (a.p.due_date ?? '9999').localeCompare(b.p.due_date ?? '9999')),
     )
+  // ✏️ 정기 개선 2026-12-05 17:36: '지급 완료'·'전체'에서 지급한 건은 지급한 달별로 묶음 (최근 달부터) · 지급 전 건은 예전처럼 위에 그대로
+  const payOpenRows = payRows.filter(({ st }) => st.key !== 'paid')
+  const payMonths: [string, typeof payRows][] = []
+  {
+    const byMonth = new Map<string, typeof payRows>()
+    for (const r of payRows) {
+      if (r.st.key !== 'paid' || !r.p.paid_at) continue
+      const ym = r.p.paid_at.slice(0, 7)
+      byMonth.set(ym, [...(byMonth.get(ym) ?? []), r])
+    }
+    payMonths.push(...[...byMonth.entries()].sort((x, y) => y[0].localeCompare(x[0])))
+  }
+  const thisMonth = today.slice(0, 7)
+  // 처음엔 최근 달과 세금계산서를 아직 안 받은 건이 있는 달만 펼침 (달이 하나면 펼침) · 주소의 #pay-… 건이 접힌 달에 있으면 HashFocus가 펼침
+  const payMonthOpen = (i: number, list: typeof payRows) => payMonths.length <= 1 || i === 0 || list.some(({ p }) => !p.invoice_at)
   const unpaid = payments.filter((p) => !p.paid_at)
   const overdue = unpaid.filter((p) => p.due_date && p.due_date < today)
   const noInvoice = payments.filter((p) => !p.invoice_at)
@@ -358,7 +375,9 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
               견적을 선정하거나 위에서 직접 등록하면 여기에 올라와요.
             </Empty>
           ) : (
-            payRows.map(({ p, st }) => {
+            // ✏️ 정기 개선 2026-12-05 17:36: 지급 완료 건은 지급한 달별로 묶어 접고 펴기 (아래 data-pay-months) — 카드 모양은 그대로 (예전: payRows.map 한 줄로 쭉)
+            (() => {
+              const payCard = ({ p, st }: (typeof payRows)[number]) => {
               const v = vendorOf.get(p.vendor_id)
               const account = v ? decrypt(v.bank_account_enc) : null
               const job = p.job_id ? jobOf.get(p.job_id) : null
@@ -439,7 +458,56 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
                   </div>
                 </div>
               )
-            })
+              }
+              return (
+                <>
+                  {payOpenRows.map(payCard)}
+                  {payMonths.length > 0 && (
+                    <div className="space-y-5" data-pay-months>
+                      {payMonths.map(([ym, list], i) => {
+                        const sum = list.reduce((s, { p }) => s + (vatTotal(p) ?? 0), 0)
+                        const vatMixed = list.some(({ p }) => !p.vat_included)
+                        const noInv = list.filter(({ p }) => !p.invoice_at).length
+                        return (
+                          // 달마다 접고 펴기: 접으면 '2026년 11월 · 지급 n건 · 합계 · 계산서 n건 안 받음' 한 줄만 (지난 공고·서류 메뉴와 같은 모양)
+                          <details key={ym} open={payMonthOpen(i, list)} className="group/month" data-pay-month={ym}>
+                            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-1 py-1.5 transition-colors duration-200 select-none before:hidden active:bg-bg [&::-webkit-details-marker]:hidden">
+                              {/* 펴면 화살표가 0.2초 돌아감 (움직임 줄이기면 바로) */}
+                              <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition-transform duration-200 group-open/month:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                                <path d="M6 9l6 6 6-6" />
+                              </svg>
+                              <div className="min-w-0 flex-1">
+                                <h2 className="flex items-center gap-1.5 text-[17px] font-bold">
+                                  {monthLabel(ym)}
+                                  {ym === thisMonth && <span className="badge bg-brand-50 text-brand-700">이번 달</span>}
+                                </h2>
+                                {/* 합계는 부가세 포함으로 (별도 건은 10% 더함 · 실제로 나간 돈) · 별도 건이 섞인 달만 '부가세 포함'을 붙임 */}
+                                <p className="text-xs text-sub tabular-nums" data-pay-month-sum>
+                                  <span className="whitespace-nowrap">
+                                    지급 {list.length}건 · <b className="text-ink">{won(sum)}</b>
+                                    {vatMixed && <span className="text-mute"> (부가세 포함)</span>}
+                                  </span>
+                                  {noInv > 0 && (
+                                    <span className="font-semibold whitespace-nowrap text-amber-700" data-pay-month-noinv={noInv}>
+                                      {' '}
+                                      · 계산서 {noInv}건 안 받음
+                                    </span>
+                                  )}
+                                </p>
+                              </div>
+                            </summary>
+                            {/* 펼치면 지급 카드가 0.2초 내려오며 나타남 (움직임 줄이기면 바로) */}
+                            <div className="mt-2 space-y-3 animate-[slide-down_0.2s_ease-out_both]" data-pay-month-list>
+                              {list.map(payCard)}
+                            </div>
+                          </details>
+                        )
+                      })}
+                    </div>
+                  )}
+                </>
+              )
+            })()
           )}
         </div>
       )}
