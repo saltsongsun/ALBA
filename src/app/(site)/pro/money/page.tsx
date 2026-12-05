@@ -13,6 +13,8 @@ import { db } from '@/lib/db'
 // ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
 import ChipInView from '@/components/ChipInView'
 import { ASK_INVOICE, ASK_PAYDUE, invoiceTag } from '@/lib/signals'
+// ✏️ 정기 개선 2026-12-05 20:36: 받은 대금을 달별로 묶을 때 '2026년 11월' (회사 쪽 대금 지급·서류 메뉴와 같은 글자)
+import { monthLabel } from '@/lib/docList'
 
 export const metadata: Metadata = { title: '견적 · 대금' }
 
@@ -229,8 +231,10 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
             <span className="shrink-0 text-xs whitespace-nowrap text-mute">선정되면 여기에</span>
           </p>
         ) : (
-          <div className="card divide-y divide-line py-1">
-            {pays.map((p) => {
+          // ✏️ 정기 개선 2026-12-05 20:36: 받은 대금은 받은 달별로 묶어 접고 펴기 (최근 달부터 · 회사 쪽 '대금 지급'과 같은 모양, 아래 data-money-months)
+          //   받을 대금은 예전처럼 맨 위 카드에 그대로 · 한 줄 모양·글자는 그대로 (예전: 한 카드에 받을 것·받은 것을 이어서, 받은 것은 지급 예정일 오래된 순)
+          (() => {
+            const payRow = (p: (typeof pays)[number]) => {
               // 지급 완료 · n일 지남 · 오늘 지급 · D-n · 협의 중 (짧은 배지 하나로)
               const due = payDue(p.due_date, p.paid_at, today)
               return (
@@ -286,8 +290,66 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
                   </span>
                 </div>
               )
-            })}
-          </div>
+            }
+            // ✏️ 정기 개선 2026-12-05 20:36: 받을 대금(위 카드) · 받은 대금(받은 달별 · 최근 달부터, 달 안에서는 최근에 받은 것부터)
+            const openPays = pays.filter((p) => !p.paid_at)
+            const byMonth = new Map<string, typeof pays>()
+            for (const p of pays) if (p.paid_at) byMonth.set(p.paid_at.slice(0, 7), [...(byMonth.get(p.paid_at.slice(0, 7)) ?? []), p])
+            const months = [...byMonth.entries()]
+              .sort((a, b) => b[0].localeCompare(a[0]))
+              .map(([ym, list]) => [ym, [...list].sort((a, b) => (b.paid_at ?? '').localeCompare(a.paid_at ?? ''))] as const)
+            // 계산서를 아직 알리지 않은 받은 대금 (줄의 '세금계산서 발행 필요 · 알리기'와 같은 기준 · 알렸으면 빼고)
+            const needInvoice = (p: (typeof pays)[number]) => !p.invoice_at && !sent.has(`invoice|${p.company_id}|${invoiceTag(p.title, won(p.amount))}`)
+            const thisMonth = today.slice(0, 7)
+            return (
+              <div className="space-y-4">
+                {openPays.length > 0 && <div className="card divide-y divide-line py-1">{openPays.map(payRow)}</div>}
+                {months.length > 0 && (
+                  <div className="space-y-3" data-money-months>
+                    {months.map(([ym, list], i) => {
+                      const firmsIn = new Set(list.map((p) => p.company_id)).size
+                      const noInv = list.filter(needInvoice).length
+                      return (
+                        // 달마다 접고 펴기: 접으면 '2026년 11월 · 받은 n건 · 합계 · 회사 n곳 · 계산서 발행 필요 n건' 한 줄만
+                        //   펼쳐 두는 달: 달이 하나뿐 · 가장 최근 달 · 계산서를 아직 알리지 않은 건이 있는 달 (할 일이 접혀 숨지 않게)
+                        <details key={ym} open={months.length <= 1 || i === 0 || noInv > 0} className="group/month" data-money-month={ym}>
+                          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-1 py-1.5 transition-colors duration-200 select-none before:hidden active:bg-bg [&::-webkit-details-marker]:hidden">
+                            {/* 펴면 화살표가 0.2초 돌아감 (움직임 줄이기면 바로) */}
+                            <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition-transform duration-200 group-open/month:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                              <path d="M6 9l6 6 6-6" />
+                            </svg>
+                            <div className="min-w-0 flex-1">
+                              <h3 className="flex items-center gap-1.5 text-[15px] font-bold">
+                                {monthLabel(ym)}
+                                {ym === thisMonth && <span className="badge bg-brand-50 text-brand-700">이번 달</span>}
+                              </h3>
+                              {/* 합계는 위 줄들의 금액을 그대로 더한 값 (위 '받은 대금' 칸과 같은 기준) · 여러 회사면 몇 곳인지 */}
+                              <p className="text-xs text-sub tabular-nums" data-money-month-sum>
+                                <span className="whitespace-nowrap">
+                                  받은 {list.length}건 · <b className="text-ink">{won(list.reduce((n, p) => n + p.amount, 0))}</b>
+                                </span>
+                                {!co && firmsIn > 1 && <span className="whitespace-nowrap" data-money-month-firms={firmsIn}> · 회사 {firmsIn}곳</span>}
+                                {noInv > 0 && (
+                                  <span className="font-semibold whitespace-nowrap text-amber-700" data-money-month-noinv={noInv}>
+                                    {' '}
+                                    · 계산서 발행 필요 {noInv}건
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          </summary>
+                          {/* 펼치면 줄들이 0.2초 내려오며 나타남 (움직임 줄이기면 바로) */}
+                          <div className="card mt-2 divide-y divide-line py-1 animate-[slide-down_0.2s_ease-out_both]" data-money-month-list>
+                            {list.map(payRow)}
+                          </div>
+                        </details>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })()
         )}
       </section>
       </>
