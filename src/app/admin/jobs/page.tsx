@@ -17,6 +17,8 @@ import { workOver } from '@/lib/pay'
 import type { Job } from '@/lib/types'
 import { viewStats } from '@/lib/views'
 import SearchInput from '@/components/SearchInput'
+// ✏️ 정기 개선 2026-12-05 13:36: 지난 공고를 달별로 묶을 때 '2026년 11월' (서류 메뉴와 같은 글자)
+import { monthLabel } from '@/lib/docList'
 
 export const metadata: Metadata = { title: '공고' }
 
@@ -120,6 +122,186 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
   // 다 찼는데 모집 중이고 대기자가 남음 → '✓ 다 참' (들어가면 지원자 탭에서 '미선발 알림'이 먼저)
   const fullWait = (j: JobWithAppStatus) => j.status === 'open' && (waitingBy[j.id] ?? 0) > 0 && fullAhead(j)
   const unpaidOf = (id: string) => (unpaid as Record<string, { n: number }>)[id]?.n ?? 0
+  // ✏️ 정기 개선 2026-12-05 13:36: 지난 공고를 달별로 묶고 접기 (서류 메뉴 '달별로 묶고 접기'와 같은 방식 · 사용자 요청 2026-12-05 "여기도 월별 관리")
+  // 공고 시작일의 달 (두 달에 걸친 행사는 시작한 달) · 최근 달부터 · 달 안에서도 최근 공고부터
+  // 예전: 지난 공고 최대 100개를 한 줄로 길게 (몇 월 행사인지 날짜를 하나씩 봐야 했음)
+  const thisMonth = today.slice(0, 7)
+  const pastMonths: [string, JobWithAppStatus[]][] = []
+  if (tab === 'past') {
+    const byMonth = new Map<string, JobWithAppStatus[]>()
+    for (const j of [...jobs].sort((x, y) => y.start_date.localeCompare(x.start_date))) {
+      const ym = j.start_date.slice(0, 7)
+      byMonth.set(ym, [...(byMonth.get(ym) ?? []), j])
+    }
+    pastMonths.push(...[...byMonth.entries()].sort((x, y) => y[0].localeCompare(x[0])))
+  }
+  // 처음엔 가장 최근 달과 '미지급'이 남은 달만 펼침 (달이 하나뿐이거나 찾는 중이면 모두 펼침) — 지난 달은 접혀 한 줄 요약만
+  const monthOpen = (i: number, list: JobWithAppStatus[]) => pastMonths.length <= 1 || !!term || i === 0 || list.some((j) => unpaidOf(j.id) > 0)
+
+  // ✏️ 정기 개선 2026-12-05 13:36: 아래 카드·표를 그대로 함수로 (진행·예정·임시저장은 예전처럼 한 번 · 지난 공고는 달마다 한 번) — 카드·표 내용은 바꾸지 않음
+  const listView = (list: JobWithAppStatus[]) => (
+    <>
+      {/* 휴대폰·태블릿: 카드 (표는 칸이 좁아 글자가 줄마다 꺾이거나 옆으로 넘쳐서 · 사용자 요청 2026-11-17) · 1024px 넘으면 표 */}
+      <div className="stagger space-y-2 lg:hidden">
+        {list.map((j) => {
+          const approved = counts[j.id] ?? 0
+          return (
+            <Link key={j.id} href={`/admin/jobs/${j.id}`} className="card-link block p-4">
+              <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                <span className={`badge ${statusOf(j)[1]}`} data-job-status>{statusOf(j)[0]}</span>
+                {dayTag(j) && (
+                  <span className={`badge ${dayTag(j)![1]}`} data-day-tag>
+                    {dayTag(j)![0]}
+                  </span>
+                )}
+                {/* 인원 다 참 + 대기자 남음: 결과(미선발 알림)를 보낼 차례 — 처음 보일 때 톡 (움직임 줄이기면 끔) */}
+                {fullWait(j) && (
+                  <span className="badge animate-pop bg-emerald-50 text-emerald-700" title="인원이 다 찼어요 · 대기자에게 결과를 알려 주세요" data-job-full>
+                    ✓ 다 참
+                  </span>
+                )}
+                {waitingBy[j.id] > 0 && <span className="badge bg-amber-50 text-amber-700">대기 {waitingBy[j.id]}명</span>}
+                {/* ✏️ 정기 개선 2026-12-02 13:36: 확정된 사람이 있는 진행·예정 공고인데 집결 장소가 비어 있으면 '집결 없음' (공고 화면 '집결 장소가 아직 없어요'와 같은 기준 · 근무가 다 끝났으면 없음 · 0.25초 톡) */}
+                {tab === 'active' && approved > 0 && !j.meeting_point?.trim() && j.status !== 'cancelled' && !workOver(j, j.end_date) && (
+                  <span className="badge animate-pop bg-amber-50 text-amber-700 [animation-duration:250ms] motion-reduce:animate-none" data-job-no-meeting>
+                    집결 없음
+                  </span>
+                )}
+                {unpaidOf(j.id) > 0 && <span className="badge bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
+                {j.event_name && (
+                  <span className="text-xs font-semibold text-mute">
+                    <Hi text={j.event_name} term={term} />
+                  </span>
+                )}
+              </div>
+              <p className="font-bold">
+                {j.audience === 'expert' && <span className="badge mr-1 bg-violet-50 align-middle text-violet-700">🎛️ 전문가</span>}
+                <Hi text={j.title} term={term} />
+              </p>
+              <p className="mt-0.5 text-sm text-sub">
+                {fmtDateRange(j.start_date, j.end_date)} {scheduleText(j)}
+                {/* 장소로 찾았을 때만 장소도 (왜 나왔는지 보이게) */}
+                {term && j.location_name && !hit({ title: j.title, event_name: j.event_name, location_name: null }) && (
+                  <>
+                    {' · '}
+                    <Hi text={j.location_name} term={term} />
+                  </>
+                )}
+              </p>
+              {grossOf(j.id) > 0 && (
+                <p className="mt-0.5 text-sm text-sub tabular-nums" data-job-wage>
+                  지급총액 <b className="text-ink">{won(grossOf(j.id))}</b>
+                  <span className="text-xs text-mute"> (세전 · {wages[j.id].people}명)</span>
+                </p>
+              )}
+              <div className="mt-2 flex items-center gap-2 text-xs text-mute">
+                {headcountTbd(j) ? (
+                  <span className="min-w-0 flex-1 tabular-nums">
+                    확정 <b className="text-ink">{approved}</b>명 · 인원 미정
+                  </span>
+                ) : (
+                  <>
+                    <SlotBar value={approved} max={j.headcount} height="h-1.5" className="min-w-0 flex-1" color={fullAhead(j) ? 'bg-emerald-500' : undefined} />
+                    <span className="shrink-0 tabular-nums">
+                      확정 <b className="text-ink">{approved}</b>/{j.headcount}명
+                    </span>
+                  </>
+                )}
+                <span className="inline-flex shrink-0 items-center gap-1 tabular-nums" title="공고를 확인한 인원 (가입자 + 로그인 안 한 사람)" data-views>
+                  <Icon name="eye" className="text-mute" /> {views[j.id]?.total ?? 0}
+                  {(views[j.id]?.total ?? 0) > 0 && <span className="text-mute">(가입 {views[j.id]?.members ?? 0})</span>}
+                  {(views[j.id]?.live ?? 0) > 0 && (
+                    // 초록 점만 있으면 뜻을 몰라서 '지금 n' (지금 이 공고를 보고 있는 사람)
+                    <b className="ml-1 whitespace-nowrap text-emerald-600" title="지금 이 공고를 보고 있는 사람" data-views-live>
+                      ● 지금 {views[j.id].live}
+                    </b>
+                  )}
+                </span>
+              </div>
+            </Link>
+          )
+        })}
+      </div>
+
+      <div className="card hidden overflow-x-auto p-0 lg:block">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>공고</th>
+              <th>일정</th>
+              <th>확정/모집</th>
+              <th>대기</th>
+              <th>확인</th>
+              <th className="text-right">지급총액</th>
+              <th>상태</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((j) => (
+              <tr key={j.id}>
+                <td>
+                  <Link href={`/admin/jobs/${j.id}`} className="font-semibold hover:text-brand-600">
+                    {j.audience === 'expert' && <span className="badge mr-1 bg-violet-50 text-violet-700">🎛️ 전문가</span>}
+                    <Hi text={j.title} term={term} />
+                  </Link>
+                  {j.event_name && (
+                    <div className="text-xs text-mute">
+                      <Hi text={j.event_name} term={term} />
+                    </div>
+                  )}
+                </td>
+                <td className="whitespace-nowrap">
+                  {fmtDateRange(j.start_date, j.end_date)}
+                  <div className="text-xs text-mute">{scheduleText(j)}</div>
+                </td>
+                <td className="whitespace-nowrap">
+                  <b>{counts[j.id] ?? 0}</b>
+                  {headcountTbd(j) ? ' · 미정' : `/${j.headcount}`}
+                </td>
+                <td className="whitespace-nowrap">
+                  {waitingBy[j.id] ? <span className="badge bg-amber-50 text-amber-700">{waitingBy[j.id]}명</span> : '-'}
+                  {fullWait(j) && (
+                    <span className="badge ml-1 animate-pop bg-emerald-50 text-emerald-700" title="인원이 다 찼어요 · 대기자에게 결과를 알려 주세요" data-job-full>
+                      ✓ 다 참
+                    </span>
+                  )}
+                </td>
+                <td className="whitespace-nowrap tabular-nums" data-views-cell>
+                  {views[j.id]?.total ?? 0}명
+                  {(views[j.id]?.live ?? 0) > 0 && (
+                    <b className="ml-1 text-emerald-600" title="지금 이 공고를 보고 있는 사람" data-views-live>
+                      ● 지금 {views[j.id].live}
+                    </b>
+                  )}
+                  {/* 확인 = 가입자 + 로그인 안 하고 본 사람 (카톡 링크로 보고 가입은 안 한 사람 등) */}
+                  {(views[j.id]?.total ?? 0) > 0 && (
+                    <div className="text-xs text-mute">
+                      가입자 {views[j.id].members}
+                      {views[j.id].total > views[j.id].members && ` · 비회원 ${views[j.id].total - views[j.id].members}`}
+                    </div>
+                  )}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums" data-job-wage-cell>
+                  {grossOf(j.id) > 0 ? (
+                    <>
+                      <b>{won(grossOf(j.id))}</b>
+                      <div className="text-xs text-mute">세전 · {wages[j.id].people}명</div>
+                    </>
+                  ) : (
+                    <span className="text-mute">-</span>
+                  )}
+                </td>
+                <td>
+                  <span className={`badge ${statusOf(j)[1]}`} data-job-status>{statusOf(j)[0]}</span>
+                  {unpaidOf(j.id) > 0 && <span className="badge ml-1 bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
 
   return (
     <div className="space-y-4">
@@ -263,165 +445,55 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
         </div>
       ) : (
         <>
-          {/* 휴대폰·태블릿: 카드 (표는 칸이 좁아 글자가 줄마다 꺾이거나 옆으로 넘쳐서 · 사용자 요청 2026-11-17) · 1024px 넘으면 표 */}
-          <div className="stagger space-y-2 lg:hidden">
-            {jobs.map((j) => {
-              const approved = counts[j.id] ?? 0
-              return (
-                <Link key={j.id} href={`/admin/jobs/${j.id}`} className="card-link block p-4">
-                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                    <span className={`badge ${statusOf(j)[1]}`} data-job-status>{statusOf(j)[0]}</span>
-                    {dayTag(j) && (
-                      <span className={`badge ${dayTag(j)![1]}`} data-day-tag>
-                        {dayTag(j)![0]}
-                      </span>
-                    )}
-                    {/* 인원 다 참 + 대기자 남음: 결과(미선발 알림)를 보낼 차례 — 처음 보일 때 톡 (움직임 줄이기면 끔) */}
-                    {fullWait(j) && (
-                      <span className="badge animate-pop bg-emerald-50 text-emerald-700" title="인원이 다 찼어요 · 대기자에게 결과를 알려 주세요" data-job-full>
-                        ✓ 다 참
-                      </span>
-                    )}
-                    {waitingBy[j.id] > 0 && <span className="badge bg-amber-50 text-amber-700">대기 {waitingBy[j.id]}명</span>}
-                    {/* ✏️ 정기 개선 2026-12-02 13:36: 확정된 사람이 있는 진행·예정 공고인데 집결 장소가 비어 있으면 '집결 없음' (공고 화면 '집결 장소가 아직 없어요'와 같은 기준 · 근무가 다 끝났으면 없음 · 0.25초 톡) */}
-                    {tab === 'active' && approved > 0 && !j.meeting_point?.trim() && j.status !== 'cancelled' && !workOver(j, j.end_date) && (
-                      <span className="badge animate-pop bg-amber-50 text-amber-700 [animation-duration:250ms] motion-reduce:animate-none" data-job-no-meeting>
-                        집결 없음
-                      </span>
-                    )}
-                    {unpaidOf(j.id) > 0 && <span className="badge bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
-                    {j.event_name && (
-                      <span className="text-xs font-semibold text-mute">
-                        <Hi text={j.event_name} term={term} />
-                      </span>
-                    )}
-                  </div>
-                  <p className="font-bold">
-                    {j.audience === 'expert' && <span className="badge mr-1 bg-violet-50 align-middle text-violet-700">🎛️ 전문가</span>}
-                    <Hi text={j.title} term={term} />
-                  </p>
-                  <p className="mt-0.5 text-sm text-sub">
-                    {fmtDateRange(j.start_date, j.end_date)} {scheduleText(j)}
-                    {/* 장소로 찾았을 때만 장소도 (왜 나왔는지 보이게) */}
-                    {term && j.location_name && !hit({ title: j.title, event_name: j.event_name, location_name: null }) && (
-                      <>
-                        {' · '}
-                        <Hi text={j.location_name} term={term} />
-                      </>
-                    )}
-                  </p>
-                  {grossOf(j.id) > 0 && (
-                    <p className="mt-0.5 text-sm text-sub tabular-nums" data-job-wage>
-                      지급총액 <b className="text-ink">{won(grossOf(j.id))}</b>
-                      <span className="text-xs text-mute"> (세전 · {wages[j.id].people}명)</span>
-                    </p>
-                  )}
-                  <div className="mt-2 flex items-center gap-2 text-xs text-mute">
-                    {headcountTbd(j) ? (
-                      <span className="min-w-0 flex-1 tabular-nums">
-                        확정 <b className="text-ink">{approved}</b>명 · 인원 미정
-                      </span>
-                    ) : (
-                      <>
-                        <SlotBar value={approved} max={j.headcount} height="h-1.5" className="min-w-0 flex-1" color={fullAhead(j) ? 'bg-emerald-500' : undefined} />
-                        <span className="shrink-0 tabular-nums">
-                          확정 <b className="text-ink">{approved}</b>/{j.headcount}명
-                        </span>
-                      </>
-                    )}
-                    <span className="inline-flex shrink-0 items-center gap-1 tabular-nums" title="공고를 확인한 인원 (가입자 + 로그인 안 한 사람)" data-views>
-                      <Icon name="eye" className="text-mute" /> {views[j.id]?.total ?? 0}
-                      {(views[j.id]?.total ?? 0) > 0 && <span className="text-mute">(가입 {views[j.id]?.members ?? 0})</span>}
-                      {(views[j.id]?.live ?? 0) > 0 && (
-                        // 초록 점만 있으면 뜻을 몰라서 '지금 n' (지금 이 공고를 보고 있는 사람)
-                        <b className="ml-1 whitespace-nowrap text-emerald-600" title="지금 이 공고를 보고 있는 사람" data-views-live>
-                          ● 지금 {views[j.id].live}
-                        </b>
-                      )}
-                    </span>
-                  </div>
-                </Link>
-              )
-            })}
-          </div>
-
-          <div className="card hidden overflow-x-auto p-0 lg:block">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>공고</th>
-                  <th>일정</th>
-                  <th>확정/모집</th>
-                  <th>대기</th>
-                  <th>확인</th>
-                  <th className="text-right">지급총액</th>
-                  <th>상태</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.map((j) => (
-                  <tr key={j.id}>
-                    <td>
-                      <Link href={`/admin/jobs/${j.id}`} className="font-semibold hover:text-brand-600">
-                        {j.audience === 'expert' && <span className="badge mr-1 bg-violet-50 text-violet-700">🎛️ 전문가</span>}
-                        <Hi text={j.title} term={term} />
-                      </Link>
-                      {j.event_name && (
-                        <div className="text-xs text-mute">
-                          <Hi text={j.event_name} term={term} />
-                        </div>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap">
-                      {fmtDateRange(j.start_date, j.end_date)}
-                      <div className="text-xs text-mute">{scheduleText(j)}</div>
-                    </td>
-                    <td className="whitespace-nowrap">
-                      <b>{counts[j.id] ?? 0}</b>
-                      {headcountTbd(j) ? ' · 미정' : `/${j.headcount}`}
-                    </td>
-                    <td className="whitespace-nowrap">
-                      {waitingBy[j.id] ? <span className="badge bg-amber-50 text-amber-700">{waitingBy[j.id]}명</span> : '-'}
-                      {fullWait(j) && (
-                        <span className="badge ml-1 animate-pop bg-emerald-50 text-emerald-700" title="인원이 다 찼어요 · 대기자에게 결과를 알려 주세요" data-job-full>
-                          ✓ 다 참
-                        </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap tabular-nums" data-views-cell>
-                      {views[j.id]?.total ?? 0}명
-                      {(views[j.id]?.live ?? 0) > 0 && (
-                        <b className="ml-1 text-emerald-600" title="지금 이 공고를 보고 있는 사람" data-views-live>
-                          ● 지금 {views[j.id].live}
-                        </b>
-                      )}
-                      {/* 확인 = 가입자 + 로그인 안 하고 본 사람 (카톡 링크로 보고 가입은 안 한 사람 등) */}
-                      {(views[j.id]?.total ?? 0) > 0 && (
-                        <div className="text-xs text-mute">
-                          가입자 {views[j.id].members}
-                          {views[j.id].total > views[j.id].members && ` · 비회원 ${views[j.id].total - views[j.id].members}`}
-                        </div>
-                      )}
-                    </td>
-                    <td className="text-right whitespace-nowrap tabular-nums" data-job-wage-cell>
-                      {grossOf(j.id) > 0 ? (
-                        <>
-                          <b>{won(grossOf(j.id))}</b>
-                          <div className="text-xs text-mute">세전 · {wages[j.id].people}명</div>
-                        </>
-                      ) : (
-                        <span className="text-mute">-</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`badge ${statusOf(j)[1]}`} data-job-status>{statusOf(j)[0]}</span>
-                      {unpaidOf(j.id) > 0 && <span className="badge ml-1 bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {/* ✏️ 정기 개선 2026-12-05 13:36: 카드·표는 위 listView로 옮김 (내용 그대로) · 지난 공고는 달별로 묶어 접고 펴기
+              예전: 여기에 카드·표를 바로 그림 (지난 공고도 달 구분 없이 한 줄로) */}
+          {tab === 'past' ? (
+            <div className="space-y-5" data-jobs-months>
+              {pastMonths.map(([ym, list], i) => {
+                const gross = list.reduce((s, j) => s + grossOf(j.id), 0)
+                const unpaidN = list.filter((j) => unpaidOf(j.id) > 0).length
+                return (
+                  // 달마다 접고 펴기: 접으면 '2026년 11월 · 공고 n개 · 지급 n원 · 미지급 n건' 한 줄만
+                  <details key={ym} open={monthOpen(i, list)} className="group/month" data-jobs-month={ym}>
+                    <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-1 py-1.5 transition-colors duration-200 select-none before:hidden active:bg-bg [&::-webkit-details-marker]:hidden">
+                      {/* 펴면 화살표가 0.2초 돌아감 (움직임 줄이기면 바로) */}
+                      <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition-transform duration-200 group-open/month:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                      <div className="min-w-0 flex-1">
+                        <h2 className="flex items-center gap-1.5 text-[17px] font-bold">
+                          {monthLabel(ym)}
+                          {ym === thisMonth && <span className="badge bg-brand-50 text-brand-700">이번 달</span>}
+                        </h2>
+                        {/* 좁은 화면에서 줄이 바뀌어도 '지급 1,200,000원'처럼 한 덩어리는 끊기지 않게 */}
+                        <p className="text-xs text-sub tabular-nums" data-jobs-month-sum>
+                          <span className="whitespace-nowrap">공고 {list.length}개</span>
+                          {gross > 0 && (
+                            <span className="whitespace-nowrap">
+                              {' '}
+                              · 지급 <b className="text-ink">{won(gross)}</b>
+                            </span>
+                          )}
+                          {unpaidN > 0 && (
+                            <span className="font-semibold whitespace-nowrap text-rose-600" data-jobs-month-unpaid={unpaidN}>
+                              {' '}
+                              · 미지급 {unpaidN}건
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    </summary>
+                    {/* 펼치면 공고 카드가 0.2초 내려오며 나타남 (움직임 줄이기면 바로) */}
+                    <div className="mt-2 animate-[slide-down_0.2s_ease-out_both]" data-jobs-month-list>
+                      {listView(list)}
+                    </div>
+                  </details>
+                )
+              })}
+            </div>
+          ) : (
+            listView(jobs)
+          )}
           {/* 지난 공고가 더 있음: 한 줄씩 짧게 (360px에서 어색하게 끊기지 않게) */}
           {pastMore && (
             <p className="text-center text-xs text-mute" data-past-more>
