@@ -8,7 +8,7 @@ import Icon from '@/components/Icon'
 import { SubmitButton } from '@/components/ui'
 import { db, must } from '@/lib/db'
 import { templateJobCounts } from '@/lib/templateUse'
-import { companyDocs, DOC_KIND_LABEL, DOC_LIMIT, filterQuery, parseDocFilter, type DocFilter, type DocRow } from '@/lib/docList'
+import { companyDocs, DOC_KIND_LABEL, DOC_LIMIT, docMonth, filterQuery, monthLabel, parseDocFilter, type DocFilter, type DocRow } from '@/lib/docList'
 import { requireAdmin } from '@/lib/session'
 import { fmtDate, fmtDateRange, kstDate, kstDateTime } from '@/lib/time'
 import type { DocTemplate } from '@/lib/types'
@@ -88,9 +88,21 @@ async function Signed({ companyId, f }: { companyId: string; f: DocFilter }) {
   // '서명 대기'만 볼 때: 근무가 이미 시작된 공고 묶음을 맨 위로 (가장 급한 것부터 · 나머지 순서는 그대로)
   const entries = [...groups.entries()]
   if (f.status === 'pending') entries.sort((x, y) => Number(y[1].some(late)) - Number(x[1].some(late)))
-  const filtered = !!(f.q || f.job || f.status || f.kind)
+  const filtered = !!(f.q || f.job || f.status || f.kind || f.month)
   // 공고 묶음은 처음엔 접어 둠 (공고가 하나뿐이거나 이름·공고로 찾는 중이면 펼침)
   const openAll = groups.size <= 1 || !!(f.q || f.job)
+  // 달별로 한 번 더 묶기 (공고 시작일의 달 · 최근 달부터 · 달 안의 공고 순서는 그대로) — 사용자 요청 2026-12-02 '월별 관리 + 접어 두기'
+  const thisMonth = today.slice(0, 7)
+  const byMonth = new Map<string, [string, DocRow[]][]>()
+  for (const e of entries) {
+    const ym = docMonth(e[1][0])
+    byMonth.set(ym, [...(byMonth.get(ym) ?? []), e])
+  }
+  const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+  // 이번 달·다가올 달, 그리고 '근무 시작됐는데 서명 안 함'이 있는 달은 펼치고 지난 달은 접어 둠
+  // (달이 하나뿐이거나, 이름·공고·달로 찾는 중이거나, 서명 대기만 볼 때는 모두 펼침)
+  const monthOpen = (ym: string, jobs: [string, DocRow[]][]) =>
+    months.length <= 1 || !!(f.q || f.job || f.month) || f.status === 'pending' || ym >= thisMonth || jobs.some(([, l]) => l.some(late))
   const total = (f.status ? base.filter((d) => d.status === f.status) : base.filter((d) => d.status !== 'void')).length
 
   // 서류를 한 번도 받은 적 없는 회사 (새 회사): 빈 찾기 칸·고르기·0개 칩 대신 다음에 할 일 하나만
@@ -175,115 +187,152 @@ async function Signed({ companyId, f }: { companyId: string; f: DocFilter }) {
           )}
           {total > DOC_LIMIT && <p className="text-xs text-mute">최근 {DOC_LIMIT}건만 보여요. 공고나 이름으로 좁혀 보세요.</p>}
           {/* 거르기(상태·공고·종류·찾기)를 바꾸면 목록이 살짝 올라옴 (0.25초 · 움직임 줄이기면 바로) */}
-          <div key={filterQuery(f)} className="animate-[rise_0.25s_var(--ease-spring)_both] space-y-3" data-docs-list>
-            {entries.map(([jobId, list]) => {
-              const job = list[0].job
+          <div key={filterQuery(f)} className="animate-[rise_0.25s_var(--ease-spring)_both] space-y-5" data-docs-list>
+            {months.map(([ym, monthJobs]) => {
+              const docs = monthJobs.flatMap(([, l]) => l)
+              const signed = docs.filter((d) => d.status === 'signed').length
+              const waiting = docs.filter((d) => d.status === 'pending').length
+              const lateN = docs.filter(late).length
+              const changed = docs.filter(stale).length
               return (
-                <details key={jobId} open={openAll} className="group card overflow-hidden p-0" data-docs-job={jobId}>
-                  {/* 공고(프로젝트)마다 접고 펴기: 접으면 공고 이름·건수·PDF만 */}
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 before:hidden group-open:border-b group-open:border-line [&::-webkit-details-marker]:hidden">
-                    <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                // 달마다 접고 펴기: 접으면 '2026년 11월 · 공고 n개 · n건 · 서명 n'과 그 달 PDF만
+                <details key={ym} open={monthOpen(ym, monthJobs)} className="group/month" data-docs-month={ym}>
+                  <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-1 py-1.5 select-none before:hidden active:bg-bg [&::-webkit-details-marker]:hidden">
+                    <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition group-open/month:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
                       <path d="M6 9l6 6 6-6" />
                     </svg>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-bold">{job?.title ?? '(지운 공고)'}</p>
-                      <p className="text-xs text-sub tabular-nums">
-                        {job ? fmtDateRange(job.start_date, job.end_date) : ''} · {list.length}건
-                        {(() => {
-                          const signed = list.filter((d) => d.status === 'signed').length
-                          const waiting = list.filter((d) => d.status === 'pending').length
-                          const lateN = list.filter(late).length
-                          const changed = list.filter(stale).length
-                          return (
-                            <>
-                              {/* 좁은 화면에서 줄이 바뀌어도 '일정 바뀜 1'처럼 한 덩어리는 끊기지 않게 */}
-                              {signed > 0 && <span className="whitespace-nowrap text-emerald-700"> · 서명 {signed}</span>}
-                              {waiting > 0 && (
-                                <span className={`font-semibold whitespace-nowrap ${lateN > 0 ? 'text-rose-600' : 'text-amber-700'}`} data-docs-job-waiting={lateN > 0 ? 'late' : 'wait'}>
-                                  {' '}
-                                  · 대기 {waiting}
-                                </span>
-                              )}
-                              {changed > 0 && (
-                                <span className="font-semibold whitespace-nowrap text-amber-700" data-docs-job-stale={changed}>
-                                  {' '}
-                                  · 일정 바뀜 {changed}
-                                </span>
-                              )}
-                            </>
-                          )
-                        })()}
+                      <h2 className="flex items-center gap-1.5 text-[17px] font-bold">
+                        {monthLabel(ym)}
+                        {ym === thisMonth && <span className="badge bg-brand-50 text-brand-700">이번 달</span>}
+                      </h2>
+                      <p className="text-xs text-sub tabular-nums" data-docs-month-sum>
+                        공고 {monthJobs.length}개 · {docs.length}건
+                        {signed > 0 && <span className="whitespace-nowrap text-emerald-700"> · 서명 {signed}</span>}
+                        {waiting > 0 && <span className={`font-semibold whitespace-nowrap ${lateN > 0 ? 'text-rose-600' : 'text-amber-700'}`}> · 대기 {waiting}</span>}
+                        {changed > 0 && <span className="font-semibold whitespace-nowrap text-amber-700"> · 일정 바뀜 {changed}</span>}
                       </p>
                     </div>
-                    {f.status === 'pending' ? (
-                      // 서명 대기만 볼 때: PDF 대신 그 공고 서류 탭 '서명 안 한 n명'으로 (앱 알림 버튼이 번쩍)
-                      job && (
-                        <Link href={`/admin/jobs/${jobId}?tab=docs#unsigned`} className="chip h-8 shrink-0 bg-amber-50 px-3 text-xs font-bold text-amber-800" data-docs-job-nudge>
-                          서명 요청 ›
-                        </Link>
-                      )
-                    ) : (
-                      list.length > 1 && (
-                        <a href={`/admin/docs/pdf${filterQuery({ ...f, job: jobId })}`} download className="chip h-8 shrink-0 px-3 text-xs" data-docs-job-pdf>
-                          <Icon name="printer" /> PDF
-                        </a>
-                      )
+                    {/* 그 달 서류를 한 PDF로 (서명 대기만 볼 때는 뺌 · 한 번에 300건까지) */}
+                    {f.status !== 'pending' && docs.length > 1 && docs.length <= 300 && (
+                      <a href={`/admin/docs/pdf${filterQuery({ ...f, month: ym })}`} download className="chip h-8 shrink-0 px-3 text-xs" data-docs-month-pdf data-track="서류 PDF 한 달">
+                        <Icon name="printer" /> {Number(ym.slice(5))}월 PDF
+                      </a>
                     )}
                   </summary>
-                  {/* 펼치면 서류 줄이 0.2초 내려오며 나타남 (움직임 줄이기면 바로) */}
-                  <ul className="animate-[slide-down_0.2s_ease-out_both] divide-y divide-line" data-docs-job-list>
-                    {list.map((d) => (
-                      <li key={d.id} className="flex items-center gap-2 px-4 py-3" data-doc-row={d.id}>
-                        <div className="min-w-0 flex-1">
-                          <p className="flex min-w-0 items-center gap-1.5">
-                            <span className="truncate font-semibold">{d.worker?.name ?? '(탈퇴)'}</span>
-                            <span className="truncate text-sm text-sub">{d.title}</span>
-                          </p>
-                          <p className="text-xs">
-                            {d.status === 'signed' ? (
-                              <>
-                                <span className="text-emerald-700">✓ 서명 {d.signed_at ? kstDateTime(d.signed_at) : ''}</span>
-                                {stale(d) && (
-                                  <Link href={`/admin/jobs/${d.job_id}?tab=docs#doc-stale`} className="ml-1.5 font-semibold whitespace-nowrap text-amber-700 underline" data-doc-row-stale>
-                                    일정 바뀜 ›
-                                  </Link>
-                                )}
-                              </>
-                            ) : late(d) ? (
-                              // 근무가 시작됐는데 서명 전: 빨갛게 + 눌러서 그 공고 서류 탭 '서명 안 한 사람' (앱 알림 버튼이 번쩍)
-                              <Link href={`/admin/jobs/${d.job_id}?tab=docs#unsigned`} className="tap font-semibold whitespace-nowrap text-rose-600" data-doc-row-late>
-                                서명 안 함 · {d.job!.end_date < today ? '근무 끝남' : '근무 시작됨'} ›
-                              </Link>
-                            ) : d.status === 'pending' ? (
-                              <span className="font-semibold text-amber-700">서명 대기 · 요청 {fmtDate(kstDate(d.created_at))}</span>
+                  <div className="mt-2 animate-[slide-down_0.2s_ease-out_both] space-y-3" data-docs-month-list>
+                    {monthJobs.map(([jobId, list]) => {
+                      const job = list[0].job
+                      return (
+                        <details key={jobId} open={openAll} className="group card overflow-hidden p-0" data-docs-job={jobId}>
+                          {/* 공고(프로젝트)마다 접고 펴기: 접으면 공고 이름·건수·PDF만 */}
+                          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 before:hidden group-open:border-b group-open:border-line [&::-webkit-details-marker]:hidden">
+                            <svg viewBox="0 0 24 24" className="size-4 shrink-0 -rotate-90 text-mute transition group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                              <path d="M6 9l6 6 6-6" />
+                            </svg>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-bold">{job?.title ?? '(지운 공고)'}</p>
+                              <p className="text-xs text-sub tabular-nums">
+                                {job ? fmtDateRange(job.start_date, job.end_date) : ''} · {list.length}건
+                                {(() => {
+                                  const signed = list.filter((d) => d.status === 'signed').length
+                                  const waiting = list.filter((d) => d.status === 'pending').length
+                                  const lateN = list.filter(late).length
+                                  const changed = list.filter(stale).length
+                                  return (
+                                    <>
+                                      {/* 좁은 화면에서 줄이 바뀌어도 '일정 바뀜 1'처럼 한 덩어리는 끊기지 않게 */}
+                                      {signed > 0 && <span className="whitespace-nowrap text-emerald-700"> · 서명 {signed}</span>}
+                                      {waiting > 0 && (
+                                        <span className={`font-semibold whitespace-nowrap ${lateN > 0 ? 'text-rose-600' : 'text-amber-700'}`} data-docs-job-waiting={lateN > 0 ? 'late' : 'wait'}>
+                                          {' '}
+                                          · 대기 {waiting}
+                                        </span>
+                                      )}
+                                      {changed > 0 && (
+                                        <span className="font-semibold whitespace-nowrap text-amber-700" data-docs-job-stale={changed}>
+                                          {' '}
+                                          · 일정 바뀜 {changed}
+                                        </span>
+                                      )}
+                                    </>
+                                  )
+                                })()}
+                              </p>
+                            </div>
+                            {f.status === 'pending' ? (
+                              // 서명 대기만 볼 때: PDF 대신 그 공고 서류 탭 '서명 안 한 n명'으로 (앱 알림 버튼이 번쩍)
+                              job && (
+                                <Link href={`/admin/jobs/${jobId}?tab=docs#unsigned`} className="chip h-8 shrink-0 bg-amber-50 px-3 text-xs font-bold text-amber-800" data-docs-job-nudge>
+                                  서명 요청 ›
+                                </Link>
+                              )
                             ) : (
-                              <span className="text-mute">무효</span>
+                              list.length > 1 && (
+                                <a href={`/admin/docs/pdf${filterQuery({ ...f, job: jobId })}`} download className="chip h-8 shrink-0 px-3 text-xs" data-docs-job-pdf>
+                                  <Icon name="printer" /> PDF
+                                </a>
+                              )
                             )}
-                          </p>
-                        </div>
-                        {/* ✏️ 정기 개선 2026-11-29 20:36: 근무가 시작됐는데 서명 전이면 바로 전화 (현장에서 서명을 부탁하기 쉽게 · 톡 0.25초 · 움직임 줄이기면 없음) */}
-                        {late(d) && d.worker?.phone && (
-                          <a
-                            href={`tel:${d.worker.phone}`}
-                            className="chip h-8 shrink-0 animate-pop px-3 text-xs font-bold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none"
-                            aria-label={`${d.worker.name}에게 전화`}
-                            data-doc-row-call
-                          >
-                            <Icon name="phone" /> 전화
-                          </a>
-                        )}
-                        <Link href={`/docs/${d.id}`} className="chip h-8 shrink-0 px-3 text-xs">
-                          보기
-                        </Link>
-                        {/* 서명 전 서류는 PDF 대신 보기만 (받을 서류라 인쇄할 일이 거의 없음) */}
-                        {d.status !== 'pending' && (
-                          <a href={`/admin/docs/pdf?id=${d.id}`} download className="chip h-8 shrink-0 px-3 text-xs font-bold text-brand-700" data-doc-pdf data-track="서류 PDF 한 건">
-                            PDF
-                          </a>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                          </summary>
+                          {/* 펼치면 서류 줄이 0.2초 내려오며 나타남 (움직임 줄이기면 바로) */}
+                          <ul className="animate-[slide-down_0.2s_ease-out_both] divide-y divide-line" data-docs-job-list>
+                            {list.map((d) => (
+                              <li key={d.id} className="flex items-center gap-2 px-4 py-3" data-doc-row={d.id}>
+                                <div className="min-w-0 flex-1">
+                                  <p className="flex min-w-0 items-center gap-1.5">
+                                    <span className="truncate font-semibold">{d.worker?.name ?? '(탈퇴)'}</span>
+                                    <span className="truncate text-sm text-sub">{d.title}</span>
+                                  </p>
+                                  <p className="text-xs">
+                                    {d.status === 'signed' ? (
+                                      <>
+                                        <span className="text-emerald-700">✓ 서명 {d.signed_at ? kstDateTime(d.signed_at) : ''}</span>
+                                        {stale(d) && (
+                                          <Link href={`/admin/jobs/${d.job_id}?tab=docs#doc-stale`} className="ml-1.5 font-semibold whitespace-nowrap text-amber-700 underline" data-doc-row-stale>
+                                            일정 바뀜 ›
+                                          </Link>
+                                        )}
+                                      </>
+                                    ) : late(d) ? (
+                                      // 근무가 시작됐는데 서명 전: 빨갛게 + 눌러서 그 공고 서류 탭 '서명 안 한 사람' (앱 알림 버튼이 번쩍)
+                                      <Link href={`/admin/jobs/${d.job_id}?tab=docs#unsigned`} className="tap font-semibold whitespace-nowrap text-rose-600" data-doc-row-late>
+                                        서명 안 함 · {d.job!.end_date < today ? '근무 끝남' : '근무 시작됨'} ›
+                                      </Link>
+                                    ) : d.status === 'pending' ? (
+                                      <span className="font-semibold text-amber-700">서명 대기 · 요청 {fmtDate(kstDate(d.created_at))}</span>
+                                    ) : (
+                                      <span className="text-mute">무효</span>
+                                    )}
+                                  </p>
+                                </div>
+                                {/* ✏️ 정기 개선 2026-11-29 20:36: 근무가 시작됐는데 서명 전이면 바로 전화 (현장에서 서명을 부탁하기 쉽게 · 톡 0.25초 · 움직임 줄이기면 없음) */}
+                                {late(d) && d.worker?.phone && (
+                                  <a
+                                    href={`tel:${d.worker.phone}`}
+                                    className="chip h-8 shrink-0 animate-pop px-3 text-xs font-bold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none"
+                                    aria-label={`${d.worker.name}에게 전화`}
+                                    data-doc-row-call
+                                  >
+                                    <Icon name="phone" /> 전화
+                                  </a>
+                                )}
+                                <Link href={`/docs/${d.id}`} className="chip h-8 shrink-0 px-3 text-xs">
+                                  보기
+                                </Link>
+                                {/* 서명 전 서류는 PDF 대신 보기만 (받을 서류라 인쇄할 일이 거의 없음) */}
+                                {d.status !== 'pending' && (
+                                  <a href={`/admin/docs/pdf?id=${d.id}`} download className="chip h-8 shrink-0 px-3 text-xs font-bold text-brand-700" data-doc-pdf data-track="서류 PDF 한 건">
+                                    PDF
+                                  </a>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )
+                    })}
+                  </div>
                 </details>
               )
             })}

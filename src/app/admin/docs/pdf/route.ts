@@ -1,5 +1,5 @@
 import { audit } from '@/lib/data'
-import { companyDocs, docsForPdf, DOC_KIND_LABEL, parseDocFilter } from '@/lib/docList'
+import { companyDocs, docsForPdf, DOC_KIND_LABEL, monthLabel, parseDocFilter } from '@/lib/docList'
 import { docsToPdf, pdfResponse } from '@/lib/docPdf'
 import { overLimit } from '@/lib/ratelimit'
 import { getUser, requireAdmin } from '@/lib/session'
@@ -14,7 +14,7 @@ const text = (msg: string, status: number) => new Response(msg, { status, header
 /**
  * 관리자: 서류를 PDF로 내려받기 (인쇄·보관용)
  * - ?id=… (여러 번 가능): 고른 서류만
- * - 그 밖: '서류' 메뉴와 같은 거르기(q·job·status·kind)로 보이는 서류를 한 파일로 (서류마다 새 쪽)
+ * - 그 밖: '서류' 메뉴와 같은 거르기(q·job·status·kind·month)로 보이는 서류를 한 파일로 (서류마다 새 쪽)
  * 이 회사 서류만 · 내려받기 기록을 남김 · 계정이 털려도 마구 빼 가지 못하게 횟수 제한
  */
 export async function GET(req: Request) {
@@ -34,7 +34,12 @@ export async function GET(req: Request) {
     const { rows } = await companyDocs(admin.companyId, filter)
     if (rows.length > MAX) return text(`한 번에 ${MAX}건까지 받을 수 있어요. 공고나 상태로 좁혀 주세요.`, 400)
     ids = rows.map((r) => r.id)
-    label = [rows.find((r) => r.job_id === filter.job)?.job?.title, filter.kind ? DOC_KIND_LABEL[filter.kind] : null, filter.status === 'signed' ? '서명 완료' : filter.status === 'pending' ? '서명 대기' : null]
+    label = [
+      filter.month ? monthLabel(filter.month) : null,
+      rows.find((r) => r.job_id === filter.job)?.job?.title,
+      filter.kind ? DOC_KIND_LABEL[filter.kind] : null,
+      filter.status === 'signed' ? '서명 완료' : filter.status === 'pending' ? '서명 대기' : null,
+    ]
       .filter(Boolean)
       .join('_')
   }

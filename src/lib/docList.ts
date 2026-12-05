@@ -4,6 +4,7 @@ import { byIds, db } from './db'
 import { buildDocVars, renderTemplate, type DocPerson } from './docs'
 import type { PdfDoc } from './docPdf'
 import { phoneFmt } from './format'
+import { kstDate } from './time'
 import type { CompanySnapshot, DocKind, DocTemplate, Job, Settings, SignedDoc } from './types'
 import { isUuid } from './validate'
 import { lastChangesForJobs } from './nudge'
@@ -15,7 +16,8 @@ import { lastChangesForJobs } from './nudge'
 
 export const DOC_KIND_LABEL: Record<DocKind, string> = { contract: '근로계약서', service: '용역계약서', pledge: '서약서', consent: '동의서', other: '기타' }
 
-export type DocFilter = { q: string; job: string | null; status: 'signed' | 'pending' | 'void' | null; kind: DocKind | null }
+/** month: 'YYYY-MM' — 공고 시작일이 그 달인 서류만 (달마다 PDF로 묶을 때) */
+export type DocFilter = { q: string; job: string | null; status: 'signed' | 'pending' | 'void' | null; kind: DocKind | null; month: string | null }
 
 export function parseDocFilter(sp: Record<string, string | string[] | undefined> | URLSearchParams): DocFilter {
   const get = (k: string) => {
@@ -25,11 +27,13 @@ export function parseDocFilter(sp: Record<string, string | string[] | undefined>
   const status = get('status')
   const kind = get('kind')
   const job = get('job')
+  const month = get('month')
   return {
     q: (get('q') ?? '').trim().slice(0, 40),
     job: job && isUuid(job) ? job : null,
     status: status === 'signed' || status === 'pending' || status === 'void' ? status : null,
     kind: kind && kind in DOC_KIND_LABEL ? (kind as DocKind) : null,
+    month: month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : null,
   }
 }
 
@@ -40,6 +44,7 @@ export function filterQuery(f: DocFilter, extra: Record<string, string> = {}): s
   if (f.job) p.set('job', f.job)
   if (f.status) p.set('status', f.status)
   if (f.kind) p.set('kind', f.kind)
+  if (f.month) p.set('month', f.month)
   for (const [k, v] of Object.entries(extra)) p.set(k, v)
   const s = p.toString()
   return s ? `?${s}` : ''
@@ -51,6 +56,19 @@ export type DocRow = Pick<SignedDoc, 'id' | 'job_id' | 'user_id' | 'kind' | 'tit
 }
 
 export const DOC_LIMIT = 500
+
+/**
+ * 서류가 속한 달 'YYYY-MM': 공고 시작일의 달 (두 달에 걸친 행사는 시작한 달)
+ * 공고를 지웠으면 서명한 달(아직이면 요청한 달)
+ */
+export function docMonth(d: Pick<DocRow, 'job' | 'signed_at' | 'created_at'>): string {
+  return d.job?.start_date.slice(0, 7) ?? kstDate(d.signed_at ?? d.created_at).slice(0, 7)
+}
+
+/** 'YYYY-MM' → '2026년 12월' */
+export function monthLabel(ym: string): string {
+  return `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`
+}
 
 /** 이 회사 서류 (최근 것부터) · 무효 서류는 '무효'를 고를 때만 */
 export async function companyDocs(
@@ -85,6 +103,7 @@ export async function companyDocs(
   const base = all.filter(
     (d) =>
       (!f.kind || d.kind === f.kind) &&
+      (!f.month || docMonth(d) === f.month) &&
       (!low ||
         d.title.toLowerCase().includes(low) ||
         (d.worker?.name ?? '').toLowerCase().includes(low) ||
