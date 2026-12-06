@@ -21,6 +21,13 @@ import { plainBody } from '@/lib/stickers'
 import { fmtDate, kstDate, kstTime } from '@/lib/time'
 import ChatClock from '@/components/ChatClock'
 import { isPro } from '@/lib/members'
+// ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 답 (공고에 적힌 쉬는 시간·식사·주차·집결·현장 담당·정산 예정일)
+import type { QuickAnswer } from '@/components/ChatComposer'
+import type { JobCondition } from '@/lib/types'
+import { siteConditions } from '@/lib/conditions'
+import { paydayLabel } from '@/lib/payday'
+import { workerPaydays } from '@/lib/worker-payday'
+import { shows } from '@/lib/jobFields'
 
 export const metadata: Metadata = { title: '문의' }
 
@@ -215,13 +222,31 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
     companyId && !support(companyId)
       ? await db()
           .from('applications')
-          .select('job:jobs(id, title, company_id, start_date, end_date, start_time, status, meeting_point, dress_code, supplies)')
+          // ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 답(아래 quickAnswers)에 쓰려고 근무 조건·지급일·현장 담당 칸을 함께 읽음
+          //   (예전: 'job:jobs(id, title, company_id, start_date, end_date, start_time, status, meeting_point, dress_code, supplies)')
+          .select('job:jobs(id, title, company_id, start_date, end_date, start_time, status, meeting_point, dress_code, supplies, conditions, pay_day, manager_name, manager_phone)')
           .eq('user_id', user.id)
           .eq('status', 'approved')
           .then(
             (r) =>
               ((r.data ?? []) as unknown as {
-                job: { id: string; title: string; company_id: string; start_date: string; end_date: string; start_time: string; status: string; meeting_point: string | null; dress_code: string | null; supplies: string | null } | null
+                job: {
+                  id: string
+                  title: string
+                  company_id: string
+                  start_date: string
+                  end_date: string
+                  start_time: string
+                  status: string
+                  meeting_point: string | null
+                  dress_code: string | null
+                  supplies: string | null
+                  // ✏️ 정기 개선 2026-12-06 14:35 (예전: 위 열 칸만)
+                  conditions: JobCondition[] | null
+                  pay_day: string | null
+                  manager_name: string | null
+                  manager_phone: string | null
+                } | null
               }[])
                 .map((a) => a.job)
                 .filter((j): j is NonNullable<typeof j> => !!j && j.company_id === companyId && j.status !== 'cancelled' && j.end_date >= kstDate())
@@ -237,6 +262,29 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
       ].filter((x): x is { k: string; v: string } => !!x)
     : []
   const quickDay = dayNow === 'working' ? QUICK_WORKING : dayNow === 'done' ? QUICK_DONE : QUICK_DAY
+  // ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 중 공고에 답이 적힌 것 → 누르면 입력칸 위에 그 답을 먼저 보여 줌 (알았으면 안 보내도 되게)
+  //   이 대화 회사의 공고만: 문의하려고 연 공고(job · 공고 화면에 보이는 칸만) 또는 이 회사에서 확정된 내 다음 근무(nextHere)
+  //   담당자가 적은 글 그대로 (계산하지 않음) · 정산 예정일은 담당자가 알린 날이 있으면 그 날 (이 회사 문의함 글만 읽음)
+  const factJob = job && companyId && job.company_id === companyId ? job : nextHere
+  const quickAnswers: Record<string, QuickAnswer> = {}
+  if (factJob && companyId && !support(companyId)) {
+    const at = factJob === nextHere ? `${fmtDate(factJob.start_date)} 근무` : undefined
+    const { brk, meal } = siteConditions(factJob.conditions)
+    const park = (factJob.conditions ?? []).find((c) => /주차/.test(c.label ?? '') && c.value?.trim())
+    if (brk) quickAnswers['쉬는 시간이 언제인가요?'] = { k: '쉬는 시간', v: brk.value.trim(), at }
+    if (meal) quickAnswers['식사가 제공되나요?'] = { k: meal.label.trim(), v: meal.value.trim(), at }
+    if (park) quickAnswers['주차할 수 있나요?'] = { k: '주차', v: park.value.trim(), at }
+    if (factJob.meeting_point?.trim()) quickAnswers['집결 장소가 어디인가요?'] = { k: '집결 장소', v: factJob.meeting_point.trim(), at }
+    if (factJob.manager_phone) quickAnswers['현장 담당자를 못 찾겠어요.'] = { k: '현장 담당', v: factJob.manager_name?.trim() || '담당자', tel: factJob.manager_phone, at }
+    // 내 근무(확정)는 내 근무 홈과 같은 말 · 보고 있는 공고는 공고 화면처럼 '지급일'을 숨긴 공고면 답하지 않음 (jobs.hidden_fields)
+    const payLabel =
+      factJob === nextHere
+        ? (await workerPaydays(user.id, companyId).catch(() => null))?.label(factJob)
+        : job && shows(job, 'pay_day')
+          ? paydayLabel(factJob.pay_day, factJob.end_date)
+          : null
+    if (payLabel) quickAnswers['급여 지급일이 언제인가요?'] = { k: '정산 예정일', v: payLabel, at }
+  }
   // 이 회사에서 받을 내 대금이면: '세금계산서를 보냈어요. 개막식 음향 · 1,500,000원'을 첫 빠른 답장으로
   const askPay = payId && companyId ? (await partnerPayments(user.id).catch(() => [])).find((x) => x.id === payId && x.company_id === companyId) : null
   const invoiceAsk = askPay && sp.ask === 'invoice' && !askPay.invoice_at ? `${ASK_INVOICE} ${invoiceTag(askPay.title, won(askPay.amount))}` : null
@@ -333,6 +381,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
         <ChatComposer
           action={sendInquiry.bind(null, companyId ?? '', job?.id ?? null)}
           placeholder={support(companyId) ? '고객센터에 보낼 내용' : '담당자에게 보낼 내용'}
+          answers={quickAnswers /* ✏️ 정기 개선 2026-12-06 14:35 */}
           quickReplies={paydueAsk ? [paydueAsk] : invoiceAsk ? [invoiceAsk] : noEndAsk ? [noEndAsk, ...QUICK_DONE] : askInfo ? [ASK_INFO, ...(support(companyId) ? QUICK_SUPPORT : QUICK_DAY).filter((q) => !q.startsWith('계좌·전화번호'))] : askMissed ? [ASK_MISSED, ...QUICK_DAY] : askDocs && job ? [ASK_DOCS, ...QUICK_JOB.filter((q) => q !== '아직 지원할 수 있나요?')] : askPayLate ? [ASK_PAYLATE, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askConfirm && job ? QUICK_WAIT : job ? QUICK_JOB : support(companyId) ? QUICK_SUPPORT : onlyWaiting ? QUICK_WAIT : quickDay}
           context={
             job && (

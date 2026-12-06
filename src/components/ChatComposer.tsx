@@ -8,6 +8,7 @@ import { buttonToken, type ChatButton } from '@/lib/chatButtons'
 import Icon from './Icon'
 import StickerPicker, { StickerToggle } from './StickerPicker'
 import { FormMessage, haptic, keepInputs } from './ui'
+import { phoneFmt } from '@/lib/format' // ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 답의 현장 담당 번호
 
 function SendButton() {
   const { pending } = useFormStatus()
@@ -41,6 +42,12 @@ const DRAFT_TTL = 30 * 60_000
 /** 이보다 긴 첫 빠른 답장(준비해 둔 글)은 칩 줄 위에 한 줄 전체로 (360px 칩 줄에서 뒤가 잘리지 않게) */
 const LEAD_MIN = 20
 
+/**
+ * ✏️ 정기 개선 2026-12-06 14:35 (새로 추가 · 예전: 없음)
+ * 빠른 질문에 공고가 이미 답하고 있으면 (근무자 문의): k = 무엇 ('쉬는 시간') · v = 공고에 적힌 글 그대로 · tel = 전화 · at = 어느 근무 ('12/6(일) 근무')
+ */
+export type QuickAnswer = { k: string; v: string; tel?: string; at?: string }
+
 export default function ChatComposer({
   action,
   placeholder,
@@ -50,7 +57,10 @@ export default function ChatComposer({
   mentions,
   buttons,
   leadNote,
+  answers,
 }: {
+  /** ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 글 → 공고에 적힌 답 (누르면 입력칸 위에 먼저 보여 줌) */
+  answers?: Record<string, QuickAnswer>
   action: (state: FormState, form: FormData) => Promise<FormState>
   placeholder: string
   quickReplies?: string[]
@@ -239,6 +249,32 @@ export default function ChatComposer({
   // ✏️ 정기 개선 2026-12-01 23:36: 출처 한마디(leadNote)가 있는 제안 답장은 짧아도 위에 한 줄로
   const lead = quickReplies[0] && (quickReplies[0].length > LEAD_MIN || !!leadNote) ? quickReplies[0] : null
   const rest = lead ? quickReplies.slice(1) : quickReplies
+  // ✏️ 정기 개선 2026-12-06 14:35: 공고에 답이 있는 빠른 질문을 넣으면 입력칸 위에 그 답 (0.2초 아래로 · 움직임 줄이기면 바로)
+  //   '알았어요 · 안 보내기' = 넣은 질문만 빼고 닫음 (0.15초 사라짐) · 질문을 지우거나 보내면 저절로 닫힘 · 그래도 궁금하면 그대로 보내면 됨
+  const [ansQ, setAnsQ] = useState<string | null>(null)
+  const [ansLeaving, setAnsLeaving] = useState(false)
+  const ansTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (ansTimer.current) clearTimeout(ansTimer.current)
+  }, [])
+  const ans = ansQ && answers?.[ansQ] && typed.includes(ansQ) ? answers[ansQ] : null
+  const ansOk = () => {
+    const q = ansQ
+    if (!q || ansLeaving) return
+    haptic(8)
+    const done = () => {
+      ansTimer.current = null
+      setAnsLeaving(false)
+      setAnsQ(null)
+      const el = textRef.current
+      if (!el) return
+      el.value = el.value.replace(q, '').replace(/\s{2,}/g, ' ').trim()
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return done()
+    setAnsLeaving(true)
+    ansTimer.current = setTimeout(done, 150)
+  }
   const quick = (q: string, wide: boolean) => {
     // 입력칸에 이미 들어간 말은 ✓ · 한 번 더 누르면 뺌 (같은 말이 두 번 들어가지 않게)
     const on = typed.includes(q)
@@ -259,9 +295,14 @@ export default function ChatComposer({
               : q
           el.dispatchEvent(new Event('input', { bubbles: true })) // 높이·쓰던 글 저장·보내기 버튼을 맞춤
           el.focus()
+          // ✏️ 정기 개선 2026-12-06 14:35: 공고에 답이 있는 질문이면 그 답을 입력칸 위에 (뺄 때는 닫음)
+          if (!on && answers?.[q]) setAnsQ(q)
+          else if (on && ansQ === q) setAnsQ(null)
         }}
       >
         {on ? <span className="mr-0.5 inline-block shrink-0 animate-[pop_0.2s_var(--ease-spring)_both]">✓</span> : wide && <Icon name="pen" className="mt-0.5 shrink-0 text-brand-600" />}
+        {/* ✏️ 정기 개선 2026-12-06 14:35: 공고에 답이 적힌 질문은 앞에 작은 점 (누르면 답이 바로 보인다는 표시 · 넣으면 ✓로 바뀜) */}
+        {!on && !wide && answers?.[q] && <span aria-hidden data-quick-has-answer className="mr-1.5 mb-px inline-block size-1.5 shrink-0 rounded-full bg-brand-500 align-middle" />}
         <span className={wide ? 'min-w-0' : undefined}>{q}</span>
       </button>
     )
@@ -298,6 +339,43 @@ export default function ChatComposer({
         </div>
       )}
       {context}
+      {/* ✏️ 정기 개선 2026-12-06 14:35: 넣은 빠른 질문에 공고가 이미 답하고 있으면 — 무엇 · 적힌 글 그대로 · (현장 담당이면 전화) · '알았어요 · 안 보내기' */}
+      {ans && (
+        <div
+          role="status"
+          data-quick-answer={ans.k}
+          className={`rounded-2xl bg-white px-3.5 py-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.06)] ring-1 ring-brand-100 transition-[opacity,transform] duration-150 motion-reduce:transition-none ${ansLeaving ? '-translate-y-1 opacity-0' : 'animate-slide-down [animation-duration:200ms] motion-reduce:animate-none'}`}
+        >
+          <p className="flex min-w-0 items-center gap-1 text-xs font-semibold text-brand-700">
+            <Icon name="pin" className="shrink-0" />
+            <span className="min-w-0 truncate">
+              공고에 적힌 {ans.k}
+              {ans.at && <span className="font-normal text-mute"> · {ans.at}</span>}
+            </span>
+          </p>
+          <p className="mt-0.5 text-[15px] font-bold break-keep text-ink">
+            <span data-quick-answer-text>{ans.v}</span>
+            {/* 현장 담당: 번호는 이름 옆에 (아래 줄은 '전화'·'알았어요' 두 버튼만 — 360px에서 한 줄) */}
+            {ans.tel && (
+              <span className="ml-1.5 font-semibold whitespace-nowrap text-sub tabular-nums" data-quick-answer-phone>
+                {phoneFmt(ans.tel)}
+              </span>
+            )}
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            {ans.tel ? (
+              <a href={`tel:${ans.tel}`} className="btn-soft btn-sm shrink-0" data-quick-answer-call>
+                <Icon name="phone" className="text-emerald-600" /> 전화
+              </a>
+            ) : (
+              <span className="min-w-0 flex-1 text-xs text-mute">더 궁금하면 그대로 보내세요</span>
+            )}
+            <button type="button" onClick={ansOk} className="btn-soft btn-sm ml-auto shrink-0" data-quick-answer-ok>
+              알았어요 · 안 보내기
+            </button>
+          </div>
+        </div>
+      )}
       {state?.error && <FormMessage state={state} />}
       {btnPicker && !!buttons?.length && (
         // 바로 가기 버튼 고르기 (누르면 바로 보냄)
