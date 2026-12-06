@@ -15,6 +15,7 @@ import { SwipeHint } from '@/components/SwipeHint'
 import RosterLock, { RosterOpenBar } from '@/components/RosterLock'
 import { ROSTER_MINUTES, rosterUnlockedFor } from '@/lib/rosterLock'
 import SettleNow from './SettleNow' // ✏️ 사용자 요청 2026-12-02
+import { SwipePeriod } from '@/components/SwipePeriod' // ✏️ 정기 개선 2026-12-06 08:35: 달 칸 옆으로 밀기
 
 export const metadata: Metadata = { title: '정산 · 신고자료' }
 
@@ -156,6 +157,8 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
       ) : (
       <>
       {/* 달 고르기: 양쪽 화살표 칸 · 가운데 '2026년 11월' (주간 화면과 같은 모양 · 영어 달 이름 없음) */}
+      {/* ✏️ 정기 개선 2026-12-06 08:35: 이 칸을 손가락으로 옆으로 밀어도 지난 달·다음 달로 (오른쪽 → 지난 달 · 왼쪽 → 다음 달 · ← → 키도) — 화살표·달 버튼은 예전 그대로 (예전: 감싸는 칸 없음) */}
+      <SwipePeriod prev="[data-month-prev]" next="[data-month-next]" label="[data-month-label]">
       <nav className="flex items-center gap-1.5 rounded-2xl bg-white p-1.5 ring-1 ring-line" aria-label="달 고르기" data-month-nav>
         <Link href={`/admin/reports?month=${shiftMonth(month, -1)}`} className="grid size-10 shrink-0 place-items-center rounded-xl text-lg font-bold text-sub active:bg-bg" aria-label="지난 달" data-month-prev>
           ‹
@@ -174,6 +177,7 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
           ›
         </Link>
       </nav>
+      </SwipePeriod>
 
       {/* 한눈에: 지급총액만 크게 · 세금·보험은 아래 작은 세 칸 */}
       {/* 달을 바꾸면 합계 카드가 살짝 올라오며 새 숫자로 (0.25초 · 같은 자리 숫자만 바뀌어 못 알아채지 않게) */}

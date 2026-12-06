@@ -7,6 +7,7 @@ import { requireAdmin } from '@/lib/session'
 import { dateList, fmtDate, kstDate } from '@/lib/time'
 import type { Job } from '@/lib/types'
 import { addDays, hoursText, plannedPay, WEEKLY_PAY_FROM, weekStart, weeklyChecks, weeklyImpact, weeklyJob, type WeekCheck, type WeekImpact } from '@/lib/weekly'
+import { SwipePeriod } from '@/components/SwipePeriod' // ✏️ 정기 개선 2026-12-06 08:35: 주 칸 옆으로 밀기
 
 export const metadata: Metadata = { title: '주간 근무 · 주휴' }
 
@@ -157,6 +158,8 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
       <h1 className="text-2xl font-extrabold">주간 근무 · 주휴</h1>
 
       {/* 주 고르기: 양쪽 화살표 칸 · 가운데 날짜 (360px에서 꺾이거나 잘리지 않게) */}
+      {/* ✏️ 정기 개선 2026-12-06 08:35: 이 칸을 손가락으로 옆으로 밀어도 지난 주·다음 주로 (오른쪽 → 지난 주 · 왼쪽 → 다음 주 · ← → 키도) — 화살표·날짜 버튼은 예전 그대로 (예전: 감싸는 칸 없음) */}
+      <SwipePeriod prev="[data-week-prev]" next="[data-week-next]" label="[data-week-range]">
       <nav className="flex items-center gap-1.5 rounded-2xl bg-white p-1.5 ring-1 ring-line" aria-label="주 고르기" data-week-nav>
         <Link href={`/admin/weekly?w=${addDays(ws, -7)}`} className="grid size-10 shrink-0 place-items-center rounded-xl text-lg font-bold text-sub active:bg-bg" aria-label="지난 주" data-week-prev>
           ‹
@@ -170,6 +173,7 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
           ›
         </Link>
       </nav>
+      </SwipePeriod>
 
       {/* 한눈에: 숫자 둘 */}
       {/* 숫자를 누르면 그 숫자의 내역으로 (인건비 → 공고별 · 주휴 → 근무자별, 내려간 곳 테두리가 한 번 퍼짐) · 주를 바꾸면 살짝 올라옴 */}

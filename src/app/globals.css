@@ -1094,3 +1094,17 @@ html[data-text='lg'] {
     background-color: var(--acc-flash);
   }
 }
+
+/* ✏️ 정기 개선 2026-12-06 08:35: 주·달 칸을 옆으로 밀어 넘어갈 만큼 밀었을 때 그쪽 화살표 칸이 파랗게 (놓으면 넘어간다는 표시 · 0.15초 · components/SwipePeriod.tsx)
+   색만 바뀌어 움직임 줄이기에도 그대로 · 어두운 화면은 어두운 파랑 바탕 */
+[data-swipe-period] [data-swipe-armed] {
+  background-color: var(--color-brand-50);
+  color: var(--color-brand-600);
+  transition:
+    background-color 0.15s ease-out,
+    color 0.15s ease-out;
+}
+:root[data-theme='dark']:not(:has(.print-sheet)) [data-swipe-period] [data-swipe-armed] {
+  background-color: var(--dk-brand-bg2);
+  color: var(--dk-brand-text);
+}
