@@ -15,6 +15,7 @@ import TemplateSections, { parseDoc, serializeDoc, type DocModel } from './Templ
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
 import SetupChecklist from './SetupChecklist'
 import BizNoField from './BizNoField'
+import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-06 23:35: 회사 설정 체크 목록 '숫자 확인'
 import { MIN_WAGE_2026 } from '@/lib/pay'
 
 export function RevealRrn({ userId, masked }: { userId: string; masked: string | null }) {
@@ -507,8 +508,10 @@ export function SettingsForm({
       {/* 고친 뒤 맨 아래 '설정 저장'을 잊고 나가지 않게: 아래 탭 위에 저장 바 */}
       <UnsavedBar formId="settings-form" state={state} />
       {/* 계약서에 들어가는 정보 4가지: 쓰는 대로 ✓, 누르면 그 칸으로 */}
+      {/* ✏️ 정기 개선 2026-12-06 23:35: bizBad 추가 — 저장된 사업자등록번호의 숫자가 맞지 않으면 처음부터 그 항목만 '숫자 확인' (예전: initial만) */}
       <SetupChecklist
         initial={{ business_no: !!s.business_no, company_address: !!s.company_address, seal: !!s.seal_image, contact_phone: !!s.contact_phone }}
+        bizBad={!!s.business_no && !isBizNo(s.business_no)}
       />
       <section className="card space-y-4">
         <div>

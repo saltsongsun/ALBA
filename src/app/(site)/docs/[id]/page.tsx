@@ -164,7 +164,8 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
         )}
       </div>
       {mine && (companyName || jobTitle) && (
-        <p className="no-print flex min-w-0 items-center gap-1.5 text-sm text-sub" data-doc-for>
+        // ✏️ 정기 개선 2026-12-06 23:35: 글자 크게 보기에서는 공고 이름이 밀려 잘리면 아랫줄로 (두 줄까지) — 보통 글자 크기에서는 예전처럼 한 줄
+        <p className="no-print flex min-w-0 items-center gap-1.5 text-sm text-sub" data-doc-for data-lg-wrap-row>
           <Icon name="building" className="shrink-0 text-mute" />
           {/* 회사 이름이 길어도 공고 이름이 조금은 보이게 (회사는 60%까지, 넘치면 각각 줄임) */}
           {companyName && <b className="max-w-[60%] shrink-0 truncate font-semibold text-ink">{companyName}</b>}
@@ -173,7 +174,11 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
               ·
             </span>
           )}
-          {jobTitle && <span className="min-w-0 truncate">{jobTitle}</span>}
+          {jobTitle && (
+            <span className="min-w-0 truncate" data-lg-wrap data-doc-for-title>
+              {jobTitle}
+            </span>
+          )}
         </p>
       )}
       {/* 근무자: 서명한 서류는 맨 위에 언제 서명했는지 한 줄 (맨 아래 작은 글씨까지 내리지 않아도 바로 확인) — 정기 개선 2026-11-21 07:35 */}
