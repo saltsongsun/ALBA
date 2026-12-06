@@ -36,6 +36,7 @@ import { pushPublicKey } from '@/lib/push'
 import { requireUser } from '@/lib/session'
 import { isComing, isFullTimeAsk, OUT_ASK_HEAD, parseFix, parseLate, pendingFix, SHIFT_ASK_HEAD, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-28 01:35: SHIFT_ASK_HEAD · 2026-11-29 02:36: OUT_ASK_HEAD
 import WaitNoteLine from '@/components/WaitNoteLine'
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 05:35: 서명할 서류 줄 회사 이름 짧게
 import PaydayLine from '@/components/PaydayLine'
 import { workerPaydays } from '@/lib/worker-payday'
 import ApplySteps from '@/components/ApplySteps'
@@ -472,6 +473,9 @@ export default async function MePage(props: PageProps<'/me'>) {
     const j = jobsById.get(jobId)
     return [j?.company?.company_name, j?.title].filter(Boolean).join(' · ')
   }
+  // ✏️ 정기 개선 2026-12-07 05:35: 서명할 서류가 두 곳 이상 회사 것이면 (새로 추가 · 한 회사면 예전 그대로)
+  //   제목 옆 '· 회사 n곳' + 줄마다 회사 이름을 짧게 굵게 (법인 표시는 1px 안쪽에 숨김 — 읽어 주기·복사는 전체 이름 그대로) → 공고 이름이 덜 잘리고 어느 회사 서류인지 바로 보임
+  const signCoCount = new Set(topDocs.map((d) => jobsById.get(d.job_id)?.company_id ?? '')).size
   const weekAgo = kstDate(new Date(Date.now() - 7 * 86_400_000).toISOString())
   const otItems = atts
     .filter((a) => a.clock_out && !a.paid)
@@ -920,6 +924,11 @@ export default async function MePage(props: PageProps<'/me'>) {
           <h2 className="mb-2.5 flex items-center gap-1.5 font-bold">
             <Icon name="pen" className="text-amber-600" />
             서명할 서류가 {topDocs.length}건 있어요
+            {signCoCount > 1 && (
+              <span className="text-sm font-semibold whitespace-nowrap text-mute" data-sign-companies>
+                · 회사 {signCoCount}곳
+              </span>
+            )}
           </h2>
           <div className="space-y-2">
             {topDocs.map((d, i) => {
@@ -944,7 +953,25 @@ export default async function MePage(props: PageProps<'/me'>) {
                           {' · '}
                         </>
                       )}
-                      {docJobLine(d.job_id)}
+                      {signCoCount > 1 && jobsById.get(d.job_id)?.company?.company_name ? (
+                        (() => {
+                          const j = jobsById.get(d.job_id)!
+                          const cp = companyParts(j.company!.company_name)
+                          const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                          return (
+                            <>
+                              <b className="font-bold text-sub" data-sign-company>
+                                {cp.pre && <span className={legal}>{cp.pre}</span>}
+                                {cp.core}
+                                {cp.post && <span className={legal}>{cp.post}</span>}
+                              </b>
+                              {j.title ? ` · ${j.title}` : ''}
+                            </>
+                          )
+                        })()
+                      ) : (
+                        docJobLine(d.job_id)
+                      )}
                     </span>
                   </span>
                   <span className={`shrink-0 whitespace-nowrap ${when.late ? 'text-rose-600' : 'text-brand-600'}`}>서명 →</span>

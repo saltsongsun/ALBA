@@ -1188,3 +1188,55 @@ export function ReviewSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-07 05:35: 관리자 홈 (새로 추가 · 예전엔 /admin 전체가 일반 카드 4장 모양)
+ * 실제 화면과 같은 순서: 'M/D(요일) 현황' 제목 + 자동 갱신 한 줄 · 오른쪽 '+ 새 공고 등록' 버튼 · 확인할 일 카드(동그란 아이콘 + 두 줄 + 오른쪽 숫자, 세 줄) · 숫자 칸 2×2 · '오늘 진행 행사' 제목 + 카드
+ * 다른 관리자 화면(운영 센터·인사이트·커뮤니티 등)은 예전처럼 일반 카드 모양 (app/admin/loading.tsx에서 주소로 고름)
+ */
+export function AdminHomeSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="현황 불러오는 중" className="skeleton space-y-4" data-skeleton="admin-home">
+      <div className="flex items-center justify-between gap-3">
+        <div className="space-y-2">
+          <div className={`h-7 w-36 ${bar}`} />
+          <div className={`h-3.5 w-28 ${bar}`} />
+        </div>
+        <div className="h-11 w-32 shrink-0 rounded-2xl bg-line/60" />
+      </div>
+      <div className="card space-y-1 p-4">
+        <div className="mb-2 flex items-center gap-2">
+          <div className="size-5 rounded-full bg-line/60" />
+          <div className={`h-5 w-20 ${bar}`} />
+        </div>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center gap-3 py-2">
+            <div className="size-8 shrink-0 rounded-full bg-line/50" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className={`h-4 ${i === 1 ? 'w-2/3' : 'w-1/2'} ${bar}`} />
+              <div className={`h-3 w-4/5 ${bar}`} />
+            </div>
+            <div className={`h-4 w-8 shrink-0 ${bar}`} />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3" data-skeleton-stats>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="card space-y-3 p-4">
+            <div className={`h-4 w-20 ${bar}`} />
+            <div className="flex items-center justify-between">
+              <div className={`h-7 w-8 ${bar}`} />
+              <div className="size-9 rounded-full bg-line/50" />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className={`h-5 w-28 ${bar}`} />
+      <div className="card space-y-3">
+        <div className={`h-5 w-3/4 ${bar}`} />
+        <div className={`h-4 w-1/2 ${bar}`} />
+        <div className="h-12 rounded-2xl bg-line/50" />
+      </div>
+    </div>
+  )
+}
