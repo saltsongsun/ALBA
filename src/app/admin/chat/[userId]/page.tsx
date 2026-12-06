@@ -23,6 +23,10 @@ import { ASK_CONFIRM, ASK_INVOICE, ASK_MISSED, ASK_PAYDUE, ASK_PAYLATE, invoiceT
 import { markInvoice, markVendorPaid } from '@/app/actions/vendor'
 import { agreedShiftFor } from '@/lib/shift'
 import { won } from '@/lib/format'
+// ✏️ 정기 개선 2026-12-06 17:35: 답장 제안에 공고의 쉬는 시간·식사·주차·현장 담당
+import { phoneFmt } from '@/lib/format'
+import { siteConditions } from '@/lib/conditions'
+import type { JobCondition } from '@/lib/types'
 import { paydayLabel } from '@/lib/payday'
 import { isUuid } from '@/lib/validate'
 import { fmtDate, hhmm, kstAt, kstDate } from '@/lib/time'
@@ -189,26 +193,62 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
   // 아직 답하지 않았을 때만 (대화 맨 끝이 근무자 글)
   if (askOpen && !payReply && messages.at(-1)?.from_admin === false) {
     const q = askOpen.body
+    // ✏️ 정기 개선 2026-12-06 17:35: '쉬는 시간이 언제인가요?'가 '시간'에 걸려 시작 시각을 제안하던 것 → 쉬는 시간 말은 빼고 봄
+    //   (예전: time: /몇 ?시|시간|언제까지|언제 가|도착/.test(q))
+    const qTime = q.replace(/(쉬는|휴게|휴식|점심|식사) ?시간/g, '')
+    // ✏️ 정기 개선 2026-12-06 17:35: 근무자 빠른 질문(쉬는 시간·식사·주차·현장 담당)도 공고에 적힌 대로 답장 제안
+    //   근무자가 보낸 자동 알림(🕒 지각 알림 등)은 빼고 · 담당자를 부르기만 한 글('담당자님 …')은 현장 담당으로 보지 않음
+    const auto = (Object.values(SIGNAL) as string[]).some((s) => q.startsWith(s))
     const want = {
       place: /집결|어디|장소|위치|주소|모이/.test(q),
-      time: /몇 ?시|시간|언제까지|언제 가|도착/.test(q),
+      time: /몇 ?시|시간|언제까지|언제 가|도착/.test(qTime),
       dress: /복장|옷|입고|유니폼|신발/.test(q),
       supplies: /준비물|챙겨|가져/.test(q),
+      brk: !auto && /쉬는 ?시간|휴게|휴식/.test(q),
+      meal: !auto && /식사|도시락|밥|간식/.test(q),
+      park: !auto && /주차/.test(q),
+      mgr: !auto && /현장 ?담당|담당자.{0,4}(못 찾|어디 계|번호|연락처)/.test(q),
     }
-    if (want.place || want.time || want.dress || want.supplies) {
+    if (want.place || want.time || want.dress || want.supplies || want.brk || want.meal || want.park || want.mgr) {
       const nextJob = [...myApps].filter((a) => a.job && a.job.end_date >= today).sort((a, b) => a.job!.start_date.localeCompare(b.job!.start_date))[0]?.job
       const jid = askOpen.job?.id ?? nextJob?.id
       const { data: jr } = jid
-        ? await db().from('jobs').select('id, start_date, start_time, location_name, address, meeting_point, dress_code, supplies').eq('id', jid).eq('company_id', admin.companyId).maybeSingle()
+        ? await db()
+            .from('jobs')
+            // ✏️ 정기 개선 2026-12-06 17:35: 근무 조건·현장 담당 칸도 읽음 (예전: 'id, start_date, start_time, location_name, address, meeting_point, dress_code, supplies')
+            .select('id, start_date, start_time, location_name, address, meeting_point, dress_code, supplies, conditions, manager_name, manager_phone')
+            .eq('id', jid)
+            .eq('company_id', admin.companyId)
+            .maybeSingle()
         : { data: null }
-      const j = jr as { start_date: string; start_time: string; location_name: string | null; address: string | null; meeting_point: string | null; dress_code: string | null; supplies: string | null } | null
+      const j = jr as {
+        start_date: string
+        start_time: string
+        location_name: string | null
+        address: string | null
+        meeting_point: string | null
+        dress_code: string | null
+        supplies: string | null
+        // ✏️ 정기 개선 2026-12-06 17:35 (예전: 위 일곱 칸만)
+        conditions: JobCondition[] | null
+        manager_name: string | null
+        manager_phone: string | null
+      } | null
       if (j) {
         const place = j.meeting_point?.trim() || [j.location_name, j.address && `(${j.address})`].filter(Boolean).join(' ')
+        // ✏️ 정기 개선 2026-12-06 17:35: 담당자가 공고에 적은 글 그대로 (근무자 문의 화면의 '공고에 적힌 답'과 같은 칸)
+        const { brk, meal } = siteConditions(j.conditions)
+        const park = (j.conditions ?? []).find((c) => /주차/.test(c.label ?? '') && c.value?.trim())
         const parts = [
           want.place && place ? `집결 장소: ${place}` : null,
           want.time ? `${fmtDate(j.start_date)} ${hhmm(j.start_time)} 시작` : null,
           want.dress && j.dress_code?.trim() ? `복장: ${j.dress_code.trim()}` : null,
           want.supplies && j.supplies?.trim() ? `준비물: ${j.supplies.trim()}` : null,
+          // ✏️ 정기 개선 2026-12-06 17:35
+          want.brk && brk ? `쉬는 시간: ${brk.value.trim()}` : null,
+          want.meal && meal ? `${meal.label.trim()}: ${meal.value.trim()}` : null,
+          want.park && park ? `주차: ${park.value.trim()}` : null,
+          want.mgr && j.manager_phone ? `현장 담당: ${j.manager_name?.trim() || '담당자'} ${phoneFmt(j.manager_phone)}` : null,
         ].filter(Boolean)
         infoReply = parts.length ? parts.join(' · ') : null
       }
