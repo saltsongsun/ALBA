@@ -116,18 +116,23 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
   // 근무자 화면: 어느 회사 · 어느 공고 서류인지 한 줄 (여러 회사 서류가 모두 '근로계약서'여도 서명 전에 바로 알게)
   const jobTitle = mine ? ((await jobP)?.title ?? null) : null
   const companyName = company?.company_name || null
+  // ✏️ 정기 개선 2026-12-07 02:35: 다른 회사 서류를 서명하고 넘어왔으면 (서명 직후 ?cc=1) 회사 이름 옆에 '다른 회사' 표시 — 새로 추가
+  const fromOtherCompany = mine && doc.status === 'pending' && sp.cc === '1'
   // 서명할 서류가 여러 건이면 몇 번째인지 (같은 공고 먼저, 만든 순서)
   const queue =
     doc.status === 'pending' && mine
       ? (
           (
-            await db().from('signed_docs').select('id, job_id, created_at, status').eq('user_id', user.id).eq('status', 'pending')
-          ).data as { id: string; job_id: string; created_at: string; status: string }[] | null ?? []
+            // ✏️ 정기 개선 2026-12-07 02:35: company_id도 함께 (회사가 바뀌는 칸 사이를 띄우고 '회사 n곳' 표시용 · 예전: 'id, job_id, created_at, status')
+            await db().from('signed_docs').select('id, job_id, created_at, status, company_id').eq('user_id', user.id).eq('status', 'pending')
+          ).data as { id: string; job_id: string; created_at: string; status: string; company_id: string | null }[] | null ?? []
         )
           .filter((d) => d.status === 'pending')
           .sort((a, b) => Number(b.job_id === doc.job_id) - Number(a.job_id === doc.job_id) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
       : []
   const pos = queue.findIndex((d) => d.id === doc.id)
+  // ✏️ 정기 개선 2026-12-07 02:35: 서명할 서류가 몇 곳 회사 것인지 (2곳 이상일 때만 표시)
+  const queueCompanies = new Set(queue.map((d) => d.company_id ?? '')).size
   const Guard = admin ? Fragment : DocGuard
   return (
     <div className="space-y-4">
@@ -165,10 +170,22 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
       </div>
       {mine && (companyName || jobTitle) && (
         // ✏️ 정기 개선 2026-12-06 23:35: 글자 크게 보기에서는 공고 이름이 밀려 잘리면 아랫줄로 (두 줄까지) — 보통 글자 크기에서는 예전처럼 한 줄
-        <p className="no-print flex min-w-0 items-center gap-1.5 text-sm text-sub" data-doc-for data-lg-wrap-row>
+        // ✏️ 정기 개선 2026-12-07 02:35: 다른 회사 서류로 넘어왔으면 이 줄을 옅은 노란 바탕으로 (예전: 바탕 없음 — 같은 회사면 지금도 그대로)
+        <p
+          className={`no-print flex min-w-0 items-center gap-1.5 text-sm text-sub ${fromOtherCompany ? 'rounded-lg bg-amber-50 px-2 py-1 ring-1 ring-amber-200' : ''}`}
+          data-doc-for
+          data-lg-wrap-row
+          data-doc-for-other={fromOtherCompany ? '' : undefined}
+        >
           <Icon name="building" className="shrink-0 text-mute" />
           {/* 회사 이름이 길어도 공고 이름이 조금은 보이게 (회사는 60%까지, 넘치면 각각 줄임) */}
           {companyName && <b className="max-w-[60%] shrink-0 truncate font-semibold text-ink">{companyName}</b>}
+          {/* ✏️ 정기 개선 2026-12-07 02:35: '다른 회사' 작은 표시 — 열 때 톡 (0.25초 · 움직임 줄이기면 바로) · 새로 추가 */}
+          {companyName && fromOtherCompany && (
+            <span className="badge shrink-0 animate-pop bg-amber-100 text-amber-800 [animation-duration:250ms] motion-reduce:animate-none" data-doc-other-company>
+              다른 회사
+            </span>
+          )}
           {companyName && jobTitle && (
             <span aria-hidden className="shrink-0">
               ·
@@ -232,13 +249,21 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
           <span className="font-bold">
             서명할 서류 {pos + 1}/{queue.length}
           </span>
+          {/* ✏️ 정기 개선 2026-12-07 02:35: 여러 회사 서류가 섞여 있으면 '회사 n곳' (한 회사면 예전 그대로 표시 없음) */}
+          {queueCompanies > 1 && (
+            <span className="-ml-1 shrink-0 text-xs font-semibold whitespace-nowrap text-brand-600" data-doc-queue-companies>
+              · 회사 {queueCompanies}곳
+            </span>
+          )}
           <span className="flex flex-1 gap-1" aria-hidden>
             {queue.map((d, i) => (
               // 지금 서류 칸은 열 때 왼쪽부터 짧게 차오름 (0.3초 · 동작 줄이기면 바로)
               <span
                 key={d.id}
-                className={`h-1.5 flex-1 rounded-full ${i < pos ? 'bg-brand-600' : i === pos ? 'origin-left animate-[grow_0.3s_ease-out_0.1s_both] bg-brand-500' : 'bg-white'}`}
+                // ✏️ 정기 개선 2026-12-07 02:35: 앞 칸과 회사가 다르면 조금 더 띄워 회사별로 묶여 보이게 (예전: 모든 칸 같은 간격)
+                className={`h-1.5 flex-1 rounded-full ${i < pos ? 'bg-brand-600' : i === pos ? 'origin-left animate-[grow_0.3s_ease-out_0.1s_both] bg-brand-500' : 'bg-white'} ${i > 0 && (d.company_id ?? '') !== (queue[i - 1].company_id ?? '') ? 'ml-1.5' : ''}`}
                 data-doc-step={i < pos ? 'done' : i === pos ? 'now' : 'next'}
+                data-doc-step-company-start={i > 0 && (d.company_id ?? '') !== (queue[i - 1].company_id ?? '') ? '' : undefined}
               />
             ))}
           </span>

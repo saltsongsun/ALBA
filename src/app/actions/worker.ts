@@ -27,6 +27,7 @@ import { canApplyTo, myWorkTab, parseSpecialty } from '@/lib/members'
 import { linkVendorAccount } from '@/lib/partners'
 import { accountAskers, askersText, unpaidCompanies } from '@/lib/accountAsk' // ✏️ 정기 개선 2026-12-04 22:36: unpaidCompanies 추가 (예전: accountAskers, askersText)
 import type { FormState } from './auth'
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 02:35: 다음 서류 회사 이름 (법인 표시 빼고)
 
 function back(path: string, msg: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`)
@@ -938,10 +939,18 @@ export async function signDocument(docId: string, _: FormState, form: FormData):
   revalidatePath('/me')
   revalidatePath(`/docs/${docId}`)
   // 서명할 서류가 더 있으면 (같은 공고 먼저) 바로 다음 서류로, 다 했으면 내 근무로
+  // ✏️ 정기 개선 2026-12-07 02:35: company_id도 함께 읽어, 다음 서류가 다른 회사 것이면 회사 이름을 알려 줌 (여러 회사 서류를 이어서 서명할 때 헷갈리지 않게)
+  //    예전: select('id, job_id') · 메시지는 회사와 상관없이 '서명했어요. 남은 서류 n건도 이어서 서명해 주세요.' (같은 회사면 지금도 그대로)
   const rest = must(
-    await db().from('signed_docs').select('id, job_id').eq('user_id', user.id).eq('status', 'pending').order('created_at'),
-  ) as { id: string; job_id: string }[]
+    await db().from('signed_docs').select('id, job_id, company_id').eq('user_id', user.id).eq('status', 'pending').order('created_at'),
+  ) as { id: string; job_id: string; company_id: string | null }[]
   const next = rest.find((r) => r.job_id === d.job_id) ?? rest[0]
+  if (next && next.company_id && d.company_id && next.company_id !== d.company_id) {
+    const { data: nc } = await db().from('companies').select('company_name').eq('id', next.company_id).maybeSingle()
+    const nextName = (nc as { company_name: string | null } | null)?.company_name?.trim()
+    const who = nextName ? `${companyParts(nextName).core} 서류예요` : '다른 회사 서류예요'
+    redirect(`/docs/${next.id}?cc=1&m=${encodeURIComponent(`서명했어요. 다음은 ${who}. 남은 서류 ${rest.length}건도 이어서 서명해 주세요.`)}`)
+  }
   if (next) redirect(`/docs/${next.id}?m=${encodeURIComponent(`서명했어요. 남은 서류 ${rest.length}건도 이어서 서명해 주세요.`)}`)
   // 오늘 이 공고 근무일이고 아직 시작 전이면: 바로 '근무 시작' 버튼으로 (현장에서 서명하고 위로 올라가 찾지 않게)
   const a2 = app as { status: string; available_dates?: string[] | null } | null
