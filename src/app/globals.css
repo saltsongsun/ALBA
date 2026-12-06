@@ -1108,3 +1108,11 @@ html[data-text='lg'] {
   background-color: var(--dk-brand-bg2);
   color: var(--dk-brand-text);
 }
+
+/* ✏️ 정기 개선 2026-12-06 11:35 (새로 넣음 · 예전: 없음): 서명 '다시 쓰기' — 흰 막이 0.2초에 덮이며 쓴 글씨가 흐려짐 (components/worker.tsx SignaturePad)
+   움직임 줄이기면 막 없이 바로 지움 (스크립트에서 거름) */
+@keyframes sign-wipe {
+  from {
+    opacity: 0;
+  }
+}

@@ -35,6 +35,8 @@ import { todayWorkLine, type WorkMsg } from '@/lib/todayWork' // ✏️
 import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
 // ✏️ 정기 개선 2026-12-05 23:36: 근무 이력을 달별로 묶을 때 '2026년 11월' (지난 공고·대금 지급과 같은 글자)
 import { monthLabel } from '@/lib/docList'
+// ✏️ 정기 개선 2026-12-06 11:35: 내가 함께 맡은 다른 회사에서 일한 날 칩 (예전: 없음)
+import OtherCompanyWork, { OtherCompanyWorkList, type OtherWork } from '@/components/OtherCompanyWork'
 
 export const metadata: Metadata = { title: '근무자 정보' }
 
@@ -132,6 +134,36 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
     db().from('company_worker_notes').select('memo').eq('company_id', admin.companyId).eq('user_id', id).maybeSingle(),
     db().from('company_members').select('role').eq('company_id', admin.companyId).eq('user_id', id).maybeSingle(),
   ])
+  // ✏️ 정기 개선 2026-12-06 11:35: 내가 함께 맡은 다른 회사에서 이 사람이 일한 날 (출근 기록 있는 날 · 오늘까지)
+  //   내가 소속된 회사만 (최고 관리자로 둘러보는 회사·지금 보는 회사는 빼고) → 이 회사만 맡은 관리자에겐 아무것도 안 감 — 예전: 없음
+  const otherMine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  const otherWorkP: Promise<OtherWork[]> = otherMine.length
+    ? Promise.resolve(
+        db()
+          .from('attendance')
+          .select('company_id, work_date, clock_in')
+          .eq('user_id', id)
+          .in('company_id', otherMine.map((c) => c.id))
+          .lte('work_date', today)
+          .limit(3000)
+          .then((r) => {
+            const by = new Map<string, Set<string>>()
+            for (const a of must(r) as { company_id: string; work_date: string; clock_in: string | null }[]) {
+              // 한 번 더 확인: 내가 맡은 다른 회사 · 출근한 날만
+              if (!a.clock_in || a.work_date > today || !otherMine.some((c) => c.id === a.company_id)) continue
+              by.set(a.company_id, (by.get(a.company_id) ?? new Set()).add(a.work_date))
+            }
+            return otherMine
+              .filter((c) => by.has(c.id))
+              .map((c) => {
+                const days = [...by.get(c.id)!].sort()
+                return { id: c.id, name: c.name, days: days.length, last: days[days.length - 1] }
+              })
+              .sort((x, y) => y.last.localeCompare(x.last))
+          }),
+      )
+    : Promise.resolve([])
+  otherWorkP.catch(() => {})
   relatedP.catch(() => {})
   batchP.catch(() => {})
   askedP.catch(() => {})
@@ -155,12 +187,13 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
     ((await db().from('messages').select('id', { count: 'exact', head: true }).eq('company_id', admin.companyId).eq('thread_user_id', id).then((r) => r.count, () => 0)) ?? 0) > 0
   // 병아리 레벨 (명단과 같게 이 회사 기록만 · 아르바이트만) — 사용자 요청 2026-11-13 '레벨도 근무자명단에 표기'
   // 레벨 · 주휴수당 포함 금액 · 계좌 요청 기록을 함께 기다림
-  const [levels, attsPay, askedRaw, pd] = await Promise.all([
+  const [levels, attsPay, askedRaw, pd, otherWork] = await Promise.all([
     (u.member_type ?? 'worker') === 'worker' ? companyLevels(admin.companyId, [u]) : Promise.resolve(new Map()),
     withWeeklyPay(atts, admin.companyId),
     askedP,
     // 근무 이력의 지급 상태: 이 회사가 알린 정산일 · 이 회사로 온 급여 문의만 (다른 회사 안내는 읽지 않음)
     atts.length ? workerPaydays(id, admin.companyId).catch(() => null) : Promise.resolve(null),
+    otherWorkP.catch(() => [] as OtherWork[]), // ✏️ 정기 개선 2026-12-06 11:35
   ])
   const level = levels.get(u.id)
   const account = decrypt(u.bank_account_enc)
@@ -273,6 +306,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
                   서명 대기 {pendingDocs}건
                 </a>
               )}
+              {/* ✏️ 정기 개선 2026-12-06 11:35: 내가 함께 맡은 다른 회사에서 일한 날 · 누르면 회사별로 펼침 (예전: 없음) */}
+              <OtherCompanyWork rows={otherWork} />
             </p>
             {/* 전문가: 분야·소개·포트폴리오 */}
             {(u.specialty || u.intro || u.portfolio_url) && (
@@ -287,6 +322,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
               </div>
             )}
           </Head>
+          {/* ✏️ 정기 개선 2026-12-06 11:35: 위 '내 다른 회사' 칩을 누르면 펼쳐지는 회사별 목록 (카드 전체 너비 · 예전: 없음) */}
+          <OtherCompanyWorkList rows={otherWork} />
           {/* ✏️ 오늘 근무 한 줄: 전화 받고 '지금 어디예요?' 할 때 바로 · 누르면 그 공고 출퇴근 탭 — 정기 개선 2026-11-26 17:35 */}
           {workLine && <TodayWorkLine line={workLine} className="animate-rise rounded-xl bg-bg px-3 py-2 [animation-duration:250ms]" data-worker-today />}
           {/* 경력 (본인이 적은 행사 경험) */}

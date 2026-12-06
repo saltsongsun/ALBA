@@ -994,6 +994,8 @@ export function LateNotice({
 
 /** 서명으로 받을 최소 길이 (px · 점 하나·짧은 선은 안 됨) */
 const MIN_INK = 40
+/** ✏️ 정기 개선 2026-12-06 11:35: '다시 쓰기' 뒤 되돌릴 수 있는 시간 */
+const UNDO_MS = 6000
 
 export function SignaturePad({
   name,
@@ -1019,6 +1021,50 @@ export function SignaturePad({
   const [short, setShort] = useState(false)
   // 손가락을 대고 있는 동안 서명란 테두리를 브랜드 색으로 (그리고 있다는 느낌)
   const [active, setActive] = useState(false)
+  // ✏️ 정기 개선 2026-12-06 11:35: '다시 쓰기'를 잘못 눌러도 6초 안에 '되돌리기' (지우기 전 그림·값을 잠깐 남겨 둠) — 예전: 누르면 바로 지워지고 끝
+  const saved = useRef<{ img: ImageData; value: string; ink: number; empty: boolean; short: boolean } | null>(null)
+  const [undoKey, setUndoKey] = useState(0)
+  // 쓴 글씨가 0.2초에 흐려지며 지워짐 (흰 막이 덮임 · 움직임 줄이기면 바로)
+  const [wiping, setWiping] = useState(false)
+  const wipeTimer = useRef(0)
+  // 흐려지는 중(0.2초)에 다시 쓰거나 되돌리면: 남은 지우기를 바로 끝내거나 취소 (새 글씨·되돌린 서명이 지워지지 않게)
+  const stopWipe = (finish: boolean) => {
+    if (!wipeTimer.current) return
+    window.clearTimeout(wipeTimer.current)
+    wipeTimer.current = 0
+    if (finish) {
+      const c = canvasRef.current
+      c?.getContext('2d')!.clearRect(0, 0, c.width, c.height)
+    }
+    setWiping(false)
+  }
+  useEffect(() => {
+    if (!undoKey) return
+    const t = window.setTimeout(() => {
+      saved.current = null
+      setUndoKey(0)
+    }, UNDO_MS)
+    return () => window.clearTimeout(t)
+  }, [undoKey])
+  const dropUndo = () => {
+    if (!saved.current) return
+    saved.current = null
+    setUndoKey(0)
+  }
+  const restore = () => {
+    const s = saved.current
+    const c = canvasRef.current
+    if (!s || !c) return
+    stopWipe(false)
+    c.getContext('2d')!.putImageData(s.img, 0, 0)
+    inputRef.current!.value = s.value
+    ink.current = s.ink
+    setShort(s.short)
+    setEmpty(s.empty)
+    saved.current = null
+    setUndoKey(0)
+    if (!s.empty) onDrawn?.()
+  }
   // 서명란이 화면에 보이는 동안 아래 탭을 내림 (html[data-signing] · globals.css): 아래쪽까지 그리다 탭을 눌러 다른 화면으로 가는 일 막기
   const padRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -1095,6 +1141,9 @@ export function SignaturePad({
           }`}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
+            // ✏️ 정기 개선 2026-12-06 11:35: 새로 쓰기 시작하면 '되돌리기'는 사라짐 (새 글씨를 덮어쓰지 않게)
+            stopWipe(true)
+            dropUndo()
             drawing.current = true
             setActive(true)
             const ctx = e.currentTarget.getContext('2d')!
@@ -1135,6 +1184,8 @@ export function SignaturePad({
             setActive(false)
           }}
         />
+        {/* ✏️ 정기 개선 2026-12-06 11:35: '다시 쓰기' — 흰 막이 0.2초에 덮이며 지워짐 (테두리는 그대로) */}
+        {wiping && <span aria-hidden data-sign-wipe className="pointer-events-none absolute inset-[2px] rounded-[10px] bg-white [animation:sign-wipe_0.2s_ease-out_both]" />}
         {empty ? (
           !short && (
             <span className={`pointer-events-none absolute inset-0 grid place-items-center ${invalid ? 'font-semibold text-rose-600' : 'text-mute'}`}>
@@ -1151,21 +1202,52 @@ export function SignaturePad({
             조금 더 길게 이름을 써 주세요
           </p>
         )}
-        {reuse && empty && (
-          <button type="button" onClick={applySaved} className="btn-soft btn-sm mr-auto">
-            ✍️ 앞 서류와 같은 서명 쓰기
+        {/* ✏️ 정기 개선 2026-12-06 11:35: 지운 뒤 6초 동안 '되돌리기' (아래 막대가 줄어듦 · 움직임 줄이기면 막대 없음) — 그동안 '같은 서명 쓰기'는 잠깐 숨김 */}
+        {undoKey ? (
+          <button
+            key={undoKey}
+            type="button"
+            onClick={restore}
+            aria-label="지운 서명 되돌리기"
+            className="btn-soft btn-sm relative mr-auto animate-pop overflow-hidden [animation-duration:200ms] motion-reduce:animate-none"
+            data-sign-undo
+          >
+            ↩ 되돌리기
+            <span
+              aria-hidden
+              className="absolute inset-x-0 bottom-0 h-0.5 origin-left animate-grow bg-brand-400/70 [animation-delay:0ms] [animation-direction:reverse] [animation-timing-function:linear] motion-reduce:hidden"
+              style={{ animationDuration: `${UNDO_MS}ms` }}
+            />
           </button>
+        ) : (
+          reuse &&
+          empty && (
+            <button type="button" onClick={applySaved} className="btn-soft btn-sm mr-auto">
+              ✍️ 앞 서류와 같은 서명 쓰기
+            </button>
+          )
         )}
         <button
           type="button"
           className="btn-gray btn-sm"
           onClick={() => {
             const c = canvasRef.current!
-            c.getContext('2d')!.clearRect(0, 0, c.width, c.height)
+            const ctx = c.getContext('2d')!
+            // ✏️ 정기 개선 2026-12-06 11:35: 쓴 게 있으면 지우기 전 그림·값을 6초 동안 남겨 둠 ('되돌리기') — 예전: 바로 지우고 끝
+            stopWipe(true)
+            const had = ink.current > 0
+            if (had) {
+              saved.current = { img: ctx.getImageData(0, 0, c.width, c.height), value: inputRef.current!.value, ink: ink.current, empty, short }
+              setUndoKey(Date.now())
+            }
             inputRef.current!.value = ''
             ink.current = 0
             setShort(false)
             setEmpty(true)
+            if (had && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+              setWiping(true)
+              wipeTimer.current = window.setTimeout(() => stopWipe(true), 200)
+            } else ctx.clearRect(0, 0, c.width, c.height)
           }}
         >
           다시 쓰기
