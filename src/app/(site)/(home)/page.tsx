@@ -22,7 +22,7 @@ import { featureOn } from '@/lib/flags'
 import { coworkerCounts } from '@/lib/coworkers'
 import PushToggle from '@/components/PushToggle'
 import { pushPublicKey } from '@/lib/push'
-import CompanyMark from '@/components/CompanyMark'
+import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import MoreJobs from '@/components/MoreJobs'
 import KeepChipInView from '@/components/KeepChipInView'
 
@@ -270,6 +270,16 @@ export default async function HomePage(props: PageProps<'/'>) {
     return a?.clock_in && !a.clock_out ? 0 : !a && !workOver(j, today) ? 1 : a?.clock_out ? 2 : 3
   }
   const todayJob = todayCands.length > 1 ? [...todayCands].sort((x, y) => candRank(x) - candRank(y) || x.start_time.localeCompare(y.start_time))[0] : todayCands[0]
+  // ✏️ 정기 개선 2026-12-06 20:35: 오늘 근무가 두 곳 이상이면 (예: 낮엔 A회사, 밤엔 B회사) 위 카드 아래에 '오늘 그다음 근무' 한 줄
+  //   위 카드는 지금 할 근무 하나만 보여서, 낮 근무를 하다 보면 밤 근무가 있는 걸 홈에서 알 수 없었음
+  //   아직 시작 기록이 없고 근무 시간도 남은 근무만 (마친 근무 · 기록 없이 지난 근무 · 여러 날 행사에서 오늘을 안 고른 근무는 뺌) · 이른 시작 순
+  const todayDates = new Map(myLive.map((r) => [r.job_id, r.available_dates]))
+  const todayNexts =
+    todayJob && todayCands.length > 1
+      ? todayCands
+          .filter((j) => j.id !== todayJob.id && candRank(j) === 1 && (todayDates.get(j.id)?.includes(today) ?? true))
+          .sort((x, y) => shiftOf(x).start_time.localeCompare(shiftOf(y).start_time))
+      : []
   // 오늘 근무에 아직 서명 안 한 서류가 있으면 카드가 '서명'으로 바로 (현장에 가서야 근무 시작이 잠긴 걸 알지 않게)
   // 오늘 출퇴근 상태도 함께 (근무 중·마침이면 카드 문구를 지금 상태에 맞게 — '출퇴근 전'이라고 잘못 말하지 않게)
   const [todaySignId, todayAtt] =
@@ -416,11 +426,12 @@ export default async function HomePage(props: PageProps<'/'>) {
               </svg>
             </span>
             <span className="relative min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-white/85" data-today-label>
+              {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap — 글자 크게 보기에서는 '서명·근무 종료가 남…'처럼 잘리지 않고 두 줄까지 (보통 글자에서는 그대로 한 줄) */}
+              <span className="block truncate text-sm font-semibold text-white/85" data-today-label data-lg-wrap>
                 {/* 출근 전: '오늘 근무가 있어요' 대신 시작까지 남은 시간 (서명이 남았으면 서명 안내가 먼저) */}
                 {todayStart && !inLate && !todaySignId ? <StartCountdown at={todayStart.toISOString()} serverNow={Date.now()} /> : todayLabel}
               </span>
-              <span className="block truncate font-bold">{todayJob.title}</span>
+              <span className="block truncate font-bold" data-lg-wrap>{todayJob.title}</span>
               <span className="block truncate text-sm text-white/80">
                 {scheduleText(todayJob)}
                 {todayJob.location_name && ` · ${todayJob.location_name}`}
@@ -435,6 +446,38 @@ export default async function HomePage(props: PageProps<'/'>) {
             {shiftSpan && <ShiftBar from={shiftSpan.from} to={shiftSpan.to} />}
           </Link>
         )
+      )}
+      {/* ✏️ 정기 개선 2026-12-06 20:35: 오늘 그다음 근무 (오늘 근무가 두 곳 이상일 때만) — 어느 회사인지 첫 글자 · 시작 시각 · 공고 이름, 누르면 내 근무의 오늘 근무로
+          위 카드 바로 밑에서 0.25초 동안 살짝 내려오며 나타남 (움직임 줄이기면 그대로) */}
+      {todayNexts.length > 0 && (
+        <Link
+          href="/me#today-work"
+          className="card-link -mt-2 mb-4 flex animate-slide-down items-center gap-3 [animation-delay:150ms] [animation-duration:250ms] motion-reduce:animate-none"
+          data-today-next={todayNexts.length}
+        >
+          <CompanyMark name={todayNexts[0].company?.company_name ?? '회사'} className="size-9 rounded-full text-base" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-semibold text-sub" data-lg-wrap data-today-next-when>
+              오늘 그다음 근무 · <b className="font-bold text-emerald-700 tabular-nums">{shiftOf(todayNexts[0]).start_time.slice(0, 5)} 시작</b>
+            </span>
+            <span className="block truncate text-[15px] font-bold" data-lg-wrap data-today-next-title>
+              {todayNexts[0].company?.company_name && todayNexts[0].company_id !== todayJob?.company_id && (
+                <span className="text-sub" data-today-next-co>
+                  {companyParts(todayNexts[0].company.company_name).core} ·{' '}
+                </span>
+              )}
+              {todayNexts[0].title}
+            </span>
+          </span>
+          {todayNexts.length > 1 && (
+            <span className="shrink-0 text-xs font-semibold text-sub tabular-nums" data-today-next-more>
+              외 {todayNexts.length - 1}건
+            </span>
+          )}
+          <span aria-hidden className="shrink-0 text-sm font-bold text-brand-600">
+            →
+          </span>
+        </Link>
       )}
       {company ? (
         // 회사 공고 모음: 어느 회사 공고인지 + 가입·로그인 뒤 이 화면으로 돌아오게
@@ -520,7 +563,8 @@ export default async function HomePage(props: PageProps<'/'>) {
         <Link href="/me" className="card-link mb-5 flex items-center gap-3 px-4 py-3.5">
           <span className="min-w-0 flex-1">
             <span className="block truncate font-bold">{user.name}님, 안녕하세요</span>
-            <span className="block truncate text-sm text-sub">
+            {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap — 글자 크게 보기에서 '확정 3건…●'처럼 잘리지 않고 항목 단위로 두 줄까지 (보통 글자는 그대로 한 줄) */}
+            <span className="block truncate text-sm text-sub" data-lg-wrap data-hello-line>
               {/* 오늘 근무가 있으면 그 상태부터 (위 오늘 카드와 맞게 · 근무 중인데 '공고를 골라 지원해 보세요'가 나오지 않게) */}
               {/* ✏️ 정기 개선 2026-12-03 22:36: 항목마다 색 점 + 점 사이 간격 ('·'는 읽어 주기·복사에만 1px로 남겨 글자는 예전과 같음 · 한 줄 그대로) */}
               {helloParts.length === 0

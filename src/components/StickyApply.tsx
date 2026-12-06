@@ -78,7 +78,8 @@ export default function StickyApply({
                   <span className={`relative size-2 rounded-full ${live === 'started' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                 </span>
               )}
-              <span className="min-w-0 truncate">{note}</span>
+              {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap — 글자 크게 보기에서 '지원 전에 얼굴 사진 1장이 …'처럼 잘리지 않고 두 줄까지 */}
+              <span className="min-w-0 truncate" data-lg-wrap>{note}</span>
             </p>
           ) : (
             <p className="truncate text-xs text-mute">{title}</p>

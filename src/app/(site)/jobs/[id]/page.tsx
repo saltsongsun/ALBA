@@ -453,7 +453,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           <p className="mt-1 text-sm font-semibold text-sub">🏢 {company.company_name}</p>
         ) : (
           // 회사 이름을 누르면 그 회사 공고만 모아 보기
-          <Link href={`/?co=${job.company_id}`} className="tap mt-1 flex items-center gap-1.5 text-sm font-semibold text-sub" data-company-line>
+          // ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap-row — 글자 크게 보기에서 '🏢 주식회사 …'처럼 회사 이름이 칩에 밀려 잘리면 칩이 아랫줄로 (보통 글자는 그대로)
+          <Link href={`/?co=${job.company_id}`} className="tap mt-1 flex items-center gap-1.5 text-sm font-semibold text-sub" data-company-line data-lg-wrap-row>
             <span className="min-w-0 truncate">🏢 {company.company_name}</span>
             {/* 전에 일한 회사면 '✓ 일했던 곳' (확인된 회사 표시 자리에 · 홈 카드·'일했던 회사' 거르기와 같은 기준) */}
             {workedCos.has(job.company_id) ? (

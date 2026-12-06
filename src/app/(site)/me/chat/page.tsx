@@ -544,7 +544,8 @@ async function ChatList({
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5">
+          {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap-row — 글자 크게 보기에서 '주식회…'처럼 회사 이름이 칩에 밀려 잘리면 칩(모집·근무·시각)이 아랫줄로 (보통 글자는 그대로 한 줄) */}
+          <span className="flex items-center gap-1.5" data-lg-wrap-row>
             <b className="min-w-0 truncate">{r.title}</b>
             {r.kind === 'room' && <span className="badge shrink-0 bg-brand-50 text-brand-700">단체방</span>}
             {/* 그 회사에 지금 모집 중인 공고가 있으면 '모집 n' (들어가면 대화 위 '공고 n개 →'로 바로) */}

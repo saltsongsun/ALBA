@@ -533,9 +533,10 @@ export default async function MePage(props: PageProps<'/me'>) {
               </span>
             )}
           </span>
+          {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap — 글자 크게 보기에서 '급여 계좌를 등록해 주…'처럼 할 일이 잘리지 않고 두 줄까지 (보통 글자는 그대로) */}
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-bold">{n.title}</span>
-            <span className={`block truncate text-[13px] ${n.ping ? 'font-semibold text-amber-700' : 'text-sub'}`} data-nag-sub>
+            <span className="block truncate font-bold" data-lg-wrap>{n.title}</span>
+            <span className={`block truncate text-[13px] ${n.ping ? 'font-semibold text-amber-700' : 'text-sub'}`} data-nag-sub data-lg-wrap>
               {n.sub}
             </span>
           </span>
@@ -1252,7 +1253,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           className="flex scroll-mt-24 items-center gap-2 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-800 transition active:scale-[0.98]"
                           data-sign-left
                         >
-                          <span className="min-w-0 flex-1 truncate font-semibold">서명할 서류 {docsLeft}건이 남았어요</span>
+                          {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap (글자 크게 보기에서 두 줄까지) */}
+                          <span className="min-w-0 flex-1 truncate font-semibold" data-lg-wrap>서명할 서류 {docsLeft}건이 남았어요</span>
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
@@ -1299,7 +1301,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           className="flex scroll-mt-24 animate-pop items-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-700 transition [animation-duration:250ms] active:scale-[0.98]"
                           data-sign-left="done"
                         >
-                          <span className="min-w-0 flex-1 truncate font-semibold">근무 끝 · 서명할 서류 {docsLeft}건</span>
+                          {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap (글자 크게 보기에서 두 줄까지) */}
+                          <span className="min-w-0 flex-1 truncate font-semibold" data-lg-wrap>근무 끝 · 서명할 서류 {docsLeft}건</span>
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
