@@ -15,7 +15,7 @@ import { scheduledEnd, shiftOf, workOver } from '@/lib/pay'
 import ShiftBar from '@/components/ShiftBar'
 import StartCountdown from '@/components/StartCountdown'
 import { isUuid } from '@/lib/validate'
-import { overlapDay } from '@/lib/overlap'
+import { nearGap, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: nearGap 추가 (예전: overlapDay만)
 import { NewJobsChip } from '@/components/NewJobs'
 import { companyRating, companyRatings } from '@/lib/community'
 import { featureOn } from '@/lib/flags'
@@ -147,6 +147,18 @@ export default async function HomePage(props: PageProps<'/'>) {
   const myShifts = myApps.filter((r) => (r.status === 'approved' || r.status === 'applied') && r.job && r.job.status !== 'cancelled' && r.job.end_date >= today)
   const clashes = (j: JobWithAppStatus) =>
     (!mine[j.id] || mine[j.id] === 'cancelled') && j.status === 'open' && myShifts.some((r) => r.job_id !== j.id && overlapDay(j, { ...r.job!, dates: r.available_dates }))
+  // ✏️ 정기 개선 2026-12-07 17:35: 시간은 안 겹치지만 내 근무(확정·지원) 앞뒤 3시간 안에 붙은 공고 — 카드에 '🕑 내 근무와 n 간격' (공고 화면의 '같은 날 이어지는 근무'와 같은 기준)
+  //   지원 전 · 모집 중 · 겹치는 공고는 빼고 (겹침 표시가 먼저) · 가장 짧은 간격(분)만
+  const nearOf = (j: JobWithAppStatus): number | null => {
+    if ((mine[j.id] && mine[j.id] !== 'cancelled') || j.status !== 'open' || clashes(j)) return null
+    let best: number | null = null
+    for (const r of myShifts) {
+      if (r.job_id === j.id) continue
+      const n = nearGap(j, { ...r.job!, dates: r.available_dates }, 180, Date.now())
+      if (n && (best === null || n.gap < best)) best = n.gap
+    }
+    return best
+  }
 
   // 날짜로 거르기: 오늘·내일 / 이번 주말 / 7일 안 (그리고 지원 가능한 것만)
   const when = (['soon', 'weekend', 'week'] as const).find((w) => w === sp.when) ?? null
@@ -190,6 +202,7 @@ export default async function HomePage(props: PageProps<'/'>) {
       approved={counts[j.id] ?? 0}
       myStatus={mine[j.id]}
       clash={clashes(j)}
+      near={nearOf(j) /* ✏️ 정기 개선 2026-12-07 17:35 */}
       showNew
       rating={ratings[j.company_id]}
       pals={palCounts[j.id] ?? 0}

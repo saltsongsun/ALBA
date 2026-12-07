@@ -169,7 +169,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   // 다른 근무자: 자기 지원만 (W의 확정이 안 보임) · 지원 안 한 회사는 '내 지원' 줄 없음
   await as(c, APPLICANT)
   const a1 = await coPage(C1)
-  ok("다른 근무자 첫째 회사: 자기 '대기 1건'만 (남의 확정 없음)", /대기 1건/.test(a1.mine) && !/확정/.test(a1.mine), a1.mine)
+  // ✏️ 정기 개선 2026-12-07 17:35: 기본 공고(오늘 HH:MM까지)가 끝난 저녁에는 확정 안 된 지원이 '결과 1건'으로 바뀜 (정기 개선 12/3 22:36 규칙) → 그 시각 뒤에는 '결과 1건'을 기대
+  //   (예전: 늘 /대기 1건/ — 저녁 8시에 돌리면 '내 지원 · 결과 1건'이라 실패)
+  const jOver = Date.now() > Date.parse(`${kday(0)}T${(base.end_time ?? '23:59:00').slice(0, 8)}+09:00`)
+  ok("다른 근무자 첫째 회사: 자기 '대기 1건'만 (남의 확정 없음)", (jOver ? /결과 1건/ : /대기 1건/).test(a1.mine) && !/확정/.test(a1.mine), a1.mine)
   const a2 = await coPage(C2)
   ok("다른 근무자 둘째 회사: '내 지원' 줄 없음 · 남의 답장 수 없음", a2.mine === '' && a2.ask === null, `${a2.mine}|${a2.ask}`)
   // 로그인 안 함: 가입·로그인만

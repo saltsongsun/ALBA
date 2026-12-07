@@ -5,7 +5,7 @@ import { scheduleText } from '@/lib/docs'
 import { won } from '@/lib/format'
 import { headcountTbd, shows } from '@/lib/jobFields'
 import { estimateDay, workOver } from '@/lib/pay'
-import { fmtDateRange, kstAt, kstDate } from '@/lib/time'
+import { fmtDateRange, kstAt, kstDate, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-07 17:35: minutesText 추가 (예전: fmtDateRange, kstAt, kstDate)
 import type { Job } from '@/lib/types'
 
 export function wageBadge(job: Job): string {
@@ -33,6 +33,7 @@ export default function JobCard({
   approved,
   myStatus,
   clash = false,
+  near = null,
   showNew = false,
   rating,
   pals = 0,
@@ -48,6 +49,8 @@ export default function JobCard({
   myStatus?: string
   /** 확정·지원한 내 일정과 같은 날 같은 시간대 */
   clash?: boolean
+  /** ✏️ 정기 개선 2026-12-07 17:35: 시간은 안 겹치지만 내 근무(확정·지원) 앞뒤로 붙은 공고 — 두 근무 사이(분). 3시간 안일 때만 (홈 공고 목록) */
+  near?: number | null
   /** 지난번에 본 뒤로 새로 올라온 공고면 '🆕 새 공고' (홈 공고 목록) */
   showNew?: boolean
   /** 근무자 후기 평균 별점 (가입한 회원에게만) */
@@ -132,6 +135,12 @@ export default function JobCard({
         {clash && (
           <span className="badge animate-pop bg-amber-50 text-amber-800 ring-1 ring-amber-200" data-clash>
             ⚠️ 내 일정과 겹쳐요
+          </span>
+        )}
+        {/* ✏️ 정기 개선 2026-12-07 17:35: 내 근무와 이어서 할 수 있는 공고 — '🕑 내 근무와 1시간 간격' (사이가 없으면 '바로 앞뒤') · 겹침 표시가 있으면 안 붙임 */}
+        {!clash && near != null && (
+          <span className="badge animate-pop whitespace-nowrap bg-sky-50 text-sky-800 ring-1 ring-sky-200 motion-reduce:animate-none" data-near={near}>
+            🕑 {near === 0 ? '내 근무 바로 앞뒤' : `내 근무와 ${minutesText(near)} 간격`}
           </span>
         )}
         {job.event_name && <span className="text-xs font-semibold text-mute">{job.event_name}</span>}

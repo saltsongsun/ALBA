@@ -47,3 +47,16 @@ export function nearGap(a: Shift, b: Shift, maxMin: number, since = 0): { gap: n
   }
   return best
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-07 17:35: 처음 겹치는 날의 두 근무 시각과 겹치는 길이 (공고 화면 '같은 시간에 잡힌 근무' 막대·'n시간 겹쳐요'용).
+ * overlapDay와 같은 순서로 찾음 (같은 날을 가리키게) · 겹치지 않으면 null
+ */
+export function overlapWin(a: Shift, b: Shift): { a: [number, number]; b: [number, number]; min: number } | null {
+  const wb = windows(b)
+  for (const [s, e] of windows(a)) {
+    const hit = wb.find(([s2, e2]) => s < e2 && s2 < e)
+    if (hit) return { a: [s, e], b: hit, min: Math.round((Math.min(e, hit[1]) - Math.max(s, hit[0])) / 60_000) }
+  }
+  return null
+}

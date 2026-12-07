@@ -20,7 +20,7 @@ import VenueMap from '@/components/VenueMap'
 import { approvedCounts, countApps, docsAutoAt, docsDue, getJob, getSettings, JOB_WITH_APP_STATUS, replyMinutes, replySpan, type JobWithAppStatus } from '@/lib/data'
 import { db, must } from '@/lib/db'
 // ✏️ 정기 개선 2026-12-07 14:35: nearGap (앞뒤로 붙은 근무) · companyParts (다른 회사 짧은 이름)
-import { nearGap, overlapDay } from '@/lib/overlap'
+import { nearGap, overlapDay, overlapWin } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: overlapWin 추가 (예전: nearGap, overlapDay)
 import { companyParts } from '@/components/CompanyMark'
 import { scheduleSummary, scheduleText } from '@/lib/docs'
 import { phoneFmt, won } from '@/lib/format'
@@ -711,20 +711,74 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
       {/* 내 근무의 '못 가요'에서 왔을 때: 취소 칸으로 내려가 테두리로 표시 */}
       <HashFocus prefix="cant" />
       <div id="apply" className="mt-4 scroll-mt-20 space-y-3 rounded-2xl" data-target-ring>
+        {/* ✏️ 정기 개선 2026-12-07 17:35: 겹치는 근무 줄을 아래 '이어지는 근무' 안내와 같은 모양으로
+            · 다른 회사면 짧은 회사 이름 칩 · 날짜·시간은 한 덩어리 · 'n시간 겹쳐요' (얼마나 겹치는지)
+            · 두 근무를 막대 두 줄로 (위: 내 다른 근무 주황 · 아래: 이 근무 파랑 · 겹치는 구간은 빨간 띠) 0.25초 자라남 (움직임 줄이기면 바로)
+            · 하루짜리 공고면 '여러 날 행사라면…' 대신 '같은 시간에는 한 곳만 근무할 수 있어요.'
+            예전: <li>제목 링크 · M/D HH:MM~HH:MM (확정/지원함)</li> 한 줄씩, 아래 문장은 늘 '겹치는 날은 근무할 수 없어요. 여러 날 행사라면 가능한 날짜만 골라 지원해 주세요.' */}
         {clashes.length > 0 && (
-          <div className="animate-pop rounded-2xl bg-amber-50 p-4 text-sm ring-1 ring-amber-200/70">
+          <div className="animate-pop rounded-2xl bg-amber-50 p-4 text-sm ring-1 ring-amber-200/70" data-clash-box={clashes.length}>
             <p className="font-bold text-amber-900">⚠️ 같은 시간에 잡힌 근무가 있어요</p>
-            <ul className="mt-1.5 space-y-1 text-amber-900">
-              {clashes.map(({ m, at }) => (
-                <li key={m.job!.id}>
-                  <Link href={`/jobs/${m.job!.id}`} className="font-semibold underline">
-                    {m.job!.title}
-                  </Link>{' '}
-                  · {fmtDate(kstDate(at))} {hhmm(m.job!.start_time)}~{hhmm(m.job!.end_time)} ({m.status === 'approved' ? '확정' : '지원함'})
-                </li>
-              ))}
+            <ul className="mt-1.5 space-y-2 text-amber-900">
+              {clashes.map(({ m, at }) => {
+                const o = m.job!
+                const otherCo = o.company_id !== job.company_id && o.company?.company_name ? companyParts(o.company.company_name).core.trim() : null
+                // 처음 겹치는 날의 두 근무 (overlapDay와 같은 날) — 그날 두 근무 처음~끝을 100%로
+                const w = overlapWin(job, { ...o, dates: m.available_dates })
+                const lo = w ? Math.min(w.a[0], w.b[0]) : 0
+                const span = w ? Math.max(w.a[1], w.b[1]) - lo : 1
+                const pos = (a: number, b: number) => ({ left: `${((a - lo) / span) * 100}%`, width: `${((b - a) / span) * 100}%` })
+                return (
+                  <li key={o.id} className="min-w-0" data-clash-job={o.id} data-clash-min={w?.min}>
+                    <Link href={`/jobs/${o.id}`} className="flex min-w-0 items-center gap-1.5 font-semibold">
+                      {otherCo && (
+                        <span className="shrink-0 rounded-full bg-white px-1.5 py-px text-[11px] font-bold text-amber-800 ring-1 ring-amber-200" data-clash-co>
+                          {otherCo}
+                        </span>
+                      )}
+                      <span className="min-w-0 truncate underline">{o.title}</span>
+                      <span className="shrink-0 text-xs font-normal text-amber-700">({m.status === 'approved' ? '확정' : '지원함'})</span>
+                    </Link>
+                    {/* 날짜·시간 / 겹치는 길이를 덩어리째 줄바꿈 (360px에서 글자 하나만 아랫줄로 떨어지지 않게) */}
+                    <p className="text-[13px] text-amber-800">
+                      <span className="whitespace-nowrap">
+                        {fmtDate(kstDate(at))} {hhmm(o.start_time)}~{hhmm(o.end_time)} ·
+                      </span>{' '}
+                      <b className="whitespace-nowrap font-semibold text-rose-700" data-clash-text>
+                        {w && w.min > 0 ? `${minutesText(w.min)} 겹쳐요` : '겹쳐요'}
+                      </b>
+                    </p>
+                    {w && (
+                      <div aria-hidden className="relative mt-1.5 flex flex-col gap-0.5" data-clash-bar>
+                        <div className="relative h-1.5 overflow-hidden rounded-full bg-amber-100">
+                          <span
+                            className="absolute inset-y-0 origin-left animate-[grow_0.25s_var(--ease-spring)_both] rounded-full bg-amber-400 motion-reduce:animate-none"
+                            style={pos(w.b[0], w.b[1])}
+                            data-clash-bar-other
+                          />
+                        </div>
+                        <div className="relative h-1.5 overflow-hidden rounded-full bg-amber-100">
+                          <span
+                            className="absolute inset-y-0 origin-left animate-[grow_0.25s_var(--ease-spring)_0.05s_both] rounded-full bg-brand-500 motion-reduce:animate-none"
+                            style={pos(w.a[0], w.a[1])}
+                            data-clash-bar-this
+                          />
+                        </div>
+                        {/* 겹치는 구간: 두 줄을 가로지르는 빨간 띠 (막대가 다 자란 뒤 0.2초 나타남) */}
+                        <span
+                          className="absolute -inset-y-0.5 animate-[pop_0.2s_var(--ease-spring)_0.25s_both] rounded bg-rose-500/25 ring-1 ring-rose-500/60 motion-reduce:animate-none"
+                          style={pos(Math.max(w.a[0], w.b[0]), Math.min(w.a[1], w.b[1]))}
+                          data-clash-bar-over
+                        />
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
-            <p className="mt-1.5 text-amber-800">겹치는 날은 근무할 수 없어요. 여러 날 행사라면 가능한 날짜만 골라 지원해 주세요.</p>
+            <p className="mt-1.5 text-amber-800" data-clash-foot>
+              {job.start_date !== job.end_date ? '겹치는 날은 근무할 수 없어요. 여러 날 행사라면 가능한 날짜만 골라 지원해 주세요.' : '같은 시간에는 한 곳만 근무할 수 있어요.'}
+            </p>
           </div>
         )}
         {/* ✏️ 정기 개선 2026-12-07 14:35: 같은 날 앞뒤로 이어지는 내 다른 근무 (시간은 안 겹침) — 하늘색 안내 · 0.25초 내려옴 (움직임 줄이기면 바로)
