@@ -1240,3 +1240,38 @@ export function AdminHomeSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-07 14:35: 관리자 승인 대기 (/start/wait) — 제목 두 줄 · 신청한 회사 카드 (회사 · 기다린 시간 · 단계 · 알리기 칩)
+ * 예전: 불러오는 동안 앞 화면이 그대로 멈춰 있었음
+ */
+export function JoinWaitSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="불러오는 중" className="skeleton space-y-5 pt-4" data-skeleton="join-wait">
+      <div className="space-y-2">
+        <div className={`h-7 w-52 max-w-full ${bar}`} />
+        <div className={`h-4 w-64 max-w-full ${bar}`} />
+      </div>
+      <div className="card space-y-3 p-4">
+        <div className="flex items-center gap-3">
+          <div className="size-11 shrink-0 rounded-full bg-line/70" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className={`h-5 w-32 ${bar}`} />
+            <div className={`h-4 w-40 max-w-full ${bar}`} />
+          </div>
+          <div className="h-8 w-16 shrink-0 rounded-xl bg-line/60" />
+        </div>
+        <div className="flex items-center gap-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-2 flex-1 rounded-full bg-line/60" />
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <div className="h-7 w-32 rounded-full bg-line/60" />
+          <div className="h-7 w-20 rounded-full bg-line/60" />
+        </div>
+      </div>
+      <div className="h-16 rounded-2xl bg-line/50" />
+    </div>
+  )
+}

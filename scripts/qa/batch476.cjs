@@ -92,6 +92,8 @@ const kstMD = (ms) => { const d = new Date(ms + 9 * 3600e3); return `${d.getUTCM
   ok("처음 신청하는 회사: '✓ 주식회사 가을빛에 합류 신청해요' (그대로)", (await already.count()) === 0 && one(await u.locator('[data-join-company]').textContent().catch(() => '')) === '✓ 주식회사 가을빛에 합류 신청해요', one(await u.locator('[data-join-company]').textContent().catch(() => '')))
   await u.getByRole('button', { name: '관리자 가입 신청' }).click()
   await u.waitForURL(/\/start\/wait/, { timeout: 15000 }).catch(() => {})
+  // ✏️ 정기 개선 2026-12-07 14:35: 승인 대기 화면에 불러오는 중 모양이 생겨 주소가 먼저 바뀜 → 모양이 사라질 때까지 기다림 (예전: 주소만 기다림)
+  await u.locator('[data-skeleton="join-wait"]').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {})
   ok('신청 → 기다리는 화면 · 가을빛 카드', (await u.locator(`[data-join-wait="${NB}"]`).count()) === 1)
   ok("가을빛을 기다리는 중에도 초록 '승인됐어요' 없음 · 회색 '내 회사'는 있음", (await u.locator('[data-join-approved]').count()) === 0 && (await u.locator('[data-wait-mine]').count()) === 1)
   ok('360px 옆으로 안 밀림 (기다리는 화면)', await noSide(u))
@@ -157,6 +159,8 @@ const kstMD = (ms) => { const d = new Date(ms + 9 * 3600e3); return `${d.getUTCM
   await u.locator('[data-join-check="found"]').waitFor({ timeout: 8000 }).catch(() => {})
   await u.getByRole('button', { name: '관리자 가입 신청' }).click()
   await u.waitForURL(/\/start\/wait/, { timeout: 15000 }).catch(() => {})
+  // ✏️ 정기 개선 2026-12-07 14:35: 불러오는 중 모양이 사라질 때까지 (위와 같은 까닭)
+  await u.locator('[data-skeleton="join-wait"]').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {})
   ok("다시 신청: 가을빛 '승인 안 됨' 사라지고 기다리는 카드", (await u.locator(`[data-join-rejected="${NB}"]`).count()) === 0 && (await u.locator(`[data-join-wait="${NB}"]`).count()) === 1)
 
   // ── 6. 소속 없는 U2: 3일 전 거절만 (8일 전은 안 보임) · 남의 기록(U의 가을빛) 안 보임 · '아직 소속된 회사가 없어요'

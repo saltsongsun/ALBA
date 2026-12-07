@@ -19,7 +19,9 @@ import { ConfirmSubmit, ShareButton, SubmitButton } from '@/components/ui'
 import VenueMap from '@/components/VenueMap'
 import { approvedCounts, countApps, docsAutoAt, docsDue, getJob, getSettings, JOB_WITH_APP_STATUS, replyMinutes, replySpan, type JobWithAppStatus } from '@/lib/data'
 import { db, must } from '@/lib/db'
-import { overlapDay } from '@/lib/overlap'
+// ✏️ 정기 개선 2026-12-07 14:35: nearGap (앞뒤로 붙은 근무) · companyParts (다른 회사 짧은 이름)
+import { nearGap, overlapDay } from '@/lib/overlap'
+import { companyParts } from '@/components/CompanyMark'
 import { scheduleSummary, scheduleText } from '@/lib/docs'
 import { phoneFmt, won } from '@/lib/format'
 import { headcountTbd, shows } from '@/lib/jobFields'
@@ -109,7 +111,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
     user
       ? db()
           .from('applications')
-          .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id)')
+          // ✏️ 정기 개선 2026-12-07 14:35: 장소·회사 이름도 읽음 (같은 날 앞뒤로 이어지는 근무 안내에 씀 · 내 지원만)
+          //   예전: .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id)')
+          .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id, location_name, address, company:companies(company_name))')
           .eq('user_id', user.id)
           .in('status', ['approved', 'applied'])
           .neq('job_id', job.id)
@@ -118,7 +122,11 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               (r.data ?? []) as unknown as {
                 status: string
                 available_dates: string[] | null
-                job: Pick<Job, 'id' | 'title' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'status' | 'company_id'> | null
+                job:
+                  | (Pick<Job, 'id' | 'title' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'status' | 'company_id' | 'location_name' | 'address'> & {
+                      company?: { company_name: string } | null
+                    })
+                  | null
               }[],
           )
       : [],
@@ -342,6 +350,21 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           .map((m) => ({ m, at: overlapDay(job, { ...m.job!, dates: m.available_dates }) }))
           .filter((x): x is { m: (typeof mine)[number]; at: string } => !!x.at)
       : []
+  // ✏️ 정기 개선 2026-12-07 14:35: 시간은 안 겹치지만 같은 날 앞뒤로 3시간 안에 붙은 내 다른 근무 (확정·지원) — 여러 회사 일을 이어 할 때 이동 시간을 보라고
+  //   지원 전에만 (겹침 안내와 같은 때) · 지난 날은 빼고 · 사이가 짧은 것부터 3개 · 안내만 (지원은 그대로)
+  const NEAR_MIN = 180
+  const nearby =
+    canApply && (!app || app.status === 'cancelled')
+      ? mine
+          .filter((m) => m.job && m.job.end_date >= kstDate() && m.job.status !== 'cancelled')
+          .map((m) => ({ m, n: nearGap(job, { ...m.job!, dates: m.available_dates }, NEAR_MIN, Date.now()) }))
+          .filter((x): x is { m: (typeof mine)[number]; n: NonNullable<ReturnType<typeof nearGap>> } => !!x.n)
+          .sort((a, b) => a.n.gap - b.n.gap || a.n.at.localeCompare(b.n.at))
+          .slice(0, 3)
+      : []
+  /** 같은 장소인지 (주소가 같거나, 주소가 없으면 장소 이름이 같으면) */
+  const samePlace = (o: { location_name: string | null; address: string | null }) =>
+    o.address?.trim() && job.address?.trim() ? o.address.trim() === job.address.trim() : !!o.location_name?.trim() && o.location_name.trim() === job.location_name?.trim()
   // 여러 날 지원 칩: 그날 시간이 겹치는 다른 근무 (확정이 있으면 'approved' → 처음부터 빼 둠 · 지원만 했으면 'applied' → 점만)
   const busyOn = (d: string): 'approved' | 'applied' | undefined => {
     let hit: 'applied' | undefined
@@ -702,6 +725,74 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               ))}
             </ul>
             <p className="mt-1.5 text-amber-800">겹치는 날은 근무할 수 없어요. 여러 날 행사라면 가능한 날짜만 골라 지원해 주세요.</p>
+          </div>
+        )}
+        {/* ✏️ 정기 개선 2026-12-07 14:35: 같은 날 앞뒤로 이어지는 내 다른 근무 (시간은 안 겹침) — 하늘색 안내 · 0.25초 내려옴 (움직임 줄이기면 바로)
+            · 다른 회사면 회사 짧은 이름을 앞에 · 장소가 다르면 '이동 시간을 확인해 주세요' · 같은 장소면 '같은 장소' */}
+        {nearby.length > 0 && (
+          <div
+            className="animate-slide-down rounded-2xl bg-sky-50 p-4 text-sm ring-1 ring-sky-200/70 [animation-duration:250ms] motion-reduce:animate-none"
+            data-near-shift={nearby.length}
+          >
+            <p className="font-bold text-sky-900">🕑 같은 날 이어지는 근무가 있어요</p>
+            <ul className="mt-1.5 space-y-2 text-sky-900">
+              {nearby.map(({ m, n }) => {
+                const o = m.job!
+                const otherCo = o.company_id !== job.company_id && o.company?.company_name ? companyParts(o.company.company_name).core.trim() : null
+                const gapText = n.gap === 0 ? '바로' : `${minutesText(n.gap)} 뒤`
+                const same = samePlace(o)
+                // 두 근무를 한 줄 막대로 (다른 근무 하늘색 · 이 근무 파란색 · 사이는 빈칸) — 그날 두 근무 처음~끝을 100%로
+                const day = kstDate(n.at)
+                const len = (a: string, b: string) => {
+                  const d = kstAt(day, b).getTime() - kstAt(day, a).getTime()
+                  return d > 0 ? d : d + 864e5
+                }
+                const thisS = Date.parse(n.at)
+                const thisE = thisS + len(job.start_time, job.end_time)
+                const otherS = n.first === 'b' ? thisS - n.gap * 60_000 - len(o.start_time, o.end_time) : thisE + n.gap * 60_000
+                const otherE = otherS + len(o.start_time, o.end_time)
+                const lo = Math.min(thisS, otherS)
+                const span = Math.max(thisE, otherE) - lo
+                const pos = (a: number, b: number) => ({ left: `${((a - lo) / span) * 100}%`, width: `${((b - a) / span) * 100}%` })
+                return (
+                  <li key={o.id} className="min-w-0" data-near-job={o.id} data-near-gap={n.gap}>
+                    <Link href={`/jobs/${o.id}`} className="flex min-w-0 items-center gap-1.5 font-semibold">
+                      {otherCo && (
+                        <span className="shrink-0 rounded-full bg-white px-1.5 py-px text-[11px] font-bold text-sky-800 ring-1 ring-sky-200" data-near-co>
+                          {otherCo}
+                        </span>
+                      )}
+                      <span className="min-w-0 truncate underline">{o.title}</span>
+                      <span className="shrink-0 text-xs font-normal text-sky-700">({m.status === 'approved' ? '확정' : '지원함'})</span>
+                    </Link>
+                    {/* 날짜·시간 / 사이 / 같은 장소를 덩어리째 줄바꿈 (360px에서 '시작'만 아랫줄로 떨어지지 않게) */}
+                    <p className="text-[13px] text-sky-800">
+                      <span className="whitespace-nowrap">
+                        {fmtDate(kstDate(n.at))} {hhmm(o.start_time)}~{hhmm(o.end_time)} ·
+                      </span>{' '}
+                      <b className="whitespace-nowrap font-semibold" data-near-text>
+                        {n.first === 'b' ? `끝나고 ${gapText} 이 근무 시작` : `이 근무 끝나고 ${gapText} 시작`}
+                      </b>
+                      {same && <span className="whitespace-nowrap text-sky-700"> · 같은 장소</span>}
+                    </p>
+                    {/* 막대는 왼쪽부터 0.25초 자라남 (다른 근무 먼저, 이 근무 0.05초 뒤 · 움직임 줄이기면 바로) */}
+                    <div aria-hidden className="relative mt-1.5 h-1.5 overflow-hidden rounded-full bg-sky-100" data-near-bar>
+                      <span
+                        className="absolute inset-y-0 origin-left animate-[grow_0.25s_var(--ease-spring)_both] rounded-full bg-sky-300 motion-reduce:animate-none"
+                        style={pos(otherS, otherE)}
+                        data-near-bar-other
+                      />
+                      <span
+                        className="absolute inset-y-0 origin-left animate-[grow_0.25s_var(--ease-spring)_0.05s_both] rounded-full bg-brand-500 motion-reduce:animate-none"
+                        style={pos(thisS, thisE)}
+                        data-near-bar-this
+                      />
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+            {nearby.some(({ m }) => !samePlace(m.job!)) && <p className="mt-1.5 text-[13px] text-sky-800">장소가 다르면 이동 시간을 확인해 주세요.</p>}
           </div>
         )}
         {/* 오늘 끝난 근무: 지원 칸 대신 안내 + 다른 공고로 */}

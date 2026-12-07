@@ -26,3 +26,24 @@ export function overlapDay(a: Shift, b: Shift): string | null {
   }
   return null
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-07 14:35: 시간은 안 겹치지만 앞뒤로 가까이 붙은 근무 (같은 날 다른 근무를 이어 할 때 이동 시간 보라고).
+ * 두 근무 사이가 maxMin분 안인 때 중 가장 짧은 것: gap(분) · first('a'면 a가 먼저 끝나고 b 시작) · at(a 근무가 시작하는 시각, 날짜 표시용).
+ * since(ms)보다 먼저 끝난 a 근무 날은 셈하지 않음 (지난 날). 시간이 겹치는 근무는 overlapDay로 따로 봄 → 여기선 null
+ */
+export function nearGap(a: Shift, b: Shift, maxMin: number, since = 0): { gap: number; first: 'a' | 'b'; at: string } | null {
+  const wb = windows(b)
+  let best: { gap: number; first: 'a' | 'b'; at: string } | null = null
+  for (const [s, e] of windows(a)) {
+    if (e < since) continue
+    for (const [s2, e2] of wb) {
+      if (s < e2 && s2 < e) return null
+      const first: 'a' | 'b' = s2 >= e ? 'a' : 'b'
+      const gap = Math.round((first === 'a' ? s2 - e : s - e2) / 60_000)
+      if (gap > maxMin || (best && best.gap <= gap)) continue
+      best = { gap, first, at: new Date(s).toISOString() }
+    }
+  }
+  return best
+}
