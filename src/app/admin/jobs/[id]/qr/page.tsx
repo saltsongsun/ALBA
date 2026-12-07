@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation'
 import QRCode from 'qrcode'
 import AutoRefresh from '@/components/AutoRefresh'
 import OtherCompanyJob from '@/components/OtherCompanyJob'
+import QrBig from '@/components/QrBig' // ✏️ 정기 개선 2026-12-08 02:35
 import { CopyButton, PrintButton } from '@/components/ui'
 import { companyJob, jobInMyOtherCompany } from '@/lib/company'
 import { getSettings } from '@/lib/data'
@@ -98,6 +99,8 @@ export default async function EmergencyQrPage(props: PageProps<'/admin/jobs/[id]
           <>
             {/* 라이브러리가 만든 SVG(QR 무늬)만 그대로 넣음 */}
             <div className="mx-auto w-full max-w-72 rounded-2xl bg-white p-3 ring-1 ring-line [&_svg]:h-auto [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
+            {/* ✏️ 정기 개선 2026-12-08 02:35: 휴대폰을 들어 여러 명에게 보여 줄 때 — 화면 가득 QR · 화면 안 꺼짐 · 합류 n명 (예전: 카드 안 작은 QR만) */}
+            <QrBig svg={svg} title={job.title} sub={`${company?.company_name ? `${company.company_name} · ` : ''}${fmtDate(today)} ${scheduleText(job)}`} joined={joined.length} />
             <p className="text-sm font-semibold">휴대폰 카메라로 찍으면 가입(또는 로그인) 후 바로 근무가 확정돼요.</p>
             <p className="hint">오늘({fmtDate(today)})만 쓸 수 있는 QR이에요. 확정되면 서류에 서명하고 출근 버튼을 누르면 돼요.</p>
             <div className="no-print flex justify-center gap-2">

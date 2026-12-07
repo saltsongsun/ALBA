@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import { sendRoom } from '@/app/actions/room'
 import AutoRefresh from '@/components/AutoRefresh'
 import ChatComposer, { ScrollToEnd } from '@/components/ChatComposer'
+import CompanyMark, { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-08 02:35
 import Empty from '@/components/Empty'
 import ReadSync from '@/components/ReadSync'
 import { RoomMembersInfo, RoomMessages, RoomPinned } from '@/components/Room'
@@ -29,7 +30,8 @@ export default async function WorkerRoomPage(props: PageProps<'/me/chat/room/[jo
   if (!job) notFound()
   // 근무 정보 한 줄 (끝나지 않은 행사만): 시간·장소·집결 + 길찾기·담당 전화 — 방에서 '몇 시까지예요? 어디로 가요?'를 묻지 않게
   const live = job.end_date >= kstDate()
-  const [messages, members, pinned, reads, , full, co] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-08 02:35: 끝에 coName 추가 — 어느 회사 단체방인지 (예전: [messages, members, pinned, reads, , full, co])
+  const [messages, members, pinned, reads, , full, co, coName] = await Promise.all([
     roomMessages(job.id),
     roomMembers(job),
     roomPinned(job.id),
@@ -47,8 +49,20 @@ export default async function WorkerRoomPage(props: PageProps<'/me/chat/room/[jo
             () => null,
           )
       : null,
+    // ✏️ 정기 개선 2026-12-08 02:35: 이 방 공고를 올린 회사 이름만 (확정된 근무자만 들어오는 방 · 끝난 행사 방도)
+    db()
+      .from('companies')
+      .select('company_name')
+      .eq('id', job.company_id)
+      .maybeSingle()
+      .then(
+        (r) => (r.data as { company_name: string | null } | null)?.company_name?.trim() || null,
+        () => null,
+      ),
   ])
   const open = roomOpen(job)
+  // ✏️ 정기 개선 2026-12-08 02:35: 회사 이름은 부르는 이름만 크게 ('주식회사' 같은 말은 1px 안쪽에 — 읽어 주기·복사엔 전체 이름)
+  const cp = coName ? companyParts(coName) : null
   const map = full ? mapLinks({ name: full.location_name, address: full.address, lat: full.lat, lng: full.lng }) : null
   // 현장 담당 번호가 없으면 회사 문의 번호 (확정된 근무자만 들어오는 방)
   const phone = full ? full.manager_phone || co?.contact_phone || co?.company_phone || null : null
@@ -67,6 +81,26 @@ export default async function WorkerRoomPage(props: PageProps<'/me/chat/room/[jo
         </a>
       </div>
       <div className="space-y-1.5">
+        {/* ✏️ 정기 개선 2026-12-08 02:35: 제목 위에 어느 회사 방인지 한 줄 (여러 회사 일을 하면 방이 헷갈리지 않게 · 0.25초 톡) (예전: 회사 이름 없음) */}
+        {cp && coName && (
+          <p className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-sub" data-room-company={cp.core.trim()}>
+            <CompanyMark name={coName} className="size-5 animate-[pop_0.25s_var(--ease-spring)_both] rounded-md text-[11px] motion-reduce:animate-none" />
+            <span className="min-w-0 truncate" title={coName}>
+              {cp.pre && (
+                <span data-legal className="inline-block size-px -mr-px overflow-hidden whitespace-pre">
+                  {cp.pre}
+                </span>
+              )}
+              {cp.core}
+              {cp.post && (
+                <span data-legal className="inline-block size-px -mr-px overflow-hidden whitespace-pre">
+                  {cp.post}
+                </span>
+              )}
+            </span>
+            <span className="shrink-0 font-semibold text-mute">· 단체방</span>
+          </p>
+        )}
         <h1 className="truncate text-xl font-extrabold">👥 {job.title}</h1>
         {full ? (
           <>
