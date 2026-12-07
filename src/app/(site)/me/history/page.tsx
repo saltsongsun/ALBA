@@ -18,6 +18,8 @@ import { FixRequest } from '@/components/worker'
 import { CopyButton } from '@/components/ui'
 // ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
 import ChipInView from '@/components/ChipInView'
+// ✏️ 정기 개선 2026-12-08 05:35: 회사 칩·올해 회사별 합계에서 회사 이름을 '부르는 이름'만 화면에 (법인 표시는 1px 안쪽)
+import { companyParts } from '@/components/CompanyMark'
 
 export const metadata: Metadata = { title: '지난 근무' }
 
@@ -193,6 +195,36 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
     return { ym, net: (months.get(ym) ?? []).reduce((n, it) => n + it.s.net, 0) }
   })
   const top = Math.max(...recent.map((m) => m.net))
+  // ✏️ 정기 개선 2026-12-08 05:35: 올해 회사별 합계 — 여러 회사 일을 한 근무자가 연말에 회사마다 얼마(세전·공제·실수령)를 받았는지 한 번에
+  //   (근로장려금 신청·소득 확인·회사가 낸 지급명세서와 맞춰 볼 때 · 하나씩 더하지 않게) · '전체'로 볼 때만 · 접어 둠
+  //   해(年)는 달별 묶음과 같게 그 공고의 마지막 근무일 기준 · 1~5월엔 지난해도 (종합소득세 신고 기간까지) · 금액은 위 카드와 같은 계산 그대로 더하기만
+  //   예전: 없음 (회사 칩을 하나씩 눌러 합계를 따로 봐야 했고 세전·공제는 임금명세서를 하나씩 열어야 했음)
+  const yearList = companies.length > 1 && !pick ? [today.slice(0, 4), ...(Number(today.slice(5, 7)) <= 5 ? [String(Number(today.slice(0, 4)) - 1)] : [])] : []
+  const yearSums = yearList
+    .map((y) => {
+      const by = new Map<string, { id: string; name: string; days: number; gross: number; ded: number; net: number; owed: number }>()
+      for (const it of all) {
+        if (it.last.slice(0, 4) !== y || (it.s.days === 0 && it.s.net === 0)) continue
+        const id = it.job.company_id ?? ''
+        const cur = by.get(id) ?? { id, name: coNames.get(id) ?? '회사', days: 0, gross: 0, ded: 0, net: 0, owed: 0 }
+        cur.days += it.s.days
+        cur.gross += it.s.gross
+        cur.ded += it.s.totalDeduction
+        cur.net += it.s.net
+        if (!it.paid) cur.owed += it.s.net
+        by.set(id, cur)
+      }
+      const list = [...by.values()].sort((a, b) => b.net - a.net)
+      const sum = (k: 'days' | 'gross' | 'ded' | 'net' | 'owed') => list.reduce((n, c) => n + c[k], 0)
+      const total = { days: sum('days'), gross: sum('gross'), ded: sum('ded'), net: sum('net'), owed: sum('owed') }
+      const text = [
+        `${y}년 회사별 합계 (근무일 · 실수령 · 세전 · 공제)`,
+        ...list.map((c) => `· ${c.name}: ${c.days}일 · 실수령 ${won(c.net)} · 세전 ${won(c.gross)} · 공제 ${won(c.ded)}${c.owed > 0 ? ` (받을 돈 ${won(c.owed)})` : ''}`),
+        `합계: ${total.days}일 · 실수령 ${won(total.net)} · 세전 ${won(total.gross)} · 공제 ${won(total.ded)}`,
+      ].join('\n')
+      return { y, list, total, text, max: Math.max(1, ...list.map((c) => c.net)) }
+    })
+    .filter((x) => x.list.length > 0)
 
   return (
     <div className="space-y-6">
@@ -250,7 +282,32 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                     aria-current={on ? 'page' : undefined}
                     className={`flex max-w-[60vw] shrink-0 items-center gap-1 rounded-full px-3.5 py-2 text-sm font-bold whitespace-nowrap ring-1 transition active:scale-95 ${on ? 'bg-ink text-white ring-ink' : 'bg-white text-sub ring-line'}`}
                   >
-                    <span className="min-w-0 truncate">{c.name}</span>
+                    {/* ✏️ 정기 개선 2026-12-08 05:35: 회사 칩은 부르는 이름만 화면에 (360px에서 '주식회사 오일공이행…'처럼 정작 이름이 잘리던 것)
+                        · '주식회사'·㈜ 같은 법인 표시는 1px 안쪽 (읽어 주기·복사는 전체 이름 그대로) · 길게 누르면 전체 이름 · '전체' 칩은 그대로
+                        예전: <span className="min-w-0 truncate">{c.name}</span> */}
+                    {c.id ? (
+                      (() => {
+                        const p = companyParts(c.name)
+                        const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                        return (
+                          <span className="min-w-0 truncate" title={c.name} data-history-co-name={p.core.trim()}>
+                            {p.pre && (
+                              <span className={legal} data-legal>
+                                {p.pre}
+                              </span>
+                            )}
+                            {p.core}
+                            {p.post && (
+                              <span className={legal} data-legal>
+                                {p.post}
+                              </span>
+                            )}
+                          </span>
+                        )
+                      })()
+                    ) : (
+                      <span className="min-w-0 truncate">{c.name}</span>
+                    )}
                     <span className={`tabular-nums ${on ? 'text-white/80' : 'text-mute'}`}>{c.n}</span>
                   </Link>
                 )
@@ -341,6 +398,79 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                 </ul>
               </details>
             ))}
+          {/* ✏️ 정기 개선 2026-12-08 05:35: 올해 회사별 합계 (여러 회사 · '전체'일 때만 · 접어 둠) — 펼치면 0.22초 내려오고, 회사마다 실수령 비율 막대가 0.25초 차례로 자람 (움직임 줄이기면 바로)
+              회사 줄을 누르면 그 회사 근무만 · '복사'로 회사별 합계를 글로 (근로장려금 신청·소득 확인할 때) · 예전: 없음 */}
+          {yearSums.map(({ y, list, total, text, max }) => (
+            <details key={y} className="group card -mt-3 p-0 sm:p-0" data-year-co={y}>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 select-none before:hidden [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 text-sm font-bold text-sub">
+                  {y}년 회사별 합계 <span className="font-semibold text-mute">· {list.length}곳</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <b className="tabular-nums" data-year-co-net>
+                    {won(total.net)}
+                  </b>
+                  <span aria-hidden className="inline-block text-base leading-none text-mute transition-transform duration-200 group-open:rotate-90 motion-reduce:transition-none">
+                    ›
+                  </span>
+                </span>
+              </summary>
+              <div className="border-t border-line px-5 pt-3 pb-4 group-open:animate-slide-down group-open:[animation-duration:220ms] motion-reduce:animate-none">
+                <ul className="space-y-3.5">
+                  {list.map((c, i) => {
+                    const p = companyParts(c.name)
+                    const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                    return (
+                      <li key={c.id}>
+                        <Link href={`/me/history?co=${c.id}`} replace scroll={false} className="block rounded-lg transition-opacity active:opacity-60" data-year-co-row={c.id}>
+                          <span className="flex items-baseline justify-between gap-3">
+                            <b className="min-w-0 truncate" title={c.name} data-year-co-name={p.core.trim()}>
+                              {p.pre && (
+                                <span className={legal} data-legal>
+                                  {p.pre}
+                                </span>
+                              )}
+                              {p.core}
+                              {p.post && (
+                                <span className={legal} data-legal>
+                                  {p.post}
+                                </span>
+                              )}
+                            </b>
+                            <b className="shrink-0 tabular-nums">{won(c.net)}</b>
+                          </span>
+                          {/* 올해 가장 많이 받은 회사를 꽉 찬 막대로 (실수령 기준) */}
+                          <span aria-hidden className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-line/70">
+                            <span
+                              className="block h-full origin-left rounded-full bg-brand-500 group-open:animate-[grow_0.25s_var(--ease-spring)_both] motion-reduce:animate-none"
+                              style={{ width: `${Math.max(4, Math.round((c.net / max) * 100))}%`, animationDelay: `${120 + i * 40}ms` }}
+                              data-year-co-bar
+                            />
+                          </span>
+                          <span className="mt-1 flex flex-wrap gap-x-2 text-xs text-sub tabular-nums">
+                            <span className="whitespace-nowrap">{c.days}일</span>
+                            <span className="whitespace-nowrap">세전 {won(c.gross)}</span>
+                            <span className="whitespace-nowrap">공제 {won(c.ded)}</span>
+                            {c.owed > 0 && (
+                              <span className="font-semibold whitespace-nowrap text-amber-700" data-year-co-owed>
+                                받을 돈 {won(c.owed)}
+                              </span>
+                            )}
+                          </span>
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+                <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-line pt-3 text-xs text-sub">
+                  <span className="min-w-0 tabular-nums" data-year-co-total>
+                    합계 {total.days}일 · 세전 {won(total.gross)} · 공제 {won(total.ded)}
+                  </span>
+                  <CopyButton text={text} label="복사" className="chip h-7 shrink-0 px-2.5 text-xs" />
+                </div>
+              </div>
+            </details>
+          ))}
           {top > 0 && (
             <section className="card" data-month-bars aria-label="최근 6개월 실수령">
               <h2 className="text-sm font-bold text-sub">최근 6개월 실수령</h2>
