@@ -855,8 +855,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               </div>
             )}
             {/* 지원·확정했는데 받을 계좌가 없으면: 계좌번호 칸으로 바로 (확정 뒤 급여가 늦어지지 않게) */}
+            {/* ✏️ 정기 개선 2026-12-07 11:35: 주소에 ?from=공고 — 저장하면 내 정보 위에 '공고로 →'가 떠서 바로 돌아옴 (예전: /me/profile#bank_account) */}
             {activeApp && asWorker && !me?.bank_account_enc && (
-              <Link href="/me/profile#bank_account" data-account-nudge className="card-link flex items-center gap-3 rounded-2xl p-3 ring-rose-200/70">
+              <Link href={`/me/profile?from=${job.id}#bank_account`} data-account-nudge className="card-link flex items-center gap-3 rounded-2xl p-3 ring-rose-200/70">
                 <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-lg text-rose-600">
                   <Icon name="card" />
                 </span>
@@ -866,6 +867,16 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 </span>
                 <span className="shrink-0 font-semibold whitespace-nowrap text-brand-600">등록 →</span>
               </Link>
+            )}
+            {/* ✏️ 정기 개선 2026-12-07 11:35: 계좌를 등록하고 '공고로 →'를 눌러 돌아왔으면 — 계좌 안내가 있던 자리에 '✓ 등록됨' 한 줄 (0.25초 톡 · 새로 추가) */}
+            {activeApp && asWorker && me?.bank_account_enc && sp.acct === '1' && (
+              <p className="flex animate-pop items-center gap-2 rounded-2xl bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 [animation-duration:250ms] motion-reduce:animate-none" role="status" data-account-done>
+                <span aria-hidden className="font-bold">✓</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <b className="font-bold">{expert ? '대금 계좌' : '급여 계좌'} 등록됨</b>
+                  <span className="text-emerald-700"> · {expert ? '대금은' : '급여는'} 이 계좌로 받아요</span>
+                </span>
+              </p>
             )}
             {app.status === 'applied' && job.status === 'closed' && !lapsed && (
               <p className="text-sm font-semibold text-amber-700">모집 마감 · 결과는 알림으로 알려 드려요</p>

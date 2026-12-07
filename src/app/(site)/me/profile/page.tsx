@@ -6,6 +6,8 @@ import Icon from '@/components/Icon'
 import CareerForm from '@/components/CareerForm'
 import OpenOnHash from '@/components/OpenOnHash'
 import ProfileDonePop from '@/components/ProfileDonePop' // ✏️ 정기 개선 2026-12-07 08:35: 방금 채운 항목 알림
+import ProfileReturn from '@/components/ProfileReturn' // ✏️ 정기 개선 2026-12-07 11:35: 계좌 저장 뒤 '공고로 돌아가기'
+import { isUuid } from '@/lib/validate' // ✏️ 정기 개선 2026-12-07 11:35
 import PhotoUpload from '@/components/PhotoUpload'
 import PushToggle from '@/components/PushToggle'
 import TextSizeToggle from '@/components/TextSizeToggle'
@@ -121,7 +123,8 @@ function SeenBy({ list, views = null }: { list: { id: string; name: string }[]; 
   )
 }
 
-export default async function ProfilePage() {
+// ✏️ 정기 개선 2026-12-07 11:35: props 추가 — 공고에서 '계좌 등록'으로 왔는지(?from=공고) 읽으려고 (예전: ProfilePage())
+export default async function ProfilePage(props: PageProps<'/me/profile'>) {
   const user = await requireUser('/me/profile')
   const { data: me } = await db()
     .from('users')
@@ -175,9 +178,20 @@ export default async function ProfilePage() {
     labels: Object.fromEntries(checks.map((c) => [c.key, c.label])),
     why: `확정·${type === 'expert' || vendor ? '대금이' : '급여가'} 빨라져요`,
   }
+  // ✏️ 정기 개선 2026-12-07 11:35: 공고 화면의 '급여 계좌를 등록해 주세요'로 왔으면(?from=공고) 그 공고 — 내가 지원한 공고만 (취소한 지원 빼고 · 남의 공고 번호면 없음 · 못 읽으면 없음)
+  const fromId = await props.searchParams.then((sp) => (typeof sp.from === 'string' && isUuid(sp.from) ? sp.from : null))
+  const fromJob =
+    fromId && !vendor
+      ? await Promise.resolve(db().from('applications').select('job:jobs(id, title)').eq('job_id', fromId).eq('user_id', user.id).neq('status', 'cancelled').limit(1)).then(
+          (r) => ((r.data?.[0] as { job?: { id: string; title: string } | null } | undefined)?.job ?? null),
+          () => null,
+        )
+      : null
   return (
     <div className="space-y-4">
       <OpenOnHash />
+      {/* ✏️ 정기 개선 2026-12-07 11:35: 공고에서 계좌 등록하러 왔고 계좌가 저장됐으면 → 화면 위에 '✓ 급여 계좌 등록 끝 · 공고로 →' (새로 추가) */}
+      {fromJob && me.bank_account_enc && <ProfileReturn jobId={fromJob.id} title={fromJob.title} label={checks.find((c) => c.key === 'account')?.label ?? '계좌'} />}
       <Link href={vendor ? '/pro' : '/me'} className="tap text-sm font-semibold text-sub" transitionTypes={['nav-back']}>
         {/* 아래 탭 이름과 같게 (전문가는 '내 일') */}
         {vendor ? '← 홈' : type === 'expert' ? '← 내 일' : '← 내 근무'}
