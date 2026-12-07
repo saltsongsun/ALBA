@@ -5,6 +5,7 @@ import Link from 'next/link'
 import Icon from '@/components/Icon'
 import CareerForm from '@/components/CareerForm'
 import OpenOnHash from '@/components/OpenOnHash'
+import ProfileDonePop from '@/components/ProfileDonePop' // ✏️ 정기 개선 2026-12-07 08:35: 방금 채운 항목 알림
 import PhotoUpload from '@/components/PhotoUpload'
 import PushToggle from '@/components/PushToggle'
 import TextSizeToggle from '@/components/TextSizeToggle'
@@ -166,6 +167,14 @@ export default async function ProfilePage() {
         { key: 'careers', label: type === 'expert' ? '참여한 행사' : '행사 경력', done: Array.isArray(me.careers) && me.careers.length > 0, href: '#careers', why: '확정될 때 참고해요' },
       ]
   const doneN = checks.filter((c) => c.done).length
+  // ✏️ 정기 개선 2026-12-07 08:35: 방금 채운 항목 알림에 넘길 값 (항목 이름만 · 값은 넘기지 않음)
+  const donePop = {
+    userId: user.id,
+    done: checks.filter((c) => c.done).map((c) => c.key),
+    total: checks.length,
+    labels: Object.fromEntries(checks.map((c) => [c.key, c.label])),
+    why: `확정·${type === 'expert' || vendor ? '대금이' : '급여가'} 빨라져요`,
+  }
   return (
     <div className="space-y-4">
       <OpenOnHash />
@@ -181,6 +190,8 @@ export default async function ProfilePage() {
             </h2>
             <span className="text-xs text-mute">다 채우면 확정·{type === 'expert' ? '대금이' : '급여가'} 빨라져요</span>
           </div>
+          {/* ✏️ 정기 개선 2026-12-07 08:35: 지난번 본 뒤 새로 채운 항목이 있으면 '✓ 방금 채웠어요 · 급여 계좌' 한 줄 + 막대의 그 칸이 잠깐 초록 (새로 추가) */}
+          <ProfileDonePop {...donePop} />
           {/* 채운 칸이 왼쪽부터 차례로 차오름 (짧게 · '움직임 줄이기'면 바로) */}
           <div className="flex gap-1" aria-hidden data-profile-bar>
             {checks.map((c, i) => (
@@ -213,6 +224,8 @@ export default async function ProfilePage() {
           </ul>
         </section>
       )}
+      {/* ✏️ 정기 개선 2026-12-07 08:35: 마지막 칸까지 채우면 (예전: 칸이 말없이 사라짐) 그 자리에 '✓ 정보를 다 채웠어요' 작은 카드 — 그때 한 번만 */}
+      {doneN >= checks.length && <ProfileDonePop {...donePop} />}
       {vendor ? (
         <div className="card space-y-1">
           <p className={`badge ${MEMBER_TYPES.vendor.badge}`}>🏢 외주 업체</p>
