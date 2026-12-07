@@ -6,7 +6,7 @@ import { won } from '@/lib/format'
 import { sendInquiry } from '@/app/actions/chat'
 import AutoRefresh from '@/components/AutoRefresh'
 import Icon from '@/components/Icon'
-import { companyInitial } from '@/components/CompanyMark'
+import { companyInitial, companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 23:35: companyParts 추가 (예전: companyInitial만)
 import { CHAT_MESSAGE_COLS, ChatMessages, type ChatMessage } from '@/components/Chat'
 import ChatComposer, { ScrollToEnd } from '@/components/ChatComposer'
 import { ContactButtons } from '@/components/Contact'
@@ -546,7 +546,32 @@ async function ChatList({
         <span className="min-w-0 flex-1">
           {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap-row — 글자 크게 보기에서 '주식회…'처럼 회사 이름이 칩에 밀려 잘리면 칩(모집·근무·시각)이 아랫줄로 (보통 글자는 그대로 한 줄) */}
           <span className="flex items-center gap-1.5" data-lg-wrap-row>
-            <b className="min-w-0 truncate">{r.title}</b>
+            {/* ✏️ 정기 개선 2026-12-07 23:35: 회사 문의 줄은 부르는 이름만 화면에 (360px에서 칩(모집·오늘 근무·시각)에 밀려 '주식회사 테...'처럼 정작 이름이 잘리던 것)
+                · 주식회사·㈜ 같은 법인 표시는 1px 안쪽에 숨김 (읽어 주기·복사는 '주식회사 테스트' 그대로) · 길게 누르면 전체 이름 · 고객센터·단체방 줄은 그대로
+                예전: <b className="min-w-0 truncate">{r.title}</b> */}
+            {r.icon === 'company' ? (
+              (() => {
+                const p = companyParts(r.title)
+                const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                return (
+                  <b className="min-w-0 truncate" title={r.title} data-chat-co-name={p.core.trim()}>
+                    {p.pre && (
+                      <span className={legal} data-legal>
+                        {p.pre}
+                      </span>
+                    )}
+                    {p.core}
+                    {p.post && (
+                      <span className={legal} data-legal>
+                        {p.post}
+                      </span>
+                    )}
+                  </b>
+                )
+              })()
+            ) : (
+              <b className="min-w-0 truncate">{r.title}</b>
+            )}
             {r.kind === 'room' && <span className="badge shrink-0 bg-brand-50 text-brand-700">단체방</span>}
             {/* 그 회사에 지금 모집 중인 공고가 있으면 '모집 n' (들어가면 대화 위 '공고 n개 →'로 바로) */}
             {!!r.open && (

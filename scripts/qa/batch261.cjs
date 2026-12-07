@@ -63,6 +63,8 @@ const notice = (id, job, text) => ({ id, thread_user_id: W, sender_id: A, from_a
   const fold = a.locator('details#announce')
   await fold.waitFor({ timeout: 15000 }).catch(() => {})
   ok("공고 화면 '확정자에게 공지'가 펼쳐져 있음 · 안 읽은 사람 칩", (await fold.evaluate((el) => el.open).catch(() => false)) && (await fold.locator('[data-unread-person]').count()) === 1, a.url())
+  // ✏️ 정기 개선 2026-12-07 23:35 (테스트만): 공지 칸이 나타난 뒤 0.32초 뒤에 그 칸으로 내려감(HashFocus) — 칸이 붙자마자 재면 아직 위에 있어 가끔 실패 → 화면 안에 들어올 때까지 3초까지 기다린 뒤 잼 (예전: 바로 잼)
+  await a.waitForFunction(() => { const el = document.querySelector('details#announce'); if (!el) return false; const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 }, null, { timeout: 3000 }).catch(() => {})
   ok('공지 칸이 화면 안에 보임', await fold.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 }).catch(() => false))
   ok('바로 왔을 때 테두리가 짧게 한 번 반짝 (0.3초)', await fold.evaluate((el) => el.hasAttribute('data-ring-once') && getComputedStyle(el).animationName === 'flash-ring' && getComputedStyle(el).animationDuration === '0.3s').catch(() => false))
   await a.goto(`${D}/admin/jobs/${J}?tab=apps`, { waitUntil: 'networkidle' })

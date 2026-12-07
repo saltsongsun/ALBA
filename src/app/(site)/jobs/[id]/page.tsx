@@ -375,6 +375,10 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
     }
     return hit
   }
+  // ✏️ 정기 개선 2026-12-07 23:35: 하루짜리 공고를 지원하려는데 시간이 겹치는 내 근무가 있으면 지원 버튼 바로 위에도 한 줄 (위 안내를 지나쳐 내려와도 누르기 직전에 보이게)
+  //   확정된 근무가 먼저 · 없으면 지원한 근무 · 여러 날 공고는 날짜 칩이 이미 겹치는 날을 빼 둬서 그대로 · 지원은 막지 않음 (두 번 누르는 확인 말만 바뀜)
+  const applyClash = dates.length <= 1 ? (clashes.find((c) => c.m.status === 'approved') ?? clashes[0] ?? null) : null
+  const applyClashWin = applyClash ? overlapWin(job, { ...applyClash.m.job!, dates: applyClash.m.available_dates }) : null
 
   // 급여 자세히 (돈 칸 안에 접어 둠)
   const payMore = (
@@ -717,7 +721,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             · 하루짜리 공고면 '여러 날 행사라면…' 대신 '같은 시간에는 한 곳만 근무할 수 있어요.'
             예전: <li>제목 링크 · M/D HH:MM~HH:MM (확정/지원함)</li> 한 줄씩, 아래 문장은 늘 '겹치는 날은 근무할 수 없어요. 여러 날 행사라면 가능한 날짜만 골라 지원해 주세요.' */}
         {clashes.length > 0 && (
-          <div className="animate-pop rounded-2xl bg-amber-50 p-4 text-sm ring-1 ring-amber-200/70" data-clash-box={clashes.length}>
+          // ✏️ 정기 개선 2026-12-07 23:35: id="clash" + data-target-land — 아래 지원 칸의 '겹쳐요' 줄을 누르면 여기로 부드럽게 올라와 테두리가 한 번 퍼짐 (움직임 줄이기면 없음)
+          //   예전: <div className="animate-pop rounded-2xl ..." data-clash-box={clashes.length}> (id·scroll-mt 없음)
+          <div id="clash" className="animate-pop scroll-mt-20 rounded-2xl bg-amber-50 p-4 text-sm ring-1 ring-amber-200/70" data-target-land data-clash-box={clashes.length}>
             <p className="font-bold text-amber-900">⚠️ 같은 시간에 잡힌 근무가 있어요</p>
             <ul className="mt-1.5 space-y-2 text-amber-900">
               {clashes.map(({ m, at }) => {
@@ -1225,8 +1231,49 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   </span>
                 </p>
               )}
-              {/* 실수로 눌러 지원되지 않게: 첫 번째 누름은 확인 문구만, 한 번 더 눌러야 지원 */}
-              <ConfirmSubmit className="btn-primary w-full py-3.5 text-base" track={expert ? '의뢰 지원하기' : '지원하기'} confirmText={`한 번 더 누르면 ${expert ? '의뢰에 ' : ''}지원돼요`}>
+              {/* ✏️ 정기 개선 2026-12-07 23:35: 겹치는 내 근무가 있으면 지원 버튼 바로 위에 한 줄 (확정 → 빨강 · 지원만 → 주황) · 누르면 위 겹침 안내(#clash)로 올라감
+                  · 0.2초 톡 나타남 (움직임 줄이기면 바로) · 다른 회사면 짧은 회사 이름 · 여러 건이면 '외 n건' */}
+              {applyClash &&
+                (() => {
+                  const o = applyClash.m.job!
+                  const approved = applyClash.m.status === 'approved'
+                  const otherCo = o.company_id !== job.company_id && o.company?.company_name ? companyParts(o.company.company_name).core.trim() : null
+                  return (
+                    <a
+                      href="#clash"
+                      className={`flex animate-[pop_0.2s_var(--ease-spring)_both] items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm ring-1 transition active:scale-[0.98] motion-reduce:animate-none ${
+                        approved ? 'bg-rose-50 text-rose-800 ring-rose-200/70' : 'bg-amber-50 text-amber-900 ring-amber-200/70'
+                      }`}
+                      data-apply-clash={approved ? 'approved' : 'applied'}
+                      data-apply-clash-job={o.id}
+                    >
+                      <span aria-hidden className="shrink-0 text-base">
+                        ⚠️
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <b className="block font-semibold" data-apply-clash-text>
+                          <span className="inline-block">{approved ? '확정된 근무와' : '지원한 근무와'}</span>{' '}
+                          <span className="inline-block">{applyClashWin && applyClashWin.min > 0 ? `${minutesText(applyClashWin.min)} 겹쳐요` : '겹쳐요'}</span>
+                        </b>
+                        <span className={`block truncate text-xs ${approved ? 'text-rose-700' : 'text-amber-800'}`} data-apply-clash-sub>
+                          {otherCo && <b className="font-bold" data-apply-clash-co>{otherCo} · </b>}
+                          {o.title}
+                          {clashes.length > 1 && ` 외 ${clashes.length - 1}건`}
+                        </span>
+                      </span>
+                      <svg aria-hidden viewBox="0 0 24 24" className="size-4 shrink-0 opacity-70" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M6 15l6-6 6 6" />
+                      </svg>
+                    </a>
+                  )
+                })()}
+              {/* 실수로 눌러 지원되지 않게: 첫 번째 누름은 확인 문구만, 한 번 더 눌러야 지원
+                  ✏️ 정기 개선 2026-12-07 23:35: 확정된 근무와 겹치면 확인 말을 '겹쳐도 지원하려면 한 번 더'로 (그 밖엔 예전 그대로 '한 번 더 누르면 (의뢰에) 지원돼요') */}
+              <ConfirmSubmit
+                className="btn-primary w-full py-3.5 text-base"
+                track={expert ? '의뢰 지원하기' : '지원하기'}
+                confirmText={applyClash?.m.status === 'approved' ? '겹쳐도 지원하려면 한 번 더' : `한 번 더 누르면 ${expert ? '의뢰에 ' : ''}지원돼요`}
+              >
                 {expert ? `${user.name}님으로 의뢰 지원하기` : `${user.name}님으로 지원하기`}
               </ConfirmSubmit>
             </form>
