@@ -60,3 +60,19 @@ export function overlapWin(a: Shift, b: Shift): { a: [number, number]; b: [numbe
   }
   return null
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-07 20:35: 겹치는 날을 모두 (내 근무 화면 '확정된 근무끼리 시간이 겹쳐요' 칸용 — 첫날 + '외 n일').
+ * a 근무 날마다 b와 겹치는 구간이 있으면 { a, b, min } · 겹치는 구간이 since(ms)보다 먼저 끝난 날은 뺌 (지난 일)
+ * (overlapWin과 같은 순서 — 첫 항목이 overlapWin과 같은 날)
+ */
+export function overlapAll(a: Shift, b: Shift, since = 0): { a: [number, number]; b: [number, number]; min: number }[] {
+  const wb = windows(b)
+  const out: { a: [number, number]; b: [number, number]; min: number }[] = []
+  for (const [s, e] of windows(a)) {
+    const hit = wb.find(([s2, e2]) => s < e2 && s2 < e)
+    if (!hit || Math.min(e, hit[1]) <= since) continue
+    out.push({ a: [s, e], b: hit, min: Math.round((Math.min(e, hit[1]) - Math.max(s, hit[0])) / 60_000) })
+  }
+  return out
+}

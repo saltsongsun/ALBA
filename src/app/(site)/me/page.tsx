@@ -51,6 +51,7 @@ import { VIEW_COOKIE } from '@/lib/view'
 import { companyInitial } from '@/components/CompanyMark'
 // ✏️ 정기 개선 2026-12-06 02:36: 서명한 서류를 달별로 묶을 때 '2026년 11월' (관리자 서류 메뉴·지난 공고와 같은 글자)
 import { monthLabel } from '@/lib/docList'
+import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 20:35: 확정된 내 근무끼리 겹치는지
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -385,6 +386,22 @@ export default async function MePage(props: PageProps<'/me'>) {
     const n = Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000)
     return n === 1 ? '내일' : `D-${n}`
   }
+  // ✏️ 정기 개선 2026-12-07 20:35: 확정된 내 근무끼리 시간이 겹침 (두 회사에서 같은 시간에 확정된 때 등) → 위에 칸 하나 + 이번 주 칸 주황
+  //   · 내 지원만 (user_id = 나) · 취소된 공고·끝난 근무·이미 지나간 겹침은 뺌 · 처음 겹치는 시각 순 · 칸에는 3쌍까지
+  const liveApproved = approved.filter((a) => a.job.status !== 'cancelled' && a.job.end_date >= today)
+  const clashPairs: { a: AppWithJob; b: AppWithJob; wins: ReturnType<typeof overlapAll> }[] = []
+  for (let i = 0; i < liveApproved.length; i++) {
+    for (let j = i + 1; j < liveApproved.length; j++) {
+      const [x, y] = [liveApproved[i], liveApproved[j]]
+      const wins = overlapAll({ ...x.job, dates: x.available_dates }, { ...y.job, dates: y.available_dates }, Date.now())
+      if (!wins.length) continue
+      // 그날 먼저 시작하는 근무를 위에 (막대도 같은 순서)
+      clashPairs.push(wins[0].a[0] <= wins[0].b[0] ? { a: x, b: y, wins } : { a: y, b: x, wins: wins.map((w) => ({ a: w.b, b: w.a, min: w.min })) })
+    }
+  }
+  const clashAt = (p: (typeof clashPairs)[number]) => Math.max(p.wins[0].a[0], p.wins[0].b[0])
+  clashPairs.sort((p, q) => clashAt(p) - clashAt(q))
+  const clashDays = new Set(clashPairs.flatMap((p) => p.wins.map((w) => kstDate(new Date(Math.max(w.a[0], w.b[0]))))))
   const waiting = apps.filter((a) => a.status === 'applied' && a.job.end_date >= today)
   // 이번 주 내 근무 한눈에: 오늘부터 7일, 근무가 있는 날은 파랗게 (누르면 그 근무 카드로)
   const week = Array.from({ length: 7 }, (_, i) => kstDate(new Date(Date.parse(`${today}T12:00:00+09:00`) + i * 86_400_000)))
@@ -674,6 +691,12 @@ export default async function MePage(props: PageProps<'/me'>) {
               {weekCount > 0 && `${weekCount}일`}
               {weekCount > 0 && weekWaitCount > 0 && ' · '}
               {weekWaitCount > 0 && <span className="text-sub">대기 {weekWaitCount}일</span>}
+              {/* ✏️ 정기 개선 2026-12-07 20:35: 주황 칸이 무슨 뜻인지 (이번 주에 겹치는 날이 있을 때만 · 예전: 없음) */}
+              {week.some((d, i) => weekWork[i].length > 0 && clashDays.has(d)) && (
+                <span className="text-amber-600" data-week-clash-count>
+                  {' · '}겹침 {week.filter((d, i) => weekWork[i].length > 0 && clashDays.has(d)).length}일
+                </span>
+              )}
             </span>
           </div>
           <ol className="grid grid-cols-7 gap-1">
@@ -682,7 +705,11 @@ export default async function MePage(props: PageProps<'/me'>) {
               const wait = weekWait[i]
               const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
               const label = ['일', '월', '화', '수', '목', '금', '토'][dow]
-              const cls = w.length
+              // ✏️ 정기 개선 2026-12-07 20:35: 확정된 근무끼리 시간이 겹치는 날은 주황 칸 → 누르면 위 '확정된 근무 시간이 겹쳐요' 칸으로 (예전: 근무 있는 날은 모두 파랑)
+              const clash = w.length > 0 && clashDays.has(d)
+              const cls = clash
+                ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/30 active:scale-95'
+                : w.length
                 ? 'bg-brand-600 text-white shadow-sm shadow-brand-600/30 active:scale-95'
                 : wait.length
                   ? 'border border-dashed border-brand-400 bg-brand-50/60 text-brand-700 active:scale-95'
@@ -712,10 +739,12 @@ export default async function MePage(props: PageProps<'/me'>) {
                 <li key={d}>
                   {w.length ? (
                     <a
-                      href={i === 0 || todayApps.some((t) => t.id === w[0].id) ? '#today-work' : `#work-${w[0].id}`}
-                      aria-label={`${fmtDate(d)} ${w.map((x) => x.job.title).join(', ')}`}
+                      // ✏️ 정기 개선 2026-12-07 20:35: 겹치는 날은 겹침 칸으로 · 읽어 주기에 '시간 겹침' (예전: 늘 그날 근무 카드로)
+                      href={clash ? '#my-clash' : i === 0 || todayApps.some((t) => t.id === w[0].id) ? '#today-work' : `#work-${w[0].id}`}
+                      aria-label={`${fmtDate(d)} ${w.map((x) => x.job.title).join(', ')}${clash ? ' · 시간 겹침' : ''}`}
                       className={`flex animate-pop flex-col items-center gap-1 rounded-xl py-2 transition ${cls}`}
                       style={{ animationDelay: `${i * 30}ms` }}
+                      data-week-clash={clash ? '' : undefined}
                     >
                       {inner}
                     </a>
@@ -979,6 +1008,106 @@ export default async function MePage(props: PageProps<'/me'>) {
               )
             })}
           </div>
+        </section>
+      )}
+
+      {/* ✏️ 정기 개선 2026-12-07 20:35: 확정된 내 근무끼리 시간이 겹쳐요 (새 칸 · 예전: 없음 — 공고 화면에서 지원할 때만 알려 줬음)
+          · 쌍마다: 첫 겹치는 날 · 'n시간 겹쳐요' · '외 n일' / 두 근무 줄 (다른 회사끼리면 짧은 회사 이름) + 줄마다 '못 가요' (공고의 '근무를 못 하게 됐어요' 칸으로)
+          · 아래 막대 두 줄 (색 점과 같은 색) + 겹치는 구간 빨간 띠 — 0.25초 자라남, 띠는 그 뒤 0.2초 (움직임 줄이기면 바로)
+          · 이번 주 칸의 주황 날짜를 누르면 이 칸으로 와서 테두리가 한 번 (data-target-land) */}
+      {clashPairs.length > 0 && (
+        <section
+          id="my-clash"
+          className="animate-pop scroll-mt-20 rounded-2xl bg-amber-50 p-4 text-sm ring-1 ring-amber-200/70 motion-reduce:animate-none"
+          data-target-land
+          data-my-clash={clashPairs.length}
+        >
+          <h2 className="font-bold text-amber-900">⚠️ 확정된 근무 시간이 겹쳐요</h2>
+          <ul className="mt-2 space-y-3 text-amber-900">
+            {clashPairs.slice(0, 3).map(({ a, b, wins }) => {
+              const w = wins[0]
+              const lo = Math.min(w.a[0], w.b[0])
+              const span = Math.max(w.a[1], w.b[1]) - lo || 1
+              const pos = (s: number, e: number) => ({ left: `${((s - lo) / span) * 100}%`, width: `${((e - s) / span) * 100}%` })
+              const twoCo = a.job.company_id !== b.job.company_id
+              const rows = [
+                { x: a, dot: 'bg-amber-400' },
+                { x: b, dot: 'bg-brand-500' },
+              ]
+              return (
+                <li key={`${a.id}-${b.id}`} className="min-w-0" data-my-clash-pair={`${a.job_id}|${b.job_id}`} data-my-clash-min={w.min}>
+                  <p className="text-[13px] font-semibold text-amber-800">
+                    <span className="whitespace-nowrap">{fmtDate(kstDate(new Date(Math.max(w.a[0], w.b[0]))))}</span>
+                    {' · '}
+                    <b className="font-semibold whitespace-nowrap text-rose-700" data-my-clash-text>
+                      {w.min > 0 ? `${minutesText(w.min)} 겹쳐요` : '겹쳐요'}
+                    </b>
+                    {wins.length > 1 && (
+                      <span className="font-normal whitespace-nowrap" data-my-clash-more>
+                        {' '}
+                        · 외 {wins.length - 1}일
+                      </span>
+                    )}
+                  </p>
+                  <div className="mt-1.5 space-y-1.5">
+                    {rows.map(({ x, dot }) => (
+                      <div key={x.id} className="flex min-w-0 items-center gap-2" data-my-clash-job={x.job_id}>
+                        <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot}`} />
+                        <Link href={`/jobs/${x.job_id}`} className="min-w-0 flex-1">
+                          <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+                            {twoCo && x.job.company?.company_name && (
+                              <span className="shrink-0 rounded-full bg-white px-1.5 py-px text-[11px] font-bold text-amber-800 ring-1 ring-amber-200" data-my-clash-co>
+                                {companyParts(x.job.company.company_name).core.trim()}
+                              </span>
+                            )}
+                            <span className="min-w-0 truncate underline">{x.job.title}</span>
+                          </span>
+                          <span className="block text-xs text-amber-700 tabular-nums">
+                            {hhmm(x.job.start_time)}~{hhmm(x.job.end_time)}
+                          </span>
+                        </Link>
+                        <Link
+                          href={`/jobs/${x.job_id}?cant=1#cant`}
+                          className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-white px-2.5 text-xs font-semibold whitespace-nowrap text-amber-800 ring-1 ring-amber-200 transition active:scale-95"
+                          data-my-clash-cant={x.job_id}
+                        >
+                          못 가요
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                  <div aria-hidden className="relative mt-2 flex flex-col gap-0.5" data-my-clash-bar>
+                    {rows.map(({ x, dot }, k) => {
+                      const [s, e] = k === 0 ? w.a : w.b
+                      return (
+                        <div key={x.id} className="relative h-1.5 overflow-hidden rounded-full bg-amber-100">
+                          <span
+                            className={`absolute inset-y-0 origin-left animate-[grow_0.25s_var(--ease-spring)_both] rounded-full motion-reduce:animate-none ${dot}`}
+                            style={{ ...pos(s, e), animationDelay: `${k * 50}ms` }}
+                            data-my-clash-bar-row={k}
+                          />
+                        </div>
+                      )
+                    })}
+                    <span
+                      className="absolute -inset-y-0.5 animate-[pop_0.2s_var(--ease-spring)_0.25s_both] rounded bg-rose-500/25 ring-1 ring-rose-500/60 motion-reduce:animate-none"
+                      style={pos(Math.max(w.a[0], w.b[0]), Math.min(w.a[1], w.b[1]))}
+                      data-my-clash-bar-over
+                    />
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {clashPairs.length > 3 && (
+            <p className="mt-2 text-xs font-semibold text-amber-800" data-my-clash-rest>
+              겹치는 근무가 {clashPairs.length - 3}건 더 있어요
+            </p>
+          )}
+          {/* 문장마다 한 덩어리 (360px에서 '미리 / 알려'처럼 문장 가운데서 줄이 나뉘지 않게) */}
+          <p className="mt-2 text-amber-800" data-my-clash-foot>
+            <span className="inline-block">같은 시간에는 한 곳만 갈 수 있어요.</span> <span className="inline-block">못 가는 곳에 미리 알려 주세요.</span>
+          </p>
         </section>
       )}
 
@@ -1467,6 +1596,13 @@ export default async function MePage(props: PageProps<'/me'>) {
                   {upcomingExtras(a)}
                 </Link>
                 <div className="flex shrink-0 flex-col items-end gap-2">
+                  {/* ✏️ 정기 개선 2026-12-07 20:35: 며칠 남았는지 ('내일'은 진하게 · 그 뒤는 D-n 옅게 — 위 '다음 근무' 큰 카드와 같은 말) · 예전: '확정' 배지만 */}
+                  <span
+                    className={`badge whitespace-nowrap ${firstDay(a) === tomorrow ? 'bg-brand-600 text-white' : 'bg-bg text-sub ring-1 ring-line'}`}
+                    data-up-dday={dLabel(firstDay(a))}
+                  >
+                    {dLabel(firstDay(a))}
+                  </span>
                   <span className={`badge ${APP_STATUS.approved.cls}`}>확정</span>
                   {/* 휴대폰 달력에 넣기 (.ics) */}
                   <CalendarLink href={`/me/calendar/${a.id}`} />
