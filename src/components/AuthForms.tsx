@@ -154,6 +154,21 @@ export function LoginForm({ next, helps = [] }: { next: string; helps?: { name: 
   // (모자란 번호로 보내면 '틀림'으로 세어져 잠길 수 있음 — 로그인 처리 자체는 그대로)
   const [pinLen, setPinLen] = useState(0)
   const [short, setShort] = useState<number | null>(null)
+  // ✏️ 정기 개선 2026-12-08 11:35: 비밀번호가 틀렸다는 답이 오면 비밀번호 칸을 비우고 커서를 둠 + 칸 0.25초 흔들림·빨간 테두리(다시 칠 때까지)
+  //   틀린 6자리가 남아 있으면 칸이 꽉 차서(최대 6자리) 하나씩 지워야 다시 칠 수 있었음 · 명단 잠금 화면과 같은 방식 · 번호 칸은 그대로
+  //   로그인 처리(서버)·잠금 규칙은 그대로 · 잠긴 경우(‘잠겼습니다’)는 다시 쳐도 소용없어서 그대로 둠 · 움직임 줄이기면 흔들림 없음
+  //   예전: 틀려도 비밀번호 칸에 친 숫자가 그대로 남음 (keepInputs)
+  const [bad, setBad] = useState(false)
+  const wrongPin = !!state?.error && /맞지 않/.test(state.error)
+  useEffect(() => {
+    const el = pinRef.current
+    if (!wrongPin || !el) return
+    el.value = ''
+    setPinLen(0)
+    setShort(null)
+    setBad(true)
+    el.focus()
+  }, [state, wrongPin])
   useEffect(() => {
     const form = formRef.current
     if (!form) return
@@ -206,7 +221,8 @@ export function LoginForm({ next, helps = [] }: { next: string; helps?: { name: 
           id="pin"
           name="pin"
           type="password"
-          className="input tracking-[0.3em]"
+          className={`input tracking-[0.3em] ${bad ? 'animate-shake ring-2 ring-rose-300 [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+          data-pin-wrong={bad ? '1' : undefined}
           inputMode="numeric"
           maxLength={6}
           autoComplete="current-password"
@@ -214,6 +230,7 @@ export function LoginForm({ next, helps = [] }: { next: string; helps?: { name: 
             digitsOnly(e)
             setPinLen(e.currentTarget.value.length)
             setShort(null)
+            setBad(false)
           }}
           aria-describedby={short ? 'pin-short' : undefined}
           required

@@ -70,7 +70,10 @@ const href = (p, sel) => p.locator(sel).first().getAttribute('href', { timeout: 
   const lc = g.locator('[data-login-co]')
   await lc.waitFor({ timeout: 15000 }).catch(() => {})
   const lt = ((await lc.innerText().catch(() => '')) ?? '').replace(/\n+/g, ' / ').trim()
-  ok("로그인 화면: 회사 이름 + '로그인하면 이 회사 공고로 돌아가요'", lt === '주식회사 테스트 / 로그인하면 이 회사 공고로 돌아가요' && (await lc.getAttribute('data-login-co')) === C1, lt)
+  // ✏️ 정기 개선 2026-12-08 11:35: 회사 이름 아래 '모집 중 n개 · 날짜부터' 한 줄이 생김 (근무 시간이 지난 저녁이면 '지금 모집 중인 공고는 없어요')
+  //   예전: lt === '주식회사 테스트 / 로그인하면 이 회사 공고로 돌아가요'
+  const OPEN_LINE = '(모집 중 \\d+개( · (오늘|내일|\\d+/\\d+\\(.\\))부터)?|지금 모집 중인 공고는 없어요)'
+  ok("로그인 화면: 회사 이름 + '로그인하면 이 회사 공고로 돌아가요'", new RegExp(`^주식회사 테스트 / ${OPEN_LINE} / 로그인하면 이 회사 공고로 돌아가요$`).test(lt) && (await lc.getAttribute('data-login-co')) === C1, lt)
   ok('로그인 칸에 돌아올 주소가 실림', (await g.locator('input[name=next]').first().inputValue().catch(() => '')) === CO)
   ok("로그인 화면 머리글: '로그인'은 빼고 '가입하기'만 (돌아올 주소 그대로)", (await g.locator('[data-header-login]').count()) === 0 && (await href(g, '[data-header-signup]')) === `/signup?next=${enc(CO)}`, await href(g, '[data-header-signup]'))
   ok('360px: 옆으로 안 밀림 (로그인)', await noSide(g))
@@ -84,7 +87,8 @@ const href = (p, sel) => p.locator(sel).first().getAttribute('href', { timeout: 
   const u3 = new URL(g.url())
   const st = ((await sc.innerText().catch(() => '')) ?? '').replace(/\n+/g, ' / ').trim()
   ok('유형을 묻지 않고 아르바이트 가입 화면으로', u3.pathname === '/signup' && u3.searchParams.get('type') === 'worker' && u3.searchParams.get('next') === CO && (await g.getByRole('heading', { name: '간편 가입' }).count()) === 1, g.url())
-  ok("가입 화면: 회사 이름 + '가입하면 이 회사 공고로 돌아가요'", st === '주식회사 테스트 / 가입하면 이 회사 공고로 돌아가요', st)
+  // ✏️ 정기 개선 2026-12-08 11:35: 가운데 '모집 중 n개 · 날짜부터' 한 줄 · 예전: st === '주식회사 테스트 / 가입하면 이 회사 공고로 돌아가요'
+  ok("가입 화면: 회사 이름 + '가입하면 이 회사 공고로 돌아가요'", new RegExp(`^주식회사 테스트 / ${OPEN_LINE} / 가입하면 이 회사 공고로 돌아가요$`).test(st), st)
   ok('가입 칸에 돌아올 주소가 실림', (await g.locator('input[name=next]').first().inputValue().catch(() => '')) === CO)
   ok("가입 화면 머리글: '가입하기'는 빼고 '로그인'만 (돌아올 주소 그대로)", (await g.locator('[data-header-signup]').count()) === 0 && (await href(g, '[data-header-login]')) === `/login?next=${enc(CO)}`, await href(g, '[data-header-login]'))
   ok('360px: 옆으로 안 밀림 (가입)', await noSide(g))
@@ -119,7 +123,7 @@ const href = (p, sel) => p.locator(sel).first().getAttribute('href', { timeout: 
   await g.goto(`${D}/login?next=${enc(`/?co=${C2}`)}`, { waitUntil: 'networkidle' })
   const long = g.locator('[data-login-co]')
   await long.waitFor({ timeout: 15000 }).catch(() => {})
-  ok('긴 회사 이름: 한 줄(줄임) · 옆으로 안 밀림', (await long.evaluate((el) => el.querySelector('b').getBoundingClientRect().height < 24 && el.getBoundingClientRect().height < 64).catch(() => false)) && (await noSide(g)))
+  ok('긴 회사 이름: 한 줄(줄임) · 옆으로 안 밀림', (await long.evaluate((el) => el.querySelector('b').getBoundingClientRect().height < 24 && el.getBoundingClientRect().height < 84) /* ✏️ 정기 개선 2026-12-08 11:35: 세 줄 칸 (모집 중 줄) · 예전: < 64 */.catch(() => false)) && (await noSide(g)))
   if (SHOTS) await g.waitForTimeout(700)
   if (SHOTS) await g.screenshot({ path: `${SHOTS}/login-long-company.png`, clip: { x: 0, y: 0, width: 360, height: 300 } }).catch(() => {})
 

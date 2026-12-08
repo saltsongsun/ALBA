@@ -5,6 +5,9 @@ import type { Job } from '@/lib/types'
 // ✏️ 정기 개선 2026-12-08 08:35: 공고에서 온 가입·로그인 칸에 '어느 회사 · 언제' 한 줄 (회사 이름은 부르는 이름만 화면에 · 법인 표시는 1px 안쪽)
 import { companyParts } from './CompanyMark'
 import { fmtDate, fmtDateRange, hhmm } from '@/lib/time'
+// ✏️ 정기 개선 2026-12-08 11:35: 회사 링크로 온 가입·로그인 칸 '모집 중 n개 · 날짜부터' (오늘 날짜 · 근무 시간이 끝난 공고 빼기)
+import { kstDate } from '@/lib/time'
+import { workOver } from '@/lib/pay'
 
 /**
  * 가입·로그인 뒤 돌아갈 주소(next)가 공고 화면이면 그 공고 (공개된 공고만 · 못 읽으면 없음).
@@ -85,25 +88,70 @@ export function ReturnJobChip({
  * 가입·로그인 뒤 돌아갈 주소(next)가 회사 공고 모음(/?co=회사)이면 그 회사 (쓰는 중인 회사만 · 못 읽으면 없음).
  * 회사가 단톡방에 올린 링크로 들어온 사람에게 '끝나면 이 회사 공고로 돌아간다'를 보여 주려고
  */
-export async function returnCompany(next: string): Promise<{ id: string; name: string } | null> {
+export async function returnCompany(next: string): Promise<{ id: string; name: string; open?: number | null; first?: string | null } | null> {
   const id = /^\/\?(?:[^#]*&)?co=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[&#]|$)/i.exec(next)?.[1]
   if (!id) return null
-  return Promise.resolve(db().from('companies').select('id, company_name').eq('id', id).eq('active', true).maybeSingle()).then(
+  const co = await Promise.resolve(db().from('companies').select('id, company_name').eq('id', id).eq('active', true).maybeSingle()).then(
     (r) => {
       const c = r.data as { id: string; company_name: string | null } | null
       return c?.company_name ? { id: c.id, name: c.company_name } : null
     },
     () => null,
   )
+  if (!co) return null
+  // ✏️ 정기 개선 2026-12-08 11:35: 그 회사의 지금 모집 중 공고 수 · 가장 빠른 근무 날 (가입·로그인 칸 '모집 중 n개 · 12/10(목)부터')
+  //   공고 모음 링크 미리보기(홈 generateMetadata)와 같은 기준: 그 회사 · 아르바이트 공고 · 모집 중 · 안 끝난 공고 (오늘 끝나고 근무 시간도 지났으면 뺌)
+  //   공개된 공고 정보만 · 못 읽으면 줄 없이 (예전 그대로)
+  //   예전: 회사 id·이름만 돌려줌 (return Promise.resolve(...companies...).then(... { id, name } ...))
+  const today = kstDate()
+  const rows = await Promise.resolve(
+    db().from('jobs').select('start_date, end_date, start_time, end_time').eq('company_id', co.id).eq('audience', 'worker').eq('status', 'open').gte('end_date', today),
+  ).then(
+    (r) => (r.error ? null : ((r.data ?? []) as Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time'>[])),
+    () => null,
+  )
+  if (!rows) return co
+  // 끝난 날짜 확인은 여기서도 한 번 더 (DB 조건이 빠져도 지난 공고를 세지 않게)
+  const live = rows.filter((j) => j.start_date && j.end_date && j.end_date >= today && !(j.end_date === today && workOver(j, j.end_date)))
+  const first = live.map((j) => (j.start_date > today ? j.start_date : today)).sort()[0] ?? null
+  return { ...co, open: live.length, first }
 }
 
 /** 회사 이름 + 한 줄 ('가입하면 이 회사 공고로 돌아가요') */
-export function ReturnCompanyChip({ company, text, name }: { company: { id: string; name: string }; text: string; name: 'signup' | 'login' }) {
+// ✏️ 정기 개선 2026-12-08 11:35: 회사 이름 아래 '모집 중 2개 · 12/10(목)부터' 한 줄 (없으면 '지금 모집 중인 공고는 없어요' 흐린 글씨)
+//   회사 단톡방 링크로 온 사람이 가입 전에 '지금 지원할 공고가 있는지'를 알게 · 공고 카드와 같은 날짜 모양 · 오늘·내일은 말로
+//   나타날 때 0.25초 살짝 올라옴 (움직임 줄이기면 없음) · 공고 수를 못 읽으면 줄 없이 예전 그대로
+//   예전: <p className="mb-5 flex items-center gap-2.5 rounded-2xl bg-brand-50 px-3.5 py-2.5 text-brand-800" ...> 안에 회사 이름과 안내 문구 두 줄만
+export function ReturnCompanyChip({
+  company,
+  text,
+  name,
+}: {
+  company: { id: string; name: string; open?: number | null; first?: string | null }
+  text: string
+  name: 'signup' | 'login'
+}) {
+  const today = kstDate()
+  const tomorrow = kstDate(new Date(Date.now() + 86_400_000))
+  const from = !company.first ? '' : company.first <= today ? '오늘' : company.first === tomorrow ? '내일' : fmtDate(company.first)
   return (
-    <p className="mb-5 flex items-center gap-2.5 rounded-2xl bg-brand-50 px-3.5 py-2.5 text-brand-800" {...{ [`data-${name}-co`]: company.id }}>
+    <p
+      className="mb-5 flex animate-rise items-center gap-2.5 rounded-2xl bg-brand-50 px-3.5 py-2.5 text-brand-800 [animation-duration:250ms] motion-reduce:animate-none"
+      {...{ [`data-${name}-co`]: company.id }}
+    >
       <Icon name="building" className="shrink-0 text-brand-600" />
       <span className="min-w-0">
         <b className="block truncate text-sm">{company.name}</b>
+        {typeof company.open === 'number' &&
+          (company.open > 0 ? (
+            <span className="block truncate text-xs font-semibold text-brand-800" data-return-open={company.open}>
+              모집 중 {company.open}개{from ? ` · ${from}부터` : ''}
+            </span>
+          ) : (
+            <span className="block truncate text-xs text-sub" data-return-open="0">
+              지금 모집 중인 공고는 없어요
+            </span>
+          ))}
         <span className="block text-xs text-brand-700">{text}</span>
       </span>
     </p>
