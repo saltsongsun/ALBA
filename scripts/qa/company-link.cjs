@@ -69,7 +69,9 @@ const noSideScroll = (p) => p.evaluate(() => document.scrollingElement.scrollWid
   ok('확인 전 회사: 확인 표시 없이 공고 수만', (await sub(anon)) === '모집 중 1개', await sub(anon))
   await rest(`jobs?id=eq.${J2}`, 'PATCH', { status: 'closed' })
   await anon.goto(`${D}/?co=${C2}`)
-  ok('모집 마감만 남으면: 지금은 모집 중인 공고가 없어요', (await sub(anon)) === '지금은 모집 중인 공고가 없어요', await sub(anon))
+  // ✏️ 정기 개선 2026-12-08 14:35: 문구가 '지금 모집 없음'으로 짧아짐 (360px에서 잘리지 않게)
+  //   예전: ok('모집 마감만 남으면: 지금은 모집 중인 공고가 없어요', (await sub(anon)) === '지금은 모집 중인 공고가 없어요', await sub(anon))
+  ok('모집 마감만 남으면: 지금 모집 없음', (await sub(anon)) === '지금 모집 없음', await sub(anon))
   await rest(`jobs?id=eq.${J2}`, 'PATCH', { status: 'open' })
 
   // ── 3. 잘못된 주소·쉬는 회사는 그냥 전체 공고 ──

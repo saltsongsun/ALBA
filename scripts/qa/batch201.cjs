@@ -135,7 +135,9 @@ const text = async (l) => ((await l.innerText({ timeout: 8000 }).catch(() => '')
   await guest.goto(`${D}/?co=${C2}`, { waitUntil: 'networkidle' })
   const body = (await guest.locator('main').innerText().catch(() => '')) ?? ''
   const no = guest.locator('[data-home-nojobs]')
-  ok("빈 회사: 위 카드 '지금은 모집 중인 공고가 없어요' 한 번 + 아래 '새 공고가 올라오면 여기에 보여요'", body.split('지금은 모집 중인 공고가 없어요').length - 1 === 1 && (await text(no)).includes('새 공고가 올라오면 여기에 보여요') && (await no.getByRole('link', { name: '다른 회사 공고 보기 →' }).count()) === 1, (await text(no)).slice(0, 80))
+  // ✏️ 정기 개선 2026-12-08 14:35: 위 카드 문구가 '지금 모집 없음'으로 짧아짐 (360px에서 잘리지 않게) — 같은 말 두 번 안 하는 것은 그대로 확인
+  //   예전: ok("빈 회사: 위 카드 '지금은 모집 중인 공고가 없어요' 한 번 + …", body.split('지금은 모집 중인 공고가 없어요').length - 1 === 1 && …)
+  ok("빈 회사: 위 카드 '지금 모집 없음' 한 번 + 아래 '새 공고가 올라오면 여기에 보여요'", body.split('지금 모집 없음').length - 1 === 1 && !body.includes('지금은 모집 중인 공고가 없어요') && (await text(no)).includes('새 공고가 올라오면 여기에 보여요') && (await no.getByRole('link', { name: '다른 회사 공고 보기 →' }).count()) === 1, (await text(no)).slice(0, 80))
   ok('360px: 옆으로 안 밀림 (빈 회사)', await noSide(guest))
   if (SHOTS) await guest.waitForTimeout(600)
   if (SHOTS) await guest.screenshot({ path: `${SHOTS}/company-empty.png`, clip: { x: 0, y: 0, width: 360, height: 560 } }).catch(() => {})

@@ -503,7 +503,10 @@ export default async function HomePage(props: PageProps<'/'>) {
               {/* 링크로 처음 온 근무자가 믿을 만한 회사인지 · 지금 지원할 수 있는 공고가 몇 개인지 */}
               <span className="block truncate text-sm text-sub" data-company-sub>
                 {company.verified === true && <b className="font-semibold text-emerald-600">✓ 확인된 회사 · </b>}
-                {openCount > 0 ? `모집 중 ${openCount}개` : '지금은 모집 중인 공고가 없어요'}
+                {/* ✏️ 정기 개선 2026-12-08 14:35: 모집 중인 공고가 없을 때 '지금 모집 없음' (짧게 · 흐린 글씨) — 360px에서 '확인된 회사 · 지금은 모집 …'으로 잘려 보이던 것
+                      ('지금 모집 없음'이 무슨 뜻인지는 바로 아래 빈 칸 '새 공고가 올라오면 여기에 보여요'가 이어서 말함)
+                      예전: {openCount > 0 ? `모집 중 ${openCount}개` : '지금은 모집 중인 공고가 없어요'} */}
+                {openCount > 0 ? `모집 중 ${openCount}개` : <span className="text-mute" data-company-none>지금 모집 없음</span>}
               </span>
               {rating && (
                 <Link href={`/community/company/${company.id}`} className="block truncate text-sm font-semibold text-amber-600" data-company-rating-badge>
@@ -714,7 +717,7 @@ export default async function HomePage(props: PageProps<'/'>) {
       )}
       {jobs.length === 0 ? (
         <div className="space-y-3" data-home-nojobs>
-          {/* 회사 공고 모음에서는 위 카드가 이미 '지금은 모집 중인 공고가 없어요'라고 말함 → 여기서는 다음에 어떻게 되는지 */}
+          {/* 회사 공고 모음에서는 위 카드가 이미 '지금 모집 없음'이라고 말함 → 여기서는 다음에 어떻게 되는지 (✏️ 정기 개선 2026-12-08 14:35 · 예전 주석: 위 카드가 이미 '지금은 모집 중인 공고가 없어요'라고 말함) */}
           <Empty icon="🔍" sticker="wait" title={company ? '새 공고가 올라오면 여기에 보여요' : '지금은 모집 중인 공고가 없어요'}>
             {company ? (
               <Link href="/#jobs" className="font-semibold text-brand-600">

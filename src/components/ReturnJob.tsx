@@ -8,12 +8,49 @@ import { fmtDate, fmtDateRange, hhmm } from '@/lib/time'
 // ✏️ 정기 개선 2026-12-08 11:35: 회사 링크로 온 가입·로그인 칸 '모집 중 n개 · 날짜부터' (오늘 날짜 · 근무 시간이 끝난 공고 빼기)
 import { kstDate } from '@/lib/time'
 import { workOver } from '@/lib/pay'
+// ✏️ 정기 개선 2026-12-08 14:35: 모집이 끝난 공고 링크로 온 가입·로그인 칸에 '모집이 끝난 공고예요' + '이 회사 모집 중 n개 보기 →' (그 회사 공고 모음으로)
+import Link from 'next/link'
+
+/**
+ * ✏️ 정기 개선 2026-12-08 14:35: 그 회사의 지금 모집 중 공고 수 · 가장 빠른 근무 날 (returnCompany에 있던 셈을 따로 꺼냄 — 공고 칸도 같이 씀)
+ *   그 회사 · 아르바이트 공고 · 모집 중 · 안 끝난 공고 (오늘 끝나고 근무 시간도 지났으면 뺌) · except: 셈에서 뺄 공고 (지금 보는 공고)
+ *   공개된 공고 정보만 · 못 읽으면 null
+ *   예전: returnCompany 안에서만 같은 조회·셈을 함
+ */
+async function companyOpenJobs(companyId: string, except?: string): Promise<{ open: number; first: string | null } | null> {
+  const today = kstDate()
+  const rows = await Promise.resolve(
+    db().from('jobs').select('id, start_date, end_date, start_time, end_time').eq('company_id', companyId).eq('audience', 'worker').eq('status', 'open').gte('end_date', today),
+  ).then(
+    (r) => (r.error ? null : ((r.data ?? []) as (Pick<Job, 'id' | 'start_date' | 'end_date' | 'start_time' | 'end_time'>)[])),
+    () => null,
+  )
+  if (!rows) return null
+  // 끝난 날짜 확인은 여기서도 한 번 더 (DB 조건이 빠져도 지난 공고를 세지 않게)
+  const live = rows.filter((j) => j.id !== except && j.start_date && j.end_date && j.end_date >= today && !(j.end_date === today && workOver(j, j.end_date)))
+  const first = live.map((j) => (j.start_date > today ? j.start_date : today)).sort()[0] ?? null
+  return { open: live.length, first }
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-08 14:35: 공고가 지금 지원할 수 없는 상태인지 (취소 · 마감·완료 · 근무가 다 끝남) — 가입·로그인 칸에 알리려고
+ *   예전: 없음 (마감된 공고로 와도 '가입하면 이 공고로 돌아가요'만 보임)
+ */
+function jobEnded(j: Pick<Job, 'status' | 'end_date' | 'start_time' | 'end_time'>): 'cancelled' | 'closed' | null {
+  if (j.status === 'cancelled') return 'cancelled'
+  if (j.status === 'closed' || j.status === 'done') return 'closed'
+  const today = kstDate()
+  if (j.end_date && (j.end_date < today || (j.end_date === today && workOver(j, j.end_date)))) return 'closed'
+  return null
+}
 
 /**
  * 가입·로그인 뒤 돌아갈 주소(next)가 공고 화면이면 그 공고 (공개된 공고만 · 못 읽으면 없음).
  * 공고를 보다가 가입·로그인으로 넘어온 사람에게 '끝나면 이 공고로 돌아간다'를 보여 주려고
  */
-export async function returnJob(next: string): Promise<(Job & { companyName: string | null }) | null> {
+// ✏️ 정기 개선 2026-12-08 14:35: 돌려주는 값에 ended(취소·마감) · coOpen(마감됐을 때 그 회사 모집 중 공고 수 · 회사를 쓰는 중일 때만) 더함
+//   예전: Promise<(Job & { companyName: string | null }) | null>
+export async function returnJob(next: string): Promise<(Job & { companyName: string | null; ended: 'cancelled' | 'closed' | null; coOpen: number | null }) | null> {
   const id = /^\/jobs\/([0-9a-f-]{36})(?:[?#]|$)/i.exec(next)?.[1]
   if (!id) return null
   const j = await getJob(id).then(
@@ -24,13 +61,22 @@ export async function returnJob(next: string): Promise<(Job & { companyName: str
   // ✏️ 정기 개선 2026-12-08 08:35: 공고를 올린 회사 이름 (공개 공고 화면에 이미 보이는 이름 · 그 공고의 회사 하나만 읽음 · 못 읽으면 없이)
   //   여러 회사 링크를 받는 근무자가 주민번호·계좌를 넣기 전에 '어느 회사 공고로 가입하는지' 알게
   //   예전: getJob 결과(공고)만 그대로 돌려줌
-  const companyName = j.company_id
-    ? await Promise.resolve(db().from('companies').select('company_name').eq('id', j.company_id).maybeSingle()).then(
-        (r) => (r.data as { company_name: string | null } | null)?.company_name?.trim() || null,
-        () => null,
-      )
-    : null
-  return { ...j, companyName }
+  // ✏️ 정기 개선 2026-12-08 14:35: 회사 이름과 함께 '쓰는 중인 회사인지'(active)도 읽음 + 마감된 아르바이트 공고면 그 회사 모집 중 공고 수를 같이 셈
+  //   예전: const companyName = j.company_id ? await ...select('company_name')... : null / return { ...j, companyName }
+  const ended = jobEnded(j)
+  const [co, openNow] = await Promise.all([
+    j.company_id
+      ? Promise.resolve(db().from('companies').select('company_name, active').eq('id', j.company_id).maybeSingle()).then(
+          (r) => r.data as { company_name: string | null; active: boolean | null } | null,
+          () => null,
+        )
+      : Promise.resolve(null),
+    ended && j.company_id && j.audience === 'worker' ? companyOpenJobs(j.company_id, j.id) : Promise.resolve(null),
+  ])
+  const companyName = co?.company_name?.trim() || null
+  // 회사 공고 모음(/?co=)은 쓰는 중인 회사만 열리니, 쉬는 회사면 '모집 중 n개 보기'를 내지 않음
+  const coOpen = openNow && co && co.active !== false ? openNow.open : null
+  return { ...j, companyName, ended, coOpen }
 }
 
 /** 공고 제목 + 한 줄 ('가입하면 이 공고로 돌아가요') */
@@ -43,7 +89,13 @@ export function ReturnJobChip({
   text,
   name,
 }: {
-  job: Pick<Job, 'id' | 'title'> & Partial<Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time'>> & { companyName?: string | null }
+  // ✏️ 정기 개선 2026-12-08 14:35: company_id · ended · coOpen 더 받음 (예전: ... & { companyName?: string | null })
+  job: Pick<Job, 'id' | 'title'> &
+    Partial<Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'company_id'>> & {
+      companyName?: string | null
+      ended?: 'cancelled' | 'closed' | null
+      coOpen?: number | null
+    }
   text: string
   name: 'signup' | 'login'
 }) {
@@ -78,6 +130,28 @@ export function ReturnJobChip({
             {when && <span data-return-when>{when}</span>}
           </span>
         )}
+        {/* ✏️ 정기 개선 2026-12-08 14:35: 지금 지원할 수 없는 공고면 한 줄 ('모집이 끝난 공고예요' / '취소된 공고예요' · 주황 · 0.25초 톡 · 움직임 줄이기면 없음)
+              + 그 회사에 모집 중 공고가 있으면 '이 회사 모집 중 n개 보기 →' (그 회사 공고 모음으로 · 거기서 골라 가입)
+              가입하기 전에 '끝난 공고에 가입하는 건가?'를 알게 · 여러 회사 링크를 받는 근무자가 같은 회사 다른 공고로 바로
+              예전: 마감·취소된 공고여도 제목·회사·날짜와 '가입하면 이 공고로 돌아가요'만 보임 */}
+        {job.ended && (
+          <span
+            className="mt-0.5 block animate-pop truncate text-xs font-bold text-amber-700 [animation-duration:250ms] motion-reduce:animate-none"
+            data-return-ended={job.ended}
+          >
+            {job.ended === 'cancelled' ? '취소된 공고예요' : '모집이 끝난 공고예요'}
+          </span>
+        )}
+        {job.ended && job.company_id && typeof job.coOpen === 'number' && job.coOpen > 0 && (
+          <Link
+            href={`/?co=${job.company_id}`}
+            className="tap -mx-1 my-0.5 block w-fit max-w-full rounded-lg px-1 py-1 text-xs font-bold text-brand-700 underline decoration-brand-300 underline-offset-2"
+            data-return-co-open={job.coOpen}
+            data-track={`${name === 'signup' ? '가입' : '로그인'} 칸: 마감 공고 → 회사 공고 모음`}
+          >
+            이 회사 모집 중 {job.coOpen}개 보기 →
+          </Link>
+        )}
         <span className="block text-xs text-brand-700">{text}</span>
       </span>
     </p>
@@ -103,18 +177,11 @@ export async function returnCompany(next: string): Promise<{ id: string; name: s
   //   공고 모음 링크 미리보기(홈 generateMetadata)와 같은 기준: 그 회사 · 아르바이트 공고 · 모집 중 · 안 끝난 공고 (오늘 끝나고 근무 시간도 지났으면 뺌)
   //   공개된 공고 정보만 · 못 읽으면 줄 없이 (예전 그대로)
   //   예전: 회사 id·이름만 돌려줌 (return Promise.resolve(...companies...).then(... { id, name } ...))
-  const today = kstDate()
-  const rows = await Promise.resolve(
-    db().from('jobs').select('start_date, end_date, start_time, end_time').eq('company_id', co.id).eq('audience', 'worker').eq('status', 'open').gte('end_date', today),
-  ).then(
-    (r) => (r.error ? null : ((r.data ?? []) as Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time'>[])),
-    () => null,
-  )
-  if (!rows) return co
-  // 끝난 날짜 확인은 여기서도 한 번 더 (DB 조건이 빠져도 지난 공고를 세지 않게)
-  const live = rows.filter((j) => j.start_date && j.end_date && j.end_date >= today && !(j.end_date === today && workOver(j, j.end_date)))
-  const first = live.map((j) => (j.start_date > today ? j.start_date : today)).sort()[0] ?? null
-  return { ...co, open: live.length, first }
+  // ✏️ 정기 개선 2026-12-08 14:35: 같은 셈을 companyOpenJobs로 꺼내 공고 칸과 같이 씀 (셈 기준은 그대로)
+  //   예전: 여기서 jobs를 직접 읽고 live·first를 셈
+  const stat = await companyOpenJobs(co.id)
+  if (!stat) return co
+  return { ...co, open: stat.open, first: stat.first }
 }
 
 /** 회사 이름 + 한 줄 ('가입하면 이 회사 공고로 돌아가요') */

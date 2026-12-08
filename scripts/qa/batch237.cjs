@@ -66,7 +66,9 @@ const metaDesc = async () => { const html = await fetch(`${D}/?co=${C1}`).then((
   await p.goto(`${D}/`, { waitUntil: 'networkidle' })
   ok("홈: 제목에 숫자 없음 · '지금 지원할 수 있는 공고가 없어요' · 끝난 공고는 아래", one(await heading.innerText()) === '모집 중인 알바' && one(await p.locator('[data-no-live]').innerText().catch(() => '')) === '지금 지원할 수 있는 공고가 없어요' && (await done.locator(`a[href="/jobs/${J}"]`).count()) === 1)
   await p.goto(`${D}/?co=${C1}`, { waitUntil: 'networkidle' })
-  ok("회사 공고 모음: '지금은 모집 중인 공고가 없어요' (같은 말 두 번 안 함)", (await p.getByText('지금은 모집 중인 공고가 없어요').count()) === 1 && (await p.locator('[data-no-live]').count()) === 0)
+  // ✏️ 정기 개선 2026-12-08 14:35: 회사 카드 문구가 '지금 모집 없음'으로 짧아짐 (360px에서 잘리지 않게)
+  //   예전: ok("회사 공고 모음: '지금은 모집 중인 공고가 없어요' (같은 말 두 번 안 함)", (await p.getByText('지금은 모집 중인 공고가 없어요').count()) === 1 && …)
+  ok("회사 공고 모음: '지금 모집 없음' (같은 말 두 번 안 함)", (await p.getByText('지금 모집 없음', { exact: true }).count()) === 1 && (await p.getByText('지금은 모집 중인 공고가 없어요').count()) === 0 && (await p.locator('[data-no-live]').count()) === 0)
   ok("링크 미리보기: '공고가 올라오면 여기에서 바로 지원할 수 있어요'", (await metaDesc()) === '공고가 올라오면 여기에서 바로 지원할 수 있어요', await metaDesc())
 
   ok('자바스크립트 오류 없음', errs.length === 0, errs.join(' | '))
