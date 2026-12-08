@@ -123,6 +123,9 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
     const d = day === 'end' ? new Date(Date.UTC(dueY, dueM, 0)).getUTCDate() : day
     return Math.round((Date.UTC(dueY, dueM - 1, d) - Date.parse(`${kstDate()}T00:00:00Z`)) / 86_400_000)
   }
+  // ✏️ 정기 개선 2026-12-08 17:35: 내려받기 줄 아래 기한 글자는 '다가오는 다음 해 1월'이면 연도를 빼고 '1월'만 (12월을 볼 때 360px 폰에서 '…고용·산재 토…'로 잘리던 것)
+  //   지난 기한·다른 해는 예전 그대로 연도까지 · 아래 '원천세 신고·납부' 줄은 그대로 연도까지 (예전: 줄 아래도 '2027년 1월 15일까지 · …')
+  const dueRow = dueY === Number(thisMonth.slice(0, 4)) + 1 && ddayTo('end') >= 0 ? `${dueM}월` : due
   // 아직 안 끝난 근무: 오늘 근무 중 · 퇴근 기록 없음 (금액·신고자료에 아직 안 들어감)
   const today = kstDate()
   const open = rows.flatMap((r) => r.open.map((o) => ({ ...o, user: r.user })))
@@ -244,8 +247,9 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
           locked={!filesOpen}
           incomplete={open.length}
           files={[
-            { key: 'daily', href: `/admin/export/daily-income?month=${month}`, label: '일용근로소득 지급명세', note: `${due} 말일까지 · 홈택스`, count: inFile('daily'), dday: ddayTo('end') },
-            { key: 'employment', href: `/admin/export/employment?month=${month}`, label: '근로내용확인신고 (고용·산재)', note: `${due} 15일까지 · 고용·산재 토탈서비스`, count: inFile('daily'), dday: ddayTo(15) },
+            // ✏️ 정기 개선 2026-12-08 17:35: 아래 두 줄 note의 due → dueRow (위 dueRow 설명 · 예전: `${due} 말일까지`·`${due} 15일까지`)
+            { key: 'daily', href: `/admin/export/daily-income?month=${month}`, label: '일용근로소득 지급명세', note: `${dueRow} 말일까지 · 홈택스`, count: inFile('daily'), dday: ddayTo('end') },
+            { key: 'employment', href: `/admin/export/employment?month=${month}`, label: '근로내용확인신고 (고용·산재)', note: `${dueRow} 15일까지 · 고용·산재 토탈서비스`, count: inFile('daily'), dday: ddayTo(15) },
             { key: 'business', href: `/admin/export/business-income?month=${month}`, label: '사업소득 간이지급명세', count: inFile('business') },
             { key: 'other', href: `/admin/export/other-income?month=${month}`, label: '기타소득 지급명세', count: inFile('other') },
           ]}

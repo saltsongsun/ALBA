@@ -17,6 +17,9 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
 const A = 'aaaaaaaa-0000-4000-8000-000000000001', J = 'cccccccc-0000-4000-8000-000000000003'
 const TITLE = '경상남도 생활체육대축전 행사장 안내 스태프'
 let fails = 0
+// ✏️ 정기 개선 2026-12-08 17:35: 공고 J(오늘 09:00~18:00)는 저녁 6시가 지나면 근무가 다 끝난 공고라 칸에 '모집이 끝난 공고예요' 한 줄이 더 붙음 (2026-12-08 14:35 기능) — 저녁에도 맞게
+//   예전: 언제나 '제목 / 회사 · 날짜 시간 / 안내' 세 줄 · 높이 84px 미만
+const jOver = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16) >= '18:00'
 const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${x ? '  ' + x : ''}`) }
 const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json())
 const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1)
@@ -65,8 +68,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   await lf.waitFor({ timeout: 15000 }).catch(() => {})
   const lt = ((await lf.innerText().catch(() => '')) ?? '').replace(/\n+/g, ' / ').trim()
   // ✏️ 정기 개선 2026-12-08 08:35: 제목 아래 '회사 · 날짜 시간' 한 줄이 생겨 세 줄 (예전: 제목 / 안내 두 줄 · 높이 64px 미만)
-  ok("로그인 화면: 공고 제목 + '로그인하면 이 공고로 돌아가요'", new RegExp(`^${TITLE} / 주식회사 테스트 · \\d+/\\d+\\(.\\) 09:00~18:00 / 로그인하면 이 공고로 돌아가요$`).test(lt), lt)
-  ok('제목 한 줄(길면 줄임) · 360px 옆으로 안 밀림', (await lf.evaluate((el) => el.querySelector('b').getBoundingClientRect().height < 24 && el.getBoundingClientRect().height < 84)) && (await noSide(g)))
+  ok("로그인 화면: 공고 제목 + '로그인하면 이 공고로 돌아가요'", new RegExp(`^${TITLE} / 주식회사 테스트 · \\d+/\\d+\\(.\\) 09:00~18:00${jOver() ? ' / 모집이 끝난 공고예요' : ''} / 로그인하면 이 공고로 돌아가요$`).test(lt), lt)
+  ok('제목 한 줄(길면 줄임) · 360px 옆으로 안 밀림', (await lf.evaluate((el, over) => el.querySelector('b').getBoundingClientRect().height < 24 && el.getBoundingClientRect().height < (over ? 108 : 84), jOver())) && (await noSide(g)))
   if (SHOTS) await g.screenshot({ path: `${SHOTS}/login-for-job.png`, clip: { x: 0, y: 0, width: 360, height: 420 } }).catch(() => {})
   // 로그인 화면의 '1분 만에 가입하기' → 고르기 없이 알바 가입
   await g.getByRole('link', { name: '1분 만에 가입하기' }).click()

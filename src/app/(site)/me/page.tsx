@@ -37,6 +37,8 @@ import { requireUser } from '@/lib/session'
 import { isComing, isFullTimeAsk, OUT_ASK_HEAD, parseFix, parseLate, pendingFix, SHIFT_ASK_HEAD, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-28 01:35: SHIFT_ASK_HEAD · 2026-11-29 02:36: OUT_ASK_HEAD
 import WaitNoteLine from '@/components/WaitNoteLine'
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 05:35: 서명할 서류 줄 회사 이름 짧게
+import ChipInView from '@/components/ChipInView' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩
+import PendingCount from '@/components/PendingCount' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩 (누른 뒤 불러오는 동안)
 import PaydayLine from '@/components/PaydayLine'
 import { workerPaydays } from '@/lib/worker-payday'
 import ApplySteps from '@/components/ApplySteps'
@@ -1720,17 +1722,51 @@ export default async function MePage(props: PageProps<'/me'>) {
       )}
 
       {docs.some((d) => d.status === 'signed') && (
-        <section>
+        // ✏️ 정기 개선 2026-12-08 17:35: id·data-my-docs (회사 칩으로 고를 때 기준 · 예전: <section>)
+        <section id="my-docs" className="scroll-mt-20" data-my-docs>
           <h2 className="section-title">서명한 서류</h2>
           {/* ✏️ 정기 개선 2026-12-06 02:36: 서명한 달이 두 달 이상이면 서명한 달별로 묶어 접고 펴기 (아래 data-my-doc-months · 관리자 '서류' 메뉴와 같은 모양)
               한 줄 모양·글자는 그대로 · 한 달뿐이면 예전 그대로 (예전: 달 구분 없이 최근 4건 + 더 보기) */}
           {(() => {
-            const signed = docs.filter((d) => d.status === 'signed')
+            // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류가 두 곳 이상 회사 것이면 제목 아래 '전체 n · 회사 n' 칩 → 고른 회사 서류만 (새로 추가)
+            //   내 서류 안에서만 고름 (?docs=회사 — 내 서류에 없는 회사 번호면 그냥 전체) · 한 회사뿐이면 칩 없이 예전 그대로
+            //   예전: const signed = docs.filter((d) => d.status === 'signed') — 언제나 전체
+            const signedAll = docs.filter((d) => d.status === 'signed')
+            const docCoOf = (d: (typeof signedAll)[number]) => jobsById.get(d.job_id)?.company_id ?? ''
+            const docCos = new Map<string, { id: string; name: string; n: number }>()
+            for (const d of signedAll) {
+              const id = docCoOf(d)
+              const name = jobsById.get(d.job_id)?.company?.company_name
+              if (!id || !name) continue
+              docCos.set(id, { id, name, n: (docCos.get(id)?.n ?? 0) + 1 })
+            }
+            const docCoList = [...docCos.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'ko'))
+            const docCo = docCoList.length > 1 && typeof sp.docs === 'string' && docCos.has(sp.docs) ? sp.docs : ''
+            const signed = docCo ? signedAll.filter((d) => docCoOf(d) === docCo) : signedAll
+            const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+            // ✏️ 정기 개선 2026-12-08 17:35: 줄 아래 '회사 · 공고'에서 회사는 부르는 이름만 (법인 표시는 1px 안쪽 — 읽어 주기·복사는 전체 이름) → 공고 이름이 덜 잘림
+            //   회사 칩으로 한 회사를 골랐으면 회사 이름 없이 공고 이름만 · 예전: {docJobLine(d.job_id)} ('주식회사 테스트 · 공고 이름')
+            const docLine = (jobId: string) => {
+              const j = jobsById.get(jobId)
+              const name = j?.company?.company_name
+              if (!name || docCo) return j?.title ?? docJobLine(jobId)
+              const cp = companyParts(name)
+              return (
+                <>
+                  <span data-my-doc-co={cp.core.trim()}>
+                    {cp.pre && <span className={legal}>{cp.pre}</span>}
+                    {cp.core}
+                    {cp.post && <span className={legal}>{cp.post}</span>}
+                  </span>
+                  {j?.title ? ` · ${j.title}` : ''}
+                </>
+              )
+            }
             const docRow = (d: (typeof signed)[number]) => (
-              <Link key={d.id} href={docOpen(d.job_id) ? `/docs/${d.id}` : docInquiryHref(d.job_id)} className="flex items-center justify-between gap-3 py-3 text-sm">
+              <Link key={d.id} href={docOpen(d.job_id) ? `/docs/${d.id}` : docInquiryHref(d.job_id)} className="flex items-center justify-between gap-3 py-3 text-sm" data-my-doc-row={docCoOf(d) || undefined}>
                 <span className="min-w-0">
                   <b className={`block ${docOpen(d.job_id) ? '' : 'text-mute'}`}>{d.title}</b>
-                  <span className="block truncate text-xs text-mute">{docJobLine(d.job_id)}</span>
+                  <span className="block truncate text-xs text-mute">{docLine(d.job_id)}</span>
                 </span>
                 {docOpen(d.job_id) ? (
                   docChanged(d) ? (
@@ -1746,17 +1782,62 @@ export default async function MePage(props: PageProps<'/me'>) {
                 )}
               </Link>
             )
+            // ✏️ 정기 개선 2026-12-08 17:35: 회사 칩 줄 (새로 추가 · 두 곳 이상일 때만) — 지난 근무의 회사 칩과 같은 모양을 조금 작게
+            //   누르면 이 화면 그대로(위치 유지) 고른 회사 서류만 · 고른 칩은 0.2초 톡 · 바뀐 목록은 0.25초 살짝 올라오며 나타남 (움직임 줄이기면 없음)
+            //   고른 칩이 줄 밖에 있으면 보이는 곳까지 밀어 줌 (ChipInView) · 누른 뒤 불러오는 동안 숫자 자리에 작은 동그라미 (PendingCount)
+            const chips =
+              docCoList.length > 1 ? (
+                <nav aria-label="회사별 서류 보기" className="fade-x -mx-4 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" data-my-doc-cos>
+                  <ChipInView active={docCo} />
+                  {[{ id: '', name: '전체', n: signedAll.length }, ...docCoList].map((c) => {
+                    const on = c.id === docCo
+                    const cp = companyParts(c.name)
+                    return (
+                      <Link
+                        key={c.id || 'all'}
+                        href={c.id ? `/me?docs=${c.id}` : '/me'}
+                        replace
+                        scroll={false}
+                        aria-current={on ? 'true' : undefined}
+                        title={c.id ? c.name : undefined}
+                        className={`flex max-w-[60vw] shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold whitespace-nowrap ring-1 transition active:scale-95 ${on ? 'bg-ink text-white ring-ink' : 'bg-white text-sub ring-line'} ${on && docCo ? 'animate-pop [animation-duration:200ms] motion-reduce:animate-none' : ''}`}
+                        data-my-doc-co-chip={c.id || 'all'}
+                      >
+                        <span className="min-w-0 truncate">
+                          {c.id && cp.pre && <span className={legal}>{cp.pre}</span>}
+                          {c.id ? cp.core : c.name}
+                          {c.id && cp.post && <span className={legal}>{cp.post}</span>}
+                        </span>
+                        <PendingCount n={c.n} className={on ? 'text-white/80' : 'text-mute'} />
+                      </Link>
+                    )
+                  })}
+                </nav>
+              ) : null
+            const wrap = (list: React.ReactNode) => (
+              <>
+                {chips}
+                {docCo ? (
+                  <div key={docCo} className="animate-rise [animation-duration:250ms] motion-reduce:animate-none" data-my-doc-picked={docCo}>
+                    {list}
+                  </div>
+                ) : (
+                  list
+                )}
+              </>
+            )
             // 서명한 달 (한국 시각 · 서명 시각이 없는 서류가 하나라도 있으면 예전 목록 그대로)
             const byMonth = new Map<string, typeof signed>()
             for (const d of signed) if (d.signed_at) byMonth.set(kstDate(d.signed_at).slice(0, 7), [...(byMonth.get(kstDate(d.signed_at).slice(0, 7)) ?? []), d])
             const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]))
             if (months.length <= 1 || signed.some((d) => !d.signed_at))
-              return (
+              // ✏️ 정기 개선 2026-12-08 17:35: return wrap(…) — 위 회사 칩 줄을 목록 위에 (예전: return ( … ))
+              return wrap(
                 // 행사마다 쌓이므로 최근 4건만 펼쳐 두고 나머지는 더 보기
                 <ShowMore limit={4} className="card divide-y divide-line py-1" restClassName="divide-y divide-line border-t border-line" items={signed.map(docRow)} />
               )
             const thisMonth = kstDate().slice(0, 7)
-            return (
+            return wrap(
               <div className="space-y-3" data-my-doc-months>
                 {months.map(([ym, list], i) => {
                   const firms = new Set(list.map((d) => jobsById.get(d.job_id)?.company_id).filter(Boolean)).size
