@@ -19,7 +19,7 @@ import { CopyButton } from '@/components/ui'
 // ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
 import ChipInView from '@/components/ChipInView'
 // ✏️ 정기 개선 2026-12-08 05:35: 회사 칩·올해 회사별 합계에서 회사 이름을 '부르는 이름'만 화면에 (법인 표시는 1px 안쪽)
-import { companyParts } from '@/components/CompanyMark'
+import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: CompanyLabel 추가
 
 export const metadata: Metadata = { title: '지난 근무' }
 
@@ -540,7 +540,12 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                           {job.title}
                           <span aria-hidden className="whitespace-nowrap text-sm font-semibold text-mute">{'\u00a0'}›</span>
                         </Link>
-                        {job.company?.company_name && <p className="truncate text-xs font-semibold text-sub">🏢 {job.company.company_name}</p>}
+                        {/* ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 표시 + 부르는 이름 (위 회사 칩과 같게) 예전: <p className="truncate text-xs font-semibold text-sub">🏢 {job.company.company_name}</p> */}
+                        {job.company?.company_name && (
+                          <p className="flex min-w-0 text-xs font-semibold text-sub" data-history-company>
+                            <CompanyLabel name={job.company.company_name} />
+                          </p>
+                        )}
                         <p className="text-sm text-sub">
                           {fmtDateRange(first, last)}
                           {!(live > 0 && s.days === 0) && ` · ${s.days}일 · ${minutesText(s.paidMin)}`}

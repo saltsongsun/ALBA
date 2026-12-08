@@ -36,7 +36,7 @@ import { pushPublicKey } from '@/lib/push'
 import { requireUser } from '@/lib/session'
 import { isComing, isFullTimeAsk, OUT_ASK_HEAD, parseFix, parseLate, pendingFix, SHIFT_ASK_HEAD, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-28 01:35: SHIFT_ASK_HEAD · 2026-11-29 02:36: OUT_ASK_HEAD
 import WaitNoteLine from '@/components/WaitNoteLine'
-import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 05:35: 서명할 서류 줄 회사 이름 짧게
+import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 05:35: 서명할 서류 줄 회사 이름 짧게 · ✏️ 2026-12-09 02:35: CompanyLabel 추가
 import ChipInView from '@/components/ChipInView' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩
 import PendingCount from '@/components/PendingCount' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩 (누른 뒤 불러오는 동안)
 import PaydayLine from '@/components/PaydayLine'
@@ -93,7 +93,13 @@ type AppWithJob = Application & { job: Job & { company?: { company_name: string 
 /** 어느 회사 근무인지 (해피워크는 여러 회사가 공고를 올리므로, 여러 회사 일을 하는 근무자가 헷갈리지 않게) */
 function CompanyName({ job, className = '' }: { job: { company?: { company_name: string } | null }; className?: string }) {
   const name = job.company?.company_name
-  return name ? <p className={`truncate text-xs font-semibold text-sub ${className}`}>🏢 {name}</p> : null
+  // ✏️ 정기 개선 2026-12-09 02:35: '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름 (공고 목록·공고 화면과 같게 · 법인 표시는 1px 안쪽)
+  //   예전: <p className={`truncate text-xs font-semibold text-sub ${className}`}>🏢 {name}</p>
+  return name ? (
+    <p className={`flex min-w-0 text-xs font-semibold text-sub ${className}`} data-me-company>
+      <CompanyLabel name={name} />
+    </p>
+  ) : null
 }
 
 export default async function MePage(props: PageProps<'/me'>) {
@@ -1271,8 +1277,12 @@ export default async function MePage(props: PageProps<'/me'>) {
               return (
                 <div key={a.id} className={`card relative space-y-4 ring-1 ${over ? 'ring-line' : 'ring-brand-100'}`} data-today-card={over ? 'over' : ''}>
                   <div>
-                    <p className="truncate text-xs font-semibold text-mute">
-                      {[job.company?.company_name && `🏢 ${job.company.company_name}`, job.event_name].filter(Boolean).join(' · ')}
+                    {/* ✏️ 정기 개선 2026-12-09 02:35: 회사는 첫 글자 표시 + 부르는 이름, 행사 이름은 그 뒤 (길면 행사 이름부터 줄어듦)
+                        예전: <p className="truncate text-xs font-semibold text-mute">{['🏢 회사 이름', job.event_name].join(' · ')}</p> */}
+                    <p className="flex min-w-0 items-center gap-1 text-xs font-semibold whitespace-nowrap text-mute" data-today-company>
+                      {job.company?.company_name && <CompanyLabel name={job.company.company_name} className="max-w-full shrink-0" />}
+                      {job.company?.company_name && job.event_name && <span aria-hidden>·</span>}
+                      {job.event_name && <span className="min-w-0 truncate">{job.event_name}</span>}
                     </p>
                     {/* 제목을 누르면 공고 (인사이트: 오늘 근무 카드 제목을 여러 번 눌러도 아무 일이 없었음) */}
                     <h3 className="text-lg font-bold">

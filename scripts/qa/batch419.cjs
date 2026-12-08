@@ -72,7 +72,8 @@ const contrast = (el) => el.evaluate((e) => {
   ok("'근무시간이 바뀌었어요' 칸 (#shift-ask) · 요청 2개", (await sec.count()) === 1 && (await sec.locator(':scope > div.rounded-xl').count()) === 2)
   const e1 = one(await entryOf(w, jl.title).innerText().catch(() => ''))
   const e2 = one(await entryOf(w, '격리행사419').innerText().catch(() => ''))
-  ok('요청마다 회사 이름: 주식회사 테스트 / 격리상사419', e1.includes('🏢 주식회사 테스트') && !e1.includes('격리상사419') && e2.includes('🏢 격리상사419') && !e2.includes('주식회사 테스트'), `${e1.slice(0, 80)} | ${e2.slice(0, 80)}`)
+  // ✏️ 정기 개선 2026-12-09 02:35: '🏢 이름' → 첫 글자 표시 + 부르는 이름 (예전: e1.includes('🏢 주식회사 테스트') · e2.includes('🏢 격리상사419'))
+  ok('요청마다 회사 이름: 주식회사 테스트 / 격리상사419', e1.includes('주식회사 테스트') && !e1.includes('격리상사419') && e2.includes('격리상사419') && !e2.includes('주식회사 테스트') && (await entryOf(w, jl.title).locator('[data-company-label="테스트"]').count()) === 1 && (await entryOf(w, '격리행사419').locator('[data-company-label="격리상사419"]').count()) === 1, `${e1.slice(0, 80)} | ${e2.slice(0, 80)}`)
   ok("요청보다 먼저 온 다시 알리기는 '답을 기다려요'로 안 셈", (await w.locator('[data-shift-asked]').count()) === 0)
 
   // ── 2. 관리자 '다시 알리기' → 글에 버튼 · 근무자 칸에 '담당자가 답을 기다려요 · HH:MM' (그 공고만)

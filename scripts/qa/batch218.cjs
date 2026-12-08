@@ -80,7 +80,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   }
   await w.goto(`${D}/me/history`, { waitUntil: 'networkidle' })
   await w.locator(`[data-history-job="${J}"]`).waitFor({ timeout: 15000 }).catch(() => {})
-  ok('지난 근무: 회사 줄을 누르면 그 공고로', await tapLine(w, `[data-history-job="${J}"] [data-history-info] p >> text=🏢`))
+  // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄이 첫 글자 표시 + 부르는 이름 (예전: p >> text=🏢)
+  ok('지난 근무: 회사 줄을 누르면 그 공고로', await tapLine(w, `[data-history-job="${J}"] [data-history-info] p:has(> [data-company-label])`))
   await w.goto(`${D}/me/history`, { waitUntil: 'networkidle' })
   await w.locator(`[data-history-job="${J}"]`).waitFor({ timeout: 15000 }).catch(() => {})
   const dateSel = `[data-history-job="${J}"] [data-history-info] p.text-sm`
@@ -91,7 +92,7 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   ok('오른쪽 금액·배지는 링크에 덮이지 않음 (누르는 곳이 왼쪽 칸 안)', await w.locator(`[data-history-job="${J}"] [data-history-info]`).evaluate((el) => { const a = el.querySelector('a').getBoundingClientRect(), r = el.getBoundingClientRect(); return a.width <= r.width + 1 }))
   await w.goto(`${D}/me`, { waitUntil: 'networkidle' })
   await w.locator(`[data-history-job="${J}"]`).waitFor({ timeout: 15000 }).catch(() => {})
-  ok('내 근무 화면의 지난 근무 카드도: 회사 줄을 누르면 공고로', await tapLine(w, `[data-history-job="${J}"] [data-history-info] p >> text=🏢`))
+  ok('내 근무 화면의 지난 근무 카드도: 회사 줄을 누르면 공고로', await tapLine(w, `[data-history-job="${J}"] [data-history-info] p:has(> [data-company-label])`)) // ✏️ 정기 개선 2026-12-09 02:35: 예전 p >> text=🏢
 
   // ── 3. 병아리를 누르면 톡 뛰고 말풍선
   await w.goto(`${D}/me`, { waitUntil: 'networkidle' })

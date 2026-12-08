@@ -7,6 +7,7 @@ import { headcountTbd, shows } from '@/lib/jobFields'
 import { estimateDay, workOver } from '@/lib/pay'
 import { fmtDateRange, kstAt, kstDate, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-07 17:35: minutesText 추가 (예전: fmtDateRange, kstAt, kstDate)
 import type { Job } from '@/lib/types'
+import { CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 + 부르는 이름 (예전: 없음)
 
 export function wageBadge(job: Job): string {
   return job.pay_type === 'daily' ? `일급 ${won(job.daily_wage)}` : `시급 ${won(job.hourly_wage)}`
@@ -152,18 +153,20 @@ export default function JobCard({
         </p>
       )}
       {!hideCompany && job.company?.company_name && (
-        <p className="mt-0.5 truncate text-xs font-semibold text-mute">
-          🏢 {job.company.company_name}
+        // ✏️ 정기 개선 2026-12-09 02:35: '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름('테스트') · 줄이 길면 이름만 줄고 '✓ 일했던 곳'·별점은 그대로
+        //   (회사 설정 미리 보기 '근무자 목록·칩에는 짧게 보여요'와 같게) 예전: <p className="mt-0.5 truncate text-xs font-semibold text-mute">🏢 {job.company.company_name} · 뒤 칩마다 ml-1
+        <p className="mt-0.5 flex min-w-0 items-center gap-x-1 text-xs font-semibold whitespace-nowrap text-mute" data-card-company>
+          <CompanyLabel name={job.company.company_name} />
           {/* 전에 일한 회사면 '✓ 일했던 곳' (확인된 회사 표시 자리에 · 줄이 길어지지 않게) · 아니면 해피워크가 확인한 회사 (사업자 확인) */}
           {worked ? (
-            <span className="ml-1 text-emerald-600" data-card-worked>
+            <span className="shrink-0 text-emerald-600" data-card-worked>
               ✓ 일했던 곳
             </span>
           ) : (
-            job.company.verified === true && <span className="ml-1 text-emerald-600">✓ 확인된 회사</span>
+            job.company.verified === true && <span className="shrink-0 text-emerald-600">✓ 확인된 회사</span>
           )}
           {rating && (
-            <span className="ml-1 text-amber-600" data-card-rating aria-label={`근무자 후기 별점 ${rating.avg}점, ${rating.count}개`}>
+            <span className="shrink-0 text-amber-600" data-card-rating aria-label={`근무자 후기 별점 ${rating.avg}점, ${rating.count}개`}>
               ★{rating.avg.toFixed(1)}
               <span className="font-normal text-mute">({rating.count})</span>
             </span>

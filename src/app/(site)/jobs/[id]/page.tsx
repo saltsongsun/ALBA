@@ -21,7 +21,7 @@ import { approvedCounts, countApps, docsAutoAt, docsDue, getJob, getSettings, JO
 import { db, must } from '@/lib/db'
 // ✏️ 정기 개선 2026-12-07 14:35: nearGap (앞뒤로 붙은 근무) · companyParts (다른 회사 짧은 이름)
 import { nearGap, overlapDay, overlapWin } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: overlapWin 추가 (예전: nearGap, overlapDay)
-import { companyParts } from '@/components/CompanyMark'
+import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: CompanyLabel 추가
 import { scheduleSummary, scheduleText } from '@/lib/docs'
 import { phoneFmt, won } from '@/lib/format'
 import { headcountTbd, shows } from '@/lib/jobFields'
@@ -476,13 +476,19 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           {job.event_name && <span className="text-xs font-semibold text-mute">{job.event_name}</span>}
         </div>
         <h1 className="text-[22px] leading-snug font-extrabold">{job.title}</h1>
+        {/* ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름 (공고 목록 카드와 같게 · 법인 표시는 1px 안쪽 · 길게 누르면 전체 이름)
+            첫 글자 표시는 화면이 열릴 때 0.25초 톡 (움직임 줄이기 설정이면 안 움직임)
+            예전: <p className="mt-1 text-sm font-semibold text-sub">🏢 {company.company_name}</p> */}
         {expert ? (
-          <p className="mt-1 text-sm font-semibold text-sub">🏢 {company.company_name}</p>
+          <p className="mt-1 flex min-w-0 text-sm font-semibold text-sub">
+            <CompanyLabel name={company.company_name} markClass="size-5 rounded-md text-[11px] animate-pop [animation-duration:250ms] motion-reduce:animate-none" />
+          </p>
         ) : (
           // 회사 이름을 누르면 그 회사 공고만 모아 보기
           // ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap-row — 글자 크게 보기에서 '🏢 주식회사 …'처럼 회사 이름이 칩에 밀려 잘리면 칩이 아랫줄로 (보통 글자는 그대로)
           <Link href={`/?co=${job.company_id}`} className="tap mt-1 flex items-center gap-1.5 text-sm font-semibold text-sub" data-company-line data-lg-wrap-row>
-            <span className="min-w-0 truncate">🏢 {company.company_name}</span>
+            {/* ✏️ 정기 개선 2026-12-09 02:35: 예전: <span className="min-w-0 truncate">🏢 {company.company_name}</span> */}
+            <CompanyLabel name={company.company_name} markClass="size-5 rounded-md text-[11px] animate-pop [animation-duration:250ms] motion-reduce:animate-none" />
             {/* 전에 일한 회사면 '✓ 일했던 곳' (확인된 회사 표시 자리에 · 홈 카드·'일했던 회사' 거르기와 같은 기준) */}
             {workedCos.has(job.company_id) ? (
               <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700" data-job-worked>

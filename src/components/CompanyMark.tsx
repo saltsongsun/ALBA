@@ -34,3 +34,32 @@ export default function CompanyMark({ name, className = '' }: { name: string; cl
     </span>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-09 02:35: 근무자 화면의 회사 줄 — 첫 글자 표시 + 부르는 이름 (예전: '🏢 주식회사 테스트'처럼 그림 글자 + 전체 이름)
+ * 회사 설정 미리 보기의 약속('근무자 목록·칩에는 ‘테스트’로 짧게 보여요')과 같게 · 360px에서 정작 이름이 잘리지 않게
+ * '주식회사'·㈜ 같은 법인 표시는 1px 안쪽 (읽어 주기·복사·검색엔 전체 이름 그대로) · 길게 누르면 전체 이름
+ * 이름만 줄어들고(min-w-0 truncate) 옆 칩('✓ 일했던 곳' 등)은 그대로 보이게 — 바깥 줄을 flex로 두고 이 칸 뒤에 칩을 놓을 것
+ */
+export function CompanyLabel({ name, markClass = 'size-4 rounded text-[10px]', className = '' }: { name: string; markClass?: string; className?: string }) {
+  const p = companyParts(name)
+  const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+  return (
+    <span className={`flex min-w-0 items-center gap-1 ${className}`} title={name} data-company-label={p.core.trim()}>
+      <CompanyMark name={name} className={markClass} />
+      <span className="min-w-0 truncate">
+        {p.pre && (
+          <span className={legal} data-legal>
+            {p.pre}
+          </span>
+        )}
+        {p.core}
+        {p.post && (
+          <span className={legal} data-legal>
+            {p.post}
+          </span>
+        )}
+      </span>
+    </span>
+  )
+}

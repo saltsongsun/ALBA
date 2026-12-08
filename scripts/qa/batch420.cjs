@@ -118,7 +118,8 @@ const asks = async (uid) => ((await rest(`messages?thread_user_id=eq.${uid}`)) ?
   ok("W '근무시간이 바뀌었어요': 주식회사 테스트만 (격리상사420·격리행사420 없음)", wt.includes('주식회사 테스트') && !wt.includes('격리상사420') && !wt.includes('격리행사420'), wt.slice(0, 100))
   await z.goto(`${D}/me`, { waitUntil: 'networkidle' })
   const zt = one(await z.locator('#shift-ask').innerText().catch(() => ''))
-  ok("Z '근무시간이 바뀌었어요': 격리상사420 + '담당자가 답을 기다려요' (우리 회사·공고 없음)", zt.includes('🏢 격리상사420') && zt.includes('담당자가 답을 기다려요') && !zt.includes('주식회사 테스트') && !zt.includes(jl.title), zt.slice(0, 120))
+  // ✏️ 정기 개선 2026-12-09 02:35: '🏢 격리상사420' → 첫 글자 표시 + 부르는 이름 (예전: zt.includes('🏢 격리상사420'))
+  ok("Z '근무시간이 바뀌었어요': 격리상사420 + '담당자가 답을 기다려요' (우리 회사·공고 없음)", zt.includes('격리상사420') && (await z.locator('#shift-ask [data-company-label="격리상사420"]').count()) > 0 && zt.includes('담당자가 답을 기다려요') && !zt.includes('주식회사 테스트') && !zt.includes(jl.title), zt.slice(0, 120))
 
   // ── 7. 디자인: 외주 업체 한 곳을 여는 동안 그 화면 모양
   const base = { company_id: C1, user_id: null, category: '음향', contact_name: '담당', email: null, business_no: null, bank_name: null, bank_account_enc: null, account_holder: null, memo: null, active: true, created_at: ago(48) }

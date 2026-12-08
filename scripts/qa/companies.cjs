@@ -102,9 +102,11 @@ const errs = []
   // ── 3. 근무자: 한 계정으로 두 회사 공고 ──
   await w.goto(`${D}/`)
   ok('근무자 홈: 두 회사 공고 모두', (await see(w, J_TITLE)) && (await see(w, J2_TITLE)))
-  ok('공고 카드에 회사 이름', await see(w, `🏢 두번째컴퍼니 주식회사`, 3000).then((x) => x || see(w, `🏢 ${C2_NAME}`, 1000)))
+  // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄이 '🏢 이름' → 첫 글자 표시 + 부르는 이름 (예전: see(w, '🏢 두번째컴퍼니 주식회사'))
+  ok('공고 카드에 회사 이름', await w.locator('[data-card-company] [data-company-label="두번째컴퍼니"]').first().waitFor({ timeout: 3000 }).then(() => true, () => false))
   await w.goto(`${D}/jobs/${J2}`)
-  ok('공고 화면: 회사 이름', await see(w, /🏢 두번째컴퍼니/))
+  // ✏️ 정기 개선 2026-12-09 02:35: 예전: see(w, /🏢 두번째컴퍼니/)
+  ok('공고 화면: 회사 이름', await w.locator('[data-company-line] [data-company-label="두번째컴퍼니"]').first().waitFor({ timeout: 5000 }).then(() => true, () => false))
   // 회사2 공고에 지원 (mock은 지원 행을 실제로 넣음)
   await rest('applications', 'POST', { id: '11111111-0000-4000-8000-0000000000a9', job_id: J2, user_id: W, status: 'applied', available_dates: null, message: null, created_at: new Date().toISOString(), job: { ...j1, id: J2, company_id: C2, title: J2_TITLE }, user: { id: W, name: '근무자', phone: '01033334444', birth_date: '1990-01-01', photo_at: null } })
   const [app2] = await rest(`applications?id=eq.11111111-0000-4000-8000-0000000000a9`)

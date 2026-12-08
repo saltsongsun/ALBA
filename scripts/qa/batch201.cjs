@@ -79,7 +79,8 @@ const text = async (l) => ((await l.innerText({ timeout: 8000 }).catch(() => '')
 
   // ── 2. 회사 화면의 공고 카드: 회사 이름 줄을 되풀이하지 않음 (전체 공고에서는 그대로)
   const card = g.locator('#jobs ~ .stagger a.card-link', { hasText: TITLE }).first()
-  ok('회사 화면 카드: 회사 이름 줄 없음', (await card.count()) === 1 && !(await card.innerText()).includes('🏢'), (await card.innerText().catch(() => '')).replace(/\n+/g, ' / ').slice(0, 90))
+  // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄이 '🏢 이름' → 첫 글자 표시 + 부르는 이름 (예전: !innerText.includes('🏢')만 봄)
+  ok('회사 화면 카드: 회사 이름 줄 없음', (await card.count()) === 1 && !(await card.innerText()).includes('🏢') && (await card.locator('[data-card-company]').count()) === 0, (await card.innerText().catch(() => '')).replace(/\n+/g, ' / ').slice(0, 90))
   ok('회사 이름은 위 카드에 한 번', (await g.getByText('주식회사 테스트', { exact: true }).count()) === 1)
 
   // 버튼을 누르면 그 공고 화면
@@ -88,7 +89,8 @@ const text = async (l) => ((await l.innerText({ timeout: 8000 }).catch(() => '')
   ok('버튼 → 그 공고 화면', new URL(g.url()).pathname === `/jobs/${J}`, g.url())
   await g.goto(`${D}/`, { waitUntil: 'networkidle' })
   const allCard = g.locator('#jobs ~ .stagger a.card-link', { hasText: TITLE }).first()
-  ok('전체 공고 카드에는 회사 이름 그대로', ((await allCard.innerText().catch(() => '')) ?? '').includes('🏢 주식회사 테스트'))
+  // ✏️ 정기 개선 2026-12-09 02:35: 예전: innerText에 '🏢 주식회사 테스트' → 이제 첫 글자 '테' + 부르는 이름 (전체 이름은 읽어 주기·길게 누르기에 그대로)
+  ok('전체 공고 카드에는 회사 이름 그대로', ((await allCard.innerText().catch(() => '')) ?? '').includes('주식회사 테스트') && (await allCard.locator('[data-company-label="테스트"]').getAttribute('title').catch(() => '')) === '주식회사 테스트')
   ok('회사 화면이 아니면 가입 안내 없음 (/?joined=1)', await g.goto(`${D}/?joined=1`, { waitUntil: 'networkidle' }).then(async () => (await g.locator('[data-co-joined]').count()) === 0))
 
   // ── 3. 지원받는 공고가 여러 개: '지원받는 공고 n개 보기 ↓' → 목록으로
