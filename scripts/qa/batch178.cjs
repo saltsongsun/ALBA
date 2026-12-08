@@ -50,8 +50,9 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   await forJob.waitFor({ timeout: 15000 }).catch(() => {})
   ok("가입 화면: '어떤 분이세요?' 없이 간편 가입", (await g.getByText('어떤 분이세요?').count()) === 0 && (await g.getByRole('heading', { name: '간편 가입' }).count()) === 1)
   const ft = ((await forJob.innerText().catch(() => '')) ?? '').replace(/\n+/g, ' / ').trim()
-  ok("공고 제목 + '가입하면 이 공고로 돌아가요'", ft === `${TITLE} / 가입하면 이 공고로 돌아가요`, ft)
-  ok('제목은 한 줄(길면 줄임) · 360px 옆으로 안 밀림', (await forJob.evaluate((el) => el.querySelector('b').getBoundingClientRect().height < 24 && el.getBoundingClientRect().height < 64)) && (await noSide(g)))
+  // ✏️ 정기 개선 2026-12-08 08:35: 제목 아래 '회사 · 날짜 시간' 한 줄이 생겨 세 줄 (예전: 제목 / 안내 두 줄 · 높이 64px 미만)
+  ok("공고 제목 + '가입하면 이 공고로 돌아가요'", new RegExp(`^${TITLE} / 주식회사 테스트 · \\d+/\\d+\\(.\\) 09:00~18:00 / 가입하면 이 공고로 돌아가요$`).test(ft), ft)
+  ok('제목은 한 줄(길면 줄임) · 360px 옆으로 안 밀림', (await forJob.evaluate((el) => el.querySelector('b').getBoundingClientRect().height < 24 && el.getBoundingClientRect().height < 84)) && (await noSide(g)))
   ok('원래 안내 문구는 겹쳐 나오지 않음', (await g.getByText('한 번만 가입하면').count()) === 0)
   if (SHOTS) await g.screenshot({ path: `${SHOTS}/signup-for-job.png`, clip: { x: 0, y: 0, width: 360, height: 420 } }).catch(() => {})
 

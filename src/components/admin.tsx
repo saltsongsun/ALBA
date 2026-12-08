@@ -10,7 +10,7 @@ import type { DocTemplate, Settings } from '@/lib/types'
 import { DocBody } from './DocSheet'
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import SealField from './SealField'
-import CompanyMark, { companyInitial } from './CompanyMark'
+import CompanyMark, { companyInitial, companyParts } from './CompanyMark'
 import TemplateSections, { parseDoc, serializeDoc, type DocModel } from './TemplateSections'
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
 import SetupChecklist from './SetupChecklist'
@@ -475,6 +475,24 @@ function WorkerViewPreview({ formId, companyId, name, contactName, phone }: { fo
           </span>
         </span>
       </div>
+      {/* ✏️ 정기 개선 2026-12-08 08:35: 상호에 '주식회사'·'(주)' 같은 말이 있으면 근무자 목록·칩에 보이는 짧은 이름을 한 줄로 (고치는 대로 바뀜)
+          여러 회사 일을 하는 근무자 화면(문의함·지난 근무·서명할 서류 등)은 부르는 이름만 보여서, 관리자가 '우리 회사가 뭐라고 보이는지' 알게
+          · 짧은 이름이 바뀌면 0.2초 톡 (처음 열 때·움직임 줄이기면 없음) · 법인 표시가 없으면 안 보임
+          예전: 없음 */}
+      {(() => {
+        const p = companyParts(v.name)
+        const short = p.core.trim()
+        if (!v.name || (!p.pre && !p.post) || !short) return null
+        return (
+          <p
+            key={short}
+            className={`text-xs break-keep text-sub ${edited ? 'animate-pop [animation-duration:200ms] motion-reduce:animate-none' : ''}`}
+            data-preview-short={short}
+          >
+            근무자 목록·칩에는 <b className="font-bold text-ink">‘{short}’</b>로 짧게 보여요
+          </p>
+        )
+      })()}
     </div>
   )
 }

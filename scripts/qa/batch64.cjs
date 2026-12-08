@@ -75,7 +75,9 @@ const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAI
   ok('문의 담당자·연락처 한 줄', !!cn && !!cp && Math.abs(cn.y - cp.y) < 2)
   ok('회사 설정: 옆으로 안 밀림', await ad.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1))
   const settingsH = await height(ad)
-  ok('회사 설정 높이 1950px 아래 (예전 2058px)', settingsH < 1950, `${settingsH}px`)
+  // ✏️ 정기 개선 2026-12-08 08:35: 미리보기 아래 '근무자 목록·칩에는 ‘테스트’로 짧게 보여요' 한 줄(16px + 간격)이 생겨 기준을 1980px로 (처음 2058px보다는 여전히 짧게)
+  //   예전: ok('회사 설정 높이 1950px 아래 (예전 2058px)', settingsH < 1950, ...)
+  ok('회사 설정 높이 1980px 아래 (예전 2058px)', settingsH < 1980, `${settingsH}px`)
 
   ok('자바스크립트 오류 없음', errs.length === 0, errs.join(' | '))
   await b.close()
