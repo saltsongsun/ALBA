@@ -410,6 +410,30 @@ export default async function MePage(props: PageProps<'/me'>) {
   const workDays = (a: AppWithJob) => a.available_dates ?? dateList(a.job.start_date, a.job.end_date)
   const weekWork = week.map((d) => approved.filter((a) => a.job.status !== 'cancelled' && workDays(a).includes(d)))
   const weekCount = weekWork.filter((w) => w.length > 0).length
+  // ✏️ 정기 개선 2026-12-08 20:35: 오늘 근무를 마친 뒤 보여 줄 '다음 근무' — 내 확정 근무(취소된 공고 빼고) 중 오늘 다음 첫 근무일 (여러 날 행사의 다음 날도)
+  //   · 그날 서로 동의한 시간 변경이 있으면 그 시작 시각 · 같은 날이면 먼저 시작하는 근무 (예전: 없음)
+  const nextWork = (() => {
+    let best: { a: AppWithJob; d: string; start: string } | null = null
+    for (const a of approved) {
+      if (a.job.status === 'cancelled') continue
+      const d = workDays(a).filter((x) => x > today).sort()[0]
+      if (!d) continue
+      const c = shifts.find((x) => x.job_id === a.job_id && x.status === 'agreed' && x.work_date === d)
+      const start = hhmm(c?.start_time ?? a.job.start_time)
+      if (!best || d < best.d || (d === best.d && start < best.start)) best = { a, d, start }
+    }
+    return best
+  })()
+  // 오늘 아직 할 근무가 남았는지 (그 근무 카드가 위에 있으니 '다음 근무' 줄은 안 보임) — 오늘 근무일이고, 종료 기록이 없고, 시간이 지나 버린 근무도 아님
+  const todayLeft = (a: AppWithJob) =>
+    todayApps.some(
+      (x) =>
+        x.id !== a.id &&
+        x.job.status !== 'cancelled' &&
+        workDays(x).includes(today) &&
+        !atts.some((t) => t.job_id === x.job_id && t.work_date === today && t.clock_out) &&
+        !overNoRecord(x),
+    )
   // ✏️ 정기 개선 2026-12-01 20:36: 이번 주에 두 회사 이상 일하면 칸마다 점 대신 그날 회사 첫 글자 (어느 날이 어느 회사 일인지 한눈에 · 한 회사만이면 예전처럼 점)
   const weekCos = new Set(weekWork.flat().map((a) => a.job.company_id))
   const weekInitials = (w: AppWithJob[]) => [...new Map(w.map((a) => [a.job.company_id, companyInitial(a.job.company?.company_name ?? '회사')])).values()].slice(0, 2)
@@ -1438,6 +1462,42 @@ export default async function MePage(props: PageProps<'/me'>) {
                           {kstTime(todayAtt.adj_in ?? todayAtt.clock_in)} ~ {kstTime(todayAtt.adj_out ?? todayAtt.clock_out)} (
                           {minutesText(calcDay(job, todayAtt).paidMin)} 인정)
                         </p>
+                        {/* ✏️ 정기 개선 2026-12-08 20:35: 예정 시간(옅은 파란 칸) 위에 실제 일한 시간(초록 막대) — 일찍·늦게 끝났는지 한눈에 · 막대는 0.25초 자라남 (움직임 줄이기면 없음)
+                            · 시각은 담당자가 고친 것이 있으면 그것 · 예전: 이 막대 없음 (위 글 그대로) */}
+                        {(() => {
+                          const sh = todayShift(job, todayAtt)
+                          const p0 = kstAt(todayAtt.work_date, sh.start_time).getTime()
+                          const p1 = scheduledEnd(sh, todayAtt.work_date).getTime()
+                          const w0 = Date.parse(todayAtt.adj_in ?? todayAtt.clock_in)
+                          const w1 = Date.parse((todayAtt.adj_out ?? todayAtt.clock_out)!)
+                          const lo = Math.min(p0, w0)
+                          const hi = Math.max(p1, w1)
+                          if (!(p1 > p0) || !(w1 > w0) || !(hi > lo)) return null
+                          const at = (t: number) => `${(((t - lo) / (hi - lo)) * 100).toFixed(2)}%`
+                          const span = (a0: number, a1: number) => ({ left: at(a0), width: `${(((a1 - a0) / (hi - lo)) * 100).toFixed(2)}%` })
+                          return (
+                            <div className="mx-auto mt-2 max-w-64" data-done-bar>
+                              <div className="relative h-1.5 overflow-hidden rounded-full bg-white ring-1 ring-line" aria-hidden>
+                                <span className="absolute inset-y-0 bg-brand-100" style={span(p0, p1)} data-done-bar-plan />
+                                <span
+                                  className="absolute inset-y-0 origin-left animate-grow rounded-full bg-emerald-500 [animation-delay:0ms] [animation-duration:250ms] motion-reduce:animate-none"
+                                  style={span(w0, w1)}
+                                  data-done-bar-work
+                                />
+                              </div>
+                              <p className="mt-1 flex items-center justify-center gap-3 text-[11px] text-mute">
+                                <span className="flex items-center gap-1 whitespace-nowrap">
+                                  <span aria-hidden className="size-2 rounded-full bg-emerald-500" />
+                                  일한 시간
+                                </span>
+                                <span className="flex items-center gap-1 whitespace-nowrap tabular-nums" data-done-bar-planned>
+                                  <span aria-hidden className="size-2 rounded-full bg-brand-100 ring-1 ring-brand-200" />
+                                  예정 {hhmm(sh.start_time)}~{hhmm(sh.end_time)}
+                                </span>
+                              </p>
+                            </div>
+                          )
+                        })()}
                         {/* 30분 단위 등으로 빠진 시간이 있으면 한 줄로 (왜 덜 인정됐는지 바로 알 수 있게) */}
                         {roundCut(calcDay(job, todayAtt)) > 0 && (
                           <p className="text-xs text-mute" data-round-cut>
@@ -1464,6 +1524,67 @@ export default async function MePage(props: PageProps<'/me'>) {
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-08 20:35: 오늘 남은 근무가 없으면 '다음 근무' 한 줄 (언제·몇 시 / 어느 회사·어느 공고 — 아래 '예정된 근무' 카드가 있으면 누르면 그 카드로)
+                          · 다음 근무도 지원 결과 기다리는 것도 없으면 '다음 근무는 아직 없어요 · 알바 보기' · 0.25초 올라옴 (움직임 줄이기면 없음) · 예전: 이 줄 없음 */}
+                      {!todayLeft(a) &&
+                        (nextWork ? (
+                          (() => {
+                            const n = nextWork
+                            const inList = n.a.job.start_date > today
+                            const cp = companyParts(n.a.job.company?.company_name ?? '')
+                            const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                            const body = (
+                              <>
+                                <Icon name="calendar" className="shrink-0 text-brand-600" />
+                                <span className="min-w-0 flex-1">
+                                  <b className="block truncate font-semibold text-ink tabular-nums" data-done-next-when>
+                                    다음 근무 · {n.d === tomorrow ? '내일' : fmtDate(n.d)} {n.start}
+                                  </b>
+                                  <span className="block truncate text-xs text-mute" data-done-next-what>
+                                    {n.a.id === a.id ? (
+                                      `이어서 · ${n.a.job.title}`
+                                    ) : (
+                                      <>
+                                        {cp.core && (
+                                          <span className="font-semibold text-sub" data-done-next-co={cp.core.trim()}>
+                                            {cp.pre && <span className={legal}>{cp.pre}</span>}
+                                            {cp.core}
+                                            {cp.post && <span className={legal}>{cp.post}</span>}
+                                          </span>
+                                        )}
+                                        {cp.core ? ` · ${n.a.job.title}` : n.a.job.title}
+                                      </>
+                                    )}
+                                  </span>
+                                </span>
+                                {inList && (
+                                  <span aria-hidden className="shrink-0 text-mute">
+                                    ›
+                                  </span>
+                                )}
+                              </>
+                            )
+                            const cls = 'flex animate-rise items-center gap-2.5 rounded-xl bg-bg px-3.5 py-2.5 text-left text-sm [animation-duration:250ms] motion-reduce:animate-none'
+                            return inList ? (
+                              <a href={`#work-${n.a.id}`} className={`${cls} transition active:scale-[0.98]`} data-done-next={n.a.id}>
+                                {body}
+                              </a>
+                            ) : (
+                              <div className={cls} data-done-next={n.a.id}>
+                                {body}
+                              </div>
+                            )
+                          })()
+                        ) : waiting.length === 0 ? (
+                          <Link
+                            href={pro ? '/pro' : '/'}
+                            className="flex animate-rise items-center justify-between gap-2 rounded-xl px-3.5 py-1.5 text-sm [animation-duration:250ms] motion-reduce:animate-none"
+                            data-done-next="none"
+                          >
+                            <span className="min-w-0 truncate text-mute">다음 근무는 아직 없어요</span>
+                            <span className="shrink-0 font-semibold whitespace-nowrap text-brand-600">{pro ? '의뢰 보기 →' : '알바 보기 →'}</span>
+                          </Link>
+                        ) : null)}
                       {/* 예정보다 일찍 끝났으면: 근로조건대로 시간 인정 요청 (담당자 승인 → 정산에 그대로) */}
                       {!todayAtt.paid &&
                         (() => {
