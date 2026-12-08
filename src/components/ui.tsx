@@ -79,13 +79,17 @@ export function ConfirmSubmit({
   useEffect(() => {
     if (!pending) setSent(false)
   }, [pending])
+  // ✏️ 정기 개선 2026-12-08 23:35: 한 번 더 누를 수 있는 4초가 버튼 아래 얇은 막대로 줄어듦 (근무 시작·종료 버튼과 같은 방식 · 끝나면 처음 글자로)
+  //   버튼 모양(btn·chip·둥근 칸)에만 · 글자만 있는 작은 버튼은 그대로 · 움직임 줄이기면 막대 없음 (예전: 글자만 바뀌고 언제 돌아가는지 안 보임)
+  const drain = armed && !(pending && sent) && /(^|\s)(btn|chip|rounded|flex)/.test(className)
   return (
     <button
       formAction={formAction}
       // 첫 번째 누름은 제출을 막고 확인 문구만 띄움.
       // (type을 button→submit으로 바꾸는 방식은 같은 누름 안에서 바뀐 type으로 바로 제출돼 버림)
       type="submit"
-      className={className}
+      // ✏️ 정기 개선 2026-12-08 23:35: 막대가 보일 때만 relative·overflow-hidden 덧붙임 (예전: className 그대로)
+      className={drain ? `${className} relative overflow-hidden` : className}
       disabled={pending || disabled}
       name={name}
       value={value}
@@ -103,6 +107,13 @@ export function ConfirmSubmit({
       }}
     >
       {pending && sent ? '처리 중…' : armed ? confirmText : children}
+      {drain && (
+        <span
+          aria-hidden
+          data-confirm-drain
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] origin-left animate-grow bg-current opacity-40 [animation-delay:0ms] [animation-direction:reverse] [animation-duration:4000ms] [animation-timing-function:linear] motion-reduce:hidden"
+        />
+      )}
     </button>
   )
 }

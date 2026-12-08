@@ -4,14 +4,16 @@ import { notFound } from 'next/navigation'
 import { joinNow } from '@/app/actions/worker'
 import Icon from '@/components/Icon'
 import { wageBadge } from '@/components/JobCard'
-import { SubmitButton } from '@/components/ui'
+import { ConfirmSubmit, SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-08 23:35: ConfirmSubmit 추가 (예전: SubmitButton만)
 import { getJob, getSettings } from '@/lib/data'
 import { workerInCompany } from '@/lib/company'
 import { db } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { joinOk } from '@/lib/emergency'
 import { getUser } from '@/lib/session'
-import { dateList, fmtDate, fmtDateRange, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-05 07:36: dateList·fmtDateRange 추가 (예전: fmtDate, kstDate)
+import { dateList, fmtDate, fmtDateRange, kstDate, kstTime, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-05 07:36: dateList·fmtDateRange 추가 (예전: fmtDate, kstDate) · ✏️ 정기 개선 2026-12-08 23:35: kstTime·minutesText 추가
+import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-08 23:35: 합류 전 겹치는 내 근무 (예전: 없음)
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-08 23:35: 다른 회사는 부르는 이름만 (예전: 없음)
 import { isUuid } from '@/lib/validate'
 
 export const metadata: Metadata = { title: '긴급 투입' }
@@ -47,6 +49,27 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
   const app = user
     ? ((await db().from('applications').select('status').eq('job_id', job.id).eq('user_id', user.id).maybeSingle()).data as { status: string } | null)
     : null
+  // ✏️ 정기 개선 2026-12-08 23:35: 바로 합류하기 전에 시간이 겹치는 내 다른 근무 (확정·지원 · 다른 회사 것도 · 취소된 공고·이미 지난 겹침은 빼고)
+  //   합류하면 남은 날 모두 확정되므로(available_dates 없음) 오늘부터 마지막 날까지로 봄 · 확정된 근무가 먼저, 그다음 먼저 겹치는 순 · 내 지원만 (user_id = 나)
+  //   확정된 근무와 겹치면 '바로 합류하기'를 두 번 눌러야 (지원 칸과 같은 방식) · 합류는 막지 않음 (예전: 겹쳐도 안내 없이 바로 확정)
+  const leftDays = dateList(today, job.end_date)
+  const clashes =
+    ok && user && app?.status !== 'approved'
+      ? ((
+          await db()
+            .from('applications')
+            .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id, company:companies(company_name))')
+            .eq('user_id', user.id)
+            .in('status', ['approved', 'applied'])
+            .neq('job_id', job.id)
+        ).data ?? [])
+          .map((m) => m as unknown as { status: string; available_dates: string[] | null; job: (Pick<typeof job, 'id' | 'title' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'status' | 'company_id'> & { company?: { company_name: string } | null }) | null })
+          .filter((m) => m.job && m.job.status !== 'cancelled' && m.job.end_date >= kstDate(new Date(Date.now() - 86_400_000)))
+          .map((m) => ({ m, w: overlapAll({ ...job, dates: leftDays }, { ...m.job!, dates: m.available_dates }, Date.now())[0] }))
+          .filter((x) => !!x.w)
+          .sort((x, y) => Number(y.m.status === 'approved') - Number(x.m.status === 'approved') || Math.max(x.w.a[0], x.w.b[0]) - Math.max(y.w.a[0], y.w.b[0]))
+      : []
+  const clash = clashes[0] ?? null
 
   return (
     <div className="space-y-4">
@@ -127,6 +150,12 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
         <form action={joinNow.bind(null, job.id, code)} className="card space-y-3 text-center">
           <p className="font-semibold">{user.name}님, 지금 바로 합류할까요?</p>
           <p className="text-sm text-sub">합류하면 근무가 확정돼요. 근로계약서 등 서류에 서명한 뒤 출근 버튼을 눌러 주세요.</p>
+          {/* ✏️ 정기 개선 2026-12-08 23:35: 여러 날 행사면 합류하면 남은 날 모두 확정된다는 것을 미리 (오늘 하루만인 줄 알지 않게 · 예전: 없음) */}
+          {leftDays.length > 1 && (
+            <p className="text-sm font-semibold text-brand-700" data-join-days={leftDays.length}>
+              <span className="inline-block">오늘부터 {fmtDate(job.end_date)}까지</span> <span className="inline-block">{leftDays.length}일 모두 확정돼요</span>
+            </p>
+          )}
           {/* 이 회사와 처음이면: 합류하면 담당자가 내 정보를 본다는 것을 미리 (공고 지원 칸과 같은 안내) */}
           {!known && company?.company_name && (
             <p className="rounded-xl bg-bg px-3.5 py-2.5 text-left text-sm text-sub" data-join-first>
@@ -134,9 +163,57 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
               <span className="block text-xs">합류하면 이 회사 담당자가 내 정보를 봐요</span>
             </p>
           )}
+          {/* ✏️ 정기 개선 2026-12-08 23:35: 시간이 겹치는 내 근무가 있으면 버튼 바로 위에 한 줄 (확정 → 빨강 · 지원만 → 주황 · 0.2초 톡 · 움직임 줄이기면 바로)
+              다른 회사면 부르는 이름만 · 그 근무 시간 · 오늘이 아닌 날이면 날짜 · 여러 건이면 '외 n건' (예전: 없음) */}
+          {clash &&
+            (() => {
+              const o = clash.m.job!
+              const approved = clash.m.status === 'approved'
+              const otherCo = o.company_id !== job.company_id && o.company?.company_name ? companyParts(o.company.company_name).core.trim() : null
+              const day = kstDate(new Date(Math.max(clash.w.a[0], clash.w.b[0])))
+              const min = Math.round((Math.min(clash.w.a[1], clash.w.b[1]) - Math.max(clash.w.a[0], clash.w.b[0], Date.now())) / 60_000)
+              return (
+                <div
+                  className={`flex animate-[pop_0.2s_var(--ease-spring)_both] items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm ring-1 motion-reduce:animate-none ${
+                    approved ? 'bg-rose-50 text-rose-800 ring-rose-200/70' : 'bg-amber-50 text-amber-900 ring-amber-200/70'
+                  }`}
+                  data-join-clash={approved ? 'approved' : 'applied'}
+                  data-join-clash-job={o.id}
+                >
+                  <span aria-hidden className="shrink-0 text-base">
+                    ⚠️
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <b className="block font-semibold" data-join-clash-text>
+                      <span className="inline-block">{approved ? '확정된 근무와' : '지원한 근무와'}</span>{' '}
+                      <span className="inline-block">
+                        {day !== today && `${fmtDate(day)} `}
+                        {min > 0 ? `${minutesText(min)} 겹쳐요` : '겹쳐요'}
+                      </span>
+                    </b>
+                    <span className={`block truncate text-xs ${approved ? 'text-rose-700' : 'text-amber-800'}`} data-join-clash-sub>
+                      {otherCo && (
+                        <b className="font-bold" data-join-clash-co>
+                          {otherCo} ·{' '}
+                        </b>
+                      )}
+                      {o.title} · {kstTime(new Date(clash.w.b[0]))}~{kstTime(new Date(clash.w.b[1]))}
+                      {clashes.length > 1 && ` 외 ${clashes.length - 1}건`}
+                    </span>
+                  </span>
+                </div>
+              )
+            })()}
+          {/* ✏️ 정기 개선 2026-12-08 23:35: 확정된 근무와 겹치면 두 번 눌러야 합류 ('겹쳐도 합류하려면 한 번 더') — 그 밖엔 예전 그대로 한 번에 */}
+          {clash?.m.status === 'approved' ? (
+            <ConfirmSubmit className="btn-primary w-full py-3.5 text-base" confirmText="겹쳐도 합류하려면 한 번 더" track="바로 합류하기">
+              바로 합류하기
+            </ConfirmSubmit>
+          ) : (
           <SubmitButton className="btn-primary w-full py-3.5 text-base" pendingText="합류 중…">
             바로 합류하기
           </SubmitButton>
+          )}
         </form>
       )}
     </div>
