@@ -12,6 +12,7 @@ import { PACKS, splitPostBody } from '@/lib/stickers'
 import { reactionOf, streakOf } from '@/lib/communityShared'
 import { myCheckinDays } from '@/lib/community2'
 import { kstDate } from '@/lib/time'
+import { CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 05:35: 후기 회사 줄 첫 글자 + 부르는 이름 (예전: 없음)
 
 /** 이모티콘 아이디 → 작은 그림 */
 const PACK_THUMB = new Map(PACKS.flatMap((p) => p.items.map((it) => [it.id, it.thumb] as const)))
@@ -165,8 +166,10 @@ export default async function CommunityPage(props: PageProps<'/community'>) {
             {reviews.map((r) => (
               <li key={r.id} className="card space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Link href={`/community/company/${r.company_id}`} className="min-w-0 truncate font-bold">
-                    🏢 {r.companyName}
+                  {/* ✏️ 정기 개선 2026-12-09 05:35: '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름 (공고·내 근무 화면과 같게 · 법인 표시는 1px 안쪽)
+                      예전: <Link className="min-w-0 truncate font-bold">🏢 {r.companyName}</Link> */}
+                  <Link href={`/community/company/${r.company_id}`} className="flex min-w-0 font-bold" data-review-company>
+                    <CompanyLabel name={r.companyName} markClass="size-5 rounded-md text-[11px]" />
                   </Link>
                   <span className="shrink-0 text-sm font-bold text-amber-500" aria-label={`별점 ${r.rating}점`}>
                     {'★'.repeat(r.rating)}
@@ -240,7 +243,10 @@ export default async function CommunityPage(props: PageProps<'/community'>) {
                   <li key={r.id}>
                     <Link href={`/community/company/${r.company_id}`} className="block rounded-xl bg-amber-50/70 px-3 py-2 transition active:scale-[0.99]">
                       <span className="flex items-center justify-between gap-2 text-xs">
-                        <b className="min-w-0 truncate">🏢 {r.companyName}</b>
+                        {/* ✏️ 정기 개선 2026-12-09 05:35: 예전: <b className="min-w-0 truncate">🏢 {r.companyName}</b> */}
+                        <b className="flex min-w-0" data-review-company>
+                          <CompanyLabel name={r.companyName} />
+                        </b>
                         <span className="shrink-0 font-bold text-amber-500" aria-label={`별점 ${r.rating}점`}>
                           {'★'.repeat(r.rating)}
                         </span>

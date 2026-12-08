@@ -13,7 +13,7 @@ import { joinOk } from '@/lib/emergency'
 import { getUser } from '@/lib/session'
 import { dateList, fmtDate, fmtDateRange, kstDate, kstTime, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-05 07:36: dateList·fmtDateRange 추가 (예전: fmtDate, kstDate) · ✏️ 정기 개선 2026-12-08 23:35: kstTime·minutesText 추가
 import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-08 23:35: 합류 전 겹치는 내 근무 (예전: 없음)
-import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-08 23:35: 다른 회사는 부르는 이름만 (예전: 없음)
+import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-08 23:35: 다른 회사는 부르는 이름만 (예전: 없음) · ✏️ 정기 개선 2026-12-09 05:35: CompanyLabel 추가
 import { isUuid } from '@/lib/validate'
 
 export const metadata: Metadata = { title: '긴급 투입' }
@@ -46,9 +46,21 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
         : 'code'
   const dLeft = why === 'future' ? Math.round((Date.parse(job.start_date) - Date.parse(today)) / 86_400_000) : 0
   const here = `/join/${job.id}?c=${encodeURIComponent(code)}`
+  // ✏️ 정기 개선 2026-12-09 05:35: available_dates도 읽음 (QR이 안 맞을 때 '내 근무 날'을 보여 주려고 · 예전: select('status')만)
   const app = user
-    ? ((await db().from('applications').select('status').eq('job_id', job.id).eq('user_id', user.id).maybeSingle()).data as { status: string } | null)
+    ? ((await db().from('applications').select('status, available_dates').eq('job_id', job.id).eq('user_id', user.id).maybeSingle()).data as {
+        status: string
+        available_dates: string[] | null
+      } | null)
     : null
+  // ✏️ 정기 개선 2026-12-09 05:35: 이미 확정·지원한 근무자가 지난 QR(어제 찍은 사진·첫날 붙인 종이 등)이나 행사 전 QR을 열면
+  //   'QR이 만료됐어요'·'공고에서 미리 지원하기' 대신 내 근무 상태와 다음에 할 일 (끝난 행사는 예전 그대로)
+  //   확정 → 오늘 내 근무 날이면 'QR 없이 내 근무에서 출근' · 아니면 다음 내 근무 날 · 지원만 → '담당자 확정을 기다려요'
+  //   (예전: 확정된 근무자도 'QR이 만료됐어요' → 출근 못 하는 줄 알고 담당자를 찾음 · 행사 전엔 '미리 지원하기' → 이미 지원했는데 또 지원 화면)
+  //   QR 확인(joinOk)·합류(joinNow)는 그대로 — 화면 안내만
+  const mine = !ok && why !== 'ended' && (app?.status === 'approved' || app?.status === 'applied') ? app : null
+  const myDays = mine ? (mine.available_dates?.length ? mine.available_dates : dateList(job.start_date, job.end_date)).filter((d) => d >= today).sort() : []
+  const myToday = myDays[0] === today
   // ✏️ 정기 개선 2026-12-08 23:35: 바로 합류하기 전에 시간이 겹치는 내 다른 근무 (확정·지원 · 다른 회사 것도 · 취소된 공고·이미 지난 겹침은 빼고)
   //   합류하면 남은 날 모두 확정되므로(available_dates 없음) 오늘부터 마지막 날까지로 봄 · 확정된 근무가 먼저, 그다음 먼저 겹치는 순 · 내 지원만 (user_id = 나)
   //   확정된 근무와 겹치면 '바로 합류하기'를 두 번 눌러야 (지원 칸과 같은 방식) · 합류는 막지 않음 (예전: 겹쳐도 안내 없이 바로 확정)
@@ -77,8 +89,10 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
         <p className="text-sm font-bold text-rose-600">🚨 현장 긴급 투입</p>
         <h1 className="text-xl font-extrabold">{job.title}</h1>
         {company?.company_name && (
-          <p className="text-sm font-semibold text-sub" data-join-company>
-            🏢 {company.company_name}
+          // ✏️ 정기 개선 2026-12-09 05:35: '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름 (공고 화면·목록과 같게 · 법인 표시는 1px 안쪽 · 첫 글자 0.25초 톡, 움직임 줄이기면 없음)
+          //   예전: <p className="text-sm font-semibold text-sub" data-join-company>🏢 {company.company_name}</p>
+          <p className="flex justify-center text-sm font-semibold text-sub" data-join-company>
+            <CompanyLabel name={company.company_name} markClass="size-5 rounded-md text-[11px] animate-pop [animation-duration:250ms] motion-reduce:animate-none" />
           </p>
         )}
         {/* ✏️ 정기 개선 2026-12-05 07:36: 오늘이 행사 날이 아니면 오늘 날짜 대신 이 행사의 날짜 (+ 'D-n')
@@ -94,7 +108,42 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
         </p>
         <p className="font-bold">{wageBadge(job)}</p>
       </div>
-      {!ok ? (
+      {mine ? (
+        // ✏️ 정기 개선 2026-12-09 05:35: 이미 확정·지원한 근무 — QR이 안 맞아도 내 근무 상태 + 다음에 할 일 (아이콘 0.25초 톡 · 움직임 줄이기면 없음)
+        <div className="card space-y-3 py-7 text-center" data-join-why={why ?? ''} data-join-mine={mine.status}>
+          <span
+            aria-hidden
+            className={`mx-auto grid size-12 animate-pop place-items-center rounded-2xl text-2xl [animation-duration:250ms] motion-reduce:animate-none ${
+              mine.status === 'approved' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
+            }`}
+          >
+            <Icon name={mine.status === 'approved' ? 'check' : 'clock'} />
+          </span>
+          <div>
+            <p className="font-bold" data-join-mine-title>
+              {mine.status === 'approved' ? (myToday ? '오늘 근무가 확정돼 있어요' : '확정된 근무예요') : '이미 지원했어요'}
+            </p>
+            <p className="mt-1 text-sm text-balance text-sub" data-join-mine-sub>
+              {mine.status === 'approved'
+                ? myToday
+                  ? 'QR 없이 내 근무에서 바로 출근하면 돼요.'
+                  : myDays[0]
+                    ? `내 근무 날은 ${fmtDate(myDays[0])}${myDays.length > 1 ? ` 외 ${myDays.length - 1}일` : ''}이에요.`
+                    : '내 근무에서 날짜를 확인해 주세요.'
+                : why === 'code'
+                  ? '현장 담당자에게 오늘 QR을 받으면 바로 합류할 수 있어요.'
+                  : '담당자가 확정하면 알려 드려요.'}
+            </p>
+          </div>
+          <Link
+            href={mine.status === 'approved' ? '/me' : `/jobs/${job.id}`}
+            className={`${mine.status === 'approved' && myToday ? 'btn-primary' : 'btn-gray'} w-full`}
+            data-join-next={mine.status === 'approved' ? 'me' : 'job'}
+          >
+            {mine.status === 'approved' ? (myToday ? '내 근무에서 출근하기' : '내 근무 보기') : '내 지원 공고 보기'}
+          </Link>
+        </div>
+      ) : !ok ? (
         // ✏️ 정기 개선 2026-12-05 07:36: 이유마다 제목·한 줄 안내 + 다음에 할 일 (모집 중이면 공고에서 지원 · 끝났으면 다른 알바) · 아이콘과 함께 톡 (0.25초, 움직임 줄이기면 끔)
         //   예전: <div className="card py-8 text-center"><p>QR이 만료됐어요</p><p>긴급 투입 QR은 행사 당일에만 쓸 수 있어요. 현장 담당자에게 새 QR을 보여 달라고 해 주세요.</p></div>
         <div className="card space-y-3 py-7 text-center" data-join-why={why ?? ''}>

@@ -43,7 +43,10 @@ const code = createHmac('sha256', SECRET).update(`join|${J}|${kday()}`).digest('
   // ── 1. 로그인 전: 회사 이름이 보임 (처음 안내는 로그인 뒤에)
   const g = await mk(null)
   await g.goto(url, { waitUntil: 'networkidle' })
-  ok(`로그인 전에도 '🏢 ${coName}'`, one(await g.locator('[data-join-company]').textContent().catch(() => '')) === `🏢 ${coName}`)
+  // ✏️ 정기 개선 2026-12-09 05:35: 회사 줄이 '🏢 주식회사 ○○' → 첫 글자 표시 + 부르는 이름 (전체 이름은 title·글자에 그대로)
+  //   예전: ok(`로그인 전에도 '🏢 ${coName}'`, one(textContent) === `🏢 ${coName}`)
+  const coLbl = await g.locator('[data-join-company] [data-company-label]').evaluate((el) => ({ title: el.title, text: el.textContent })).catch(() => null)
+  ok(`로그인 전에도 회사 이름 '${coName}'`, !!coLbl && coLbl.title === coName && one(coLbl.text).includes(coName), JSON.stringify(coLbl))
   ok('로그인 전: 가입·로그인 버튼 그대로 · 처음 안내는 없음', (await g.getByRole('link', { name: '1분 가입' }).count()) === 1 && (await g.locator('[data-join-first]').count()) === 0)
 
   // ── 2. 이 회사와 처음인 근무자: 합류 칸에 처음 안내
