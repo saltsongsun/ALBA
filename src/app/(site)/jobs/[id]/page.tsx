@@ -27,7 +27,8 @@ import { phoneFmt, won } from '@/lib/format'
 import { headcountTbd, shows } from '@/lib/jobFields'
 import { breakDescription, estimateDay, scheduledEnd, shiftOf, TAX_LABEL, workOver } from '@/lib/pay'
 import { adminCompanies, getUser } from '@/lib/session'
-import { dateList, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstTime, minutesText } from '@/lib/time'
+// ✏️ 정기 개선 2026-12-09 21:35: ageOn 더함 (만 18세 미만 안내) · 예전: ageOn 없음
+import { ageOn, dateList, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstTime, minutesText } from '@/lib/time'
 import type { Application, Job } from '@/lib/types'
 import { isUuid } from '@/lib/validate'
 import JobViewBeacon from '@/components/JobViewBeacon'
@@ -75,6 +76,63 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
       <dt className="w-16 shrink-0 text-sm leading-snug font-semibold text-mute">{k}</dt>
       <dd className="min-w-0 flex-1 text-[15px] leading-snug whitespace-pre-wrap">{children}</dd>
     </div>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-09 21:35: 일정 칸 아래 '하루 시간 띠' (새로 더함 · 예전엔 글자 '09:00 ~ 18:00'만)
+//   · 0~24시 띠에 근무 시간을 파랑으로 · 밤 시간(22~06시)은 띠 바탕을 살짝 어둡게, 그 시간에 걸친 근무는 남색으로
+//   · 밤 시간에 걸치면 아래에 '🌙 밤 시간(22~06시) n시간 포함' · 막대는 0.25초 늘어남 (움직임 줄이기면 바로) · 다음날 끝나는 근무는 두 토막
+function DayBar({ start, end }: { start: string; end: string }) {
+  const min = (t: string) => {
+    const [h, m] = t.split(':').map(Number)
+    return (h || 0) * 60 + (m || 0)
+  }
+  const s = min(start)
+  const e = min(end)
+  const segs: [number, number][] = e > s ? [[s, e]] : ([[s, 1440], [0, e]] as [number, number][]).filter(([a, b]) => b > a)
+  const nights: [number, number][] = [
+    [0, 360],
+    [1320, 1440],
+  ]
+  const nightSegs = segs.flatMap(([a, b]) => nights.map(([x, y]) => [Math.max(a, x), Math.min(b, y)] as [number, number]).filter(([p, q]) => q > p))
+  const nightMin = nightSegs.reduce((t, [p, q]) => t + q - p, 0)
+  const pct = (v: number) => `${(v / 1440) * 100}%`
+  return (
+    <span className="mt-2 block max-w-60" data-day-bar>
+      <span className="relative block h-2 overflow-hidden rounded-full bg-line/70" aria-hidden>
+        {nights.map(([a, b]) => (
+          <span key={a} className="absolute inset-y-0 bg-ink/10" style={{ left: pct(a), width: pct(b - a) }} />
+        ))}
+        {segs.map(([a, b]) => (
+          <span
+            key={`w${a}`}
+            className="absolute inset-y-0 origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-brand-500 motion-reduce:animate-none"
+            style={{ left: pct(a), width: pct(b - a) }}
+            data-day-seg
+          />
+        ))}
+        {nightSegs.map(([a, b]) => (
+          <span
+            key={`n${a}`}
+            className="absolute inset-y-0 origin-left animate-[grow_0.25s_ease-out_both] bg-indigo-700 motion-reduce:animate-none"
+            style={{ left: pct(a), width: pct(b - a) }}
+            data-day-night-seg
+          />
+        ))}
+      </span>
+      <span className="mt-0.5 flex justify-between text-[10px] leading-none text-mute tabular-nums" aria-hidden>
+        <span>0시</span>
+        <span>6시</span>
+        <span>12시</span>
+        <span>18시</span>
+        <span>24시</span>
+      </span>
+      {nightMin > 0 && (
+        <span className="mt-1 block text-xs font-semibold break-keep text-sub" data-day-night>
+          🌙 밤 시간(22~06시) {minutesText(nightMin)} 포함
+        </span>
+      )}
+    </span>
   )
 }
 
@@ -145,13 +203,14 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
     // 공고를 낸 회사 (여러 회사가 함께 씀)
     getSettings(job.company_id),
     // 얼굴 사진 (없으면 지원 전에 올리게) · 급여 계좌가 있는지 (지원·확정 뒤 등록 안내)
+    // ✏️ 정기 개선 2026-12-09 21:35: 내 생년월일(birth_date)도 읽음 — 만 18세 미만이면 지원 칸에 안내 · 예전: 'photo_at, bank_account_enc, rrn_masked'만
     user
       ? db()
           .from('users')
-          .select('photo_at, bank_account_enc, rrn_masked')
+          .select('photo_at, bank_account_enc, rrn_masked, birth_date')
           .eq('id', user.id)
           .maybeSingle()
-          .then((r) => r.data as { photo_at: string | null; bank_account_enc: string | null; rrn_masked: string | null } | null)
+          .then((r) => r.data as { photo_at: string | null; bank_account_enc: string | null; rrn_masked: string | null; birth_date?: string | null } | null)
       : null,
     // 회사: 해피워크가 확인한 회사인지 + 이 공고 말고 지금 모집 중인 그 회사 공고 수 (그 회사 공고 모음으로)
     // (이 공고 하나뿐인데 '공고 1개 →'로 같은 공고만 다시 보이지 않게 — 정기 개선 2026-11-21 11:35)
@@ -299,6 +358,14 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // 처음 지원하는 회사 (여러 회사가 함께 쓰는 앱): 지원하면 그 회사 담당자가 내 정보(연락처·계좌·사진)를 보게 됨 → 지원 버튼 위에 한 줄
   // '내 정보를 보는 회사'(내 정보 화면)와 같은 기준 · 못 읽으면 안내 안 함
   const firstHere = !!user && asWorker && !app && canApply && !wrongType ? !(await workerInCompany(job.company_id, user.id).catch(() => true)) : false
+  // ✏️ 정기 개선 2026-12-09 21:35: 만 18세 미만 근무자가 지원하려 하면 지원 버튼 위에 한 줄 (지원은 막지 않음 · 내 생년월일만 봄)
+  //   · 관리자 확정 화면과 같은 기준: 밤 근무(22~06시)가 있거나 하루 7시간 넘으면 빨강 + 제한 칩 · 아니면 주황 '친권자 동의서' 안내
+  //   · 만 15세 미만은 '취직인허증'도 · 근무 첫날 나이로 셈
+  const minorAge = !!user && asWorker && canApply && !wrongType && me?.birth_date ? ageOn(me.birth_date, job.start_date) : null
+  const minor =
+    minorAge !== null && minorAge >= 0 && minorAge < 18
+      ? { age: minorAge, limits: [est.nightMin > 0 && '밤 10시~아침 6시 근무', est.paidMin > 420 && '하루 7시간 넘게'].filter((x): x is string => !!x) }
+      : null
   // 확정을 기다리던 중에 행사가 끝남(마지막 날 근무 시간까지 지남): '확정되면 알려 드릴게요' 대신 결과를 바로
   // (끝난 행사를 계속 기다리거나 '확정됐나요?' 문의하지 않게 · 관리자가 미선발 알림을 안 보냈어도)
   const lapsed = app?.status === 'applied' && job.status !== 'cancelled' && (ended || workOver(job, job.end_date))
@@ -581,6 +648,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             {fmtDateRange(job.start_date, job.end_date)}
             {'\n'}
             {scheduleText(job)}
+            {/* ✏️ 정기 개선 2026-12-09 21:35: 하루 시간 띠 (위 DayBar) */}
+            <DayBar start={job.start_time} end={job.end_time} />
           </Row>
           {(job.location_name || job.address) && (
             <Row k="장소">
@@ -1236,6 +1305,44 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                     <span className="block text-xs">지원하면 이 회사 담당자가 내 정보를 봐요</span>
                   </span>
                 </p>
+              )}
+              {/* ✏️ 정기 개선 2026-12-09 21:35: 만 18세 미만 안내 (새로 더함 · 0.25초 톡 나타남 · 움직임 줄이기면 바로) */}
+              {minor && (
+                <div
+                  className={`flex animate-[pop_0.25s_var(--ease-spring)_both] items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm ring-1 motion-reduce:animate-none ${
+                    minor.limits.length ? 'bg-rose-50 text-rose-800 ring-rose-200/70' : 'bg-amber-50 text-amber-900 ring-amber-200/70'
+                  }`}
+                  data-apply-minor={minor.limits.length ? 'limit' : 'basic'}
+                >
+                  <span aria-hidden className="shrink-0 text-base">
+                    {minor.limits.length ? '⚠️' : '📝'}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <b className="block font-semibold break-keep" data-apply-minor-title>
+                      {minor.limits.length ? `만 ${minor.age}세는 이 근무에 제한이 있어요` : `만 ${minor.age}세 · 친권자 동의서가 필요해요`}
+                    </b>
+                    {minor.limits.length > 0 && (
+                      <span className="mt-1 flex flex-wrap gap-1" data-apply-minor-limits>
+                        {minor.limits.map((l) => (
+                          <span key={l} className="rounded-full bg-white/70 px-2 py-0.5 text-xs font-semibold ring-1 ring-rose-200">
+                            {l}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    <span className={`mt-1 block text-xs break-keep ${minor.limits.length ? 'text-rose-700' : 'text-amber-800'}`} data-apply-minor-sub>
+                      {minor.limits.length ? (
+                        <>
+                          <span className="block">지원 전에 담당자에게 먼저 물어봐 주세요</span>
+                          <span className="block">친권자 동의서도 필요해요</span>
+                        </>
+                      ) : (
+                        '가족관계증명서와 함께 담당자에게 내 주세요'
+                      )}
+                      {minor.age < 15 && <span className="block font-semibold">만 15세 미만은 취직인허증도 있어야 해요</span>}
+                    </span>
+                  </span>
+                </div>
               )}
               {/* ✏️ 정기 개선 2026-12-07 23:35: 겹치는 내 근무가 있으면 지원 버튼 바로 위에 한 줄 (확정 → 빨강 · 지원만 → 주황) · 누르면 위 겹침 안내(#clash)로 올라감
                   · 0.2초 톡 나타남 (움직임 줄이기면 바로) · 다른 회사면 짧은 회사 이름 · 여러 건이면 '외 n건' */}
