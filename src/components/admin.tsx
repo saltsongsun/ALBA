@@ -4,14 +4,14 @@ import UnsavedBar from '@/components/UnsavedBar'
 import Link from 'next/link'
 import { useActionState, useEffect, useMemo, useOptimistic, useRef, useState } from 'react'
 import { rateWorker, resetPin, revealRrn, revealWorkerField, saveSettings, saveTemplate, setPosition, updateWorker, type RevealField } from '@/app/actions/admin'
-import { renderTemplate } from '@/lib/docs'
+import { insertTemplateLine, renderTemplate, templateNeeds, type TplNeed } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 11:35: 서식 점검 추가 · 예전: renderTemplate만
 import { PLACEHOLDERS } from '@/lib/default-templates'
-import type { DocTemplate, Settings } from '@/lib/types'
+import type { DocKind, DocTemplate, Settings } from '@/lib/types' // ✏️ 정기 개선 2026-12-09 11:35: DocKind 추가 · 예전: DocTemplate, Settings
 import { DocBody } from './DocSheet'
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import SealField from './SealField'
 import CompanyMark, { companyInitial, companyParts } from './CompanyMark'
-import TemplateSections, { parseDoc, serializeDoc, type DocModel } from './TemplateSections'
+import TemplateSections, { appendDocLine, parseDoc, serializeDoc, type DocModel } from './TemplateSections' // ✏️ 정기 개선 2026-12-09 11:35: appendDocLine 추가
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
 import SetupChecklist from './SetupChecklist'
 import BizNoField from './BizNoField'
@@ -252,7 +252,63 @@ export function TemplateEditor({ tpl }: { tpl: DocTemplate | null }) {
   const [raw, setRaw] = useState('')
   const body = mode === 'items' ? serializeDoc(model) : raw
   const preview = useMemo(() => renderTemplate(body, SAMPLE), [body])
-  const insert = useRef<((token: string) => void) | null>(null)
+  // ✏️ 정기 개선 2026-12-09 11:35: 넣었는지 돌려받음 (아무 칸도 안 눌렀으면 false) · 예전: ((token: string) => void)
+  const insert = useRef<((token: string) => boolean) | null>(null)
+  /**
+   * ✏️ 정기 개선 2026-12-09 11:35: 서식 점검 · 자리채움 단추 표시 — 새로 추가
+   * kind: 고른 종류 (근로계약서·용역계약서만 꼭 넣을 칸을 봄) · needs: 꼭 넣을 칸과 빠진 칸 (고치는 대로 바뀜)
+   * landed: 방금 넣은 줄 (그 줄로 내려가 테두리 한 번) · everMissing: 빠진 게 있다가 다 채워지면 '다 있어요'가 한 번 톡
+   * used: 글에 이미 들어 있는 자리채움 (단추를 파랗게) · popped: 방금 넣은 단추 한 번 톡 · noFocus: 칸을 안 고르고 단추를 누름 → 안내
+   */
+  const [kind, setKind] = useState<DocKind>(tpl?.kind ?? 'contract')
+  const needs = useMemo(() => templateNeeds(kind, body), [kind, body])
+  const [landed, setLanded] = useState<number | null>(null)
+  const [everMissing, setEverMissing] = useState(false)
+  useEffect(() => {
+    if (needs.missing.length) setEverMissing(true)
+  }, [needs.missing.length])
+  const used = useMemo(() => new Set([...body.matchAll(/\{\{\s*([^}\s]+)\s*\}\}/g)].map((m) => m[1])), [body])
+  const [popped, setPopped] = useState<{ key: string; n: number } | null>(null)
+  const [noFocus, setNoFocus] = useState(0)
+  useEffect(() => {
+    if (!noFocus) return
+    const t = setTimeout(() => setNoFocus(0), 3000)
+    return () => clearTimeout(t)
+  }, [noFocus])
+  useEffect(() => {
+    if (landed == null) return
+    const el = document.querySelector<HTMLElement>(`[data-row="${landed}"]`)
+    if (!el) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+    el.setAttribute('data-need-added', '')
+    // 내려가는 동안(0.3초) 끝나 버리지 않게 도착한 뒤 테두리 한 번 (data-filled · 움직임 줄이기면 없음)
+    const t1 = setTimeout(() => el.setAttribute('data-filled', ''), reduce ? 0 : 300)
+    const t2 = setTimeout(() => el.removeAttribute('data-filled'), reduce ? 400 : 700)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+  }, [landed])
+  const addNeed = (n: TplNeed) => {
+    haptic(8)
+    if (mode === 'items') {
+      const r = appendDocLine(model, n.line, n.near)
+      setModel(r.model)
+      setLanded(r.id)
+    } else setRaw((b) => insertTemplateLine(b, n.line, n.near))
+  }
+  const putToken = (key: string) => {
+    const token = `{{${key}}}`
+    if (mode === 'items') {
+      if (!insert.current?.(token)) {
+        setNoFocus((n) => n + 1)
+        return
+      }
+    } else setRaw((b) => `${b}${token}`)
+    setNoFocus(0)
+    setPopped((p) => ({ key, n: (p?.n ?? 0) + 1 }))
+  }
   const switchMode = (m: 'items' | 'text') => {
     if (m === mode) return
     if (m === 'text') setRaw(serializeDoc(model))
@@ -271,7 +327,8 @@ export function TemplateEditor({ tpl }: { tpl: DocTemplate | null }) {
             </label>
             <label className="space-y-1">
               <span className="block text-xs font-semibold text-sub">종류</span>
-            <select name="kind" className="input" defaultValue={tpl?.kind ?? 'contract'}>
+            {/* ✏️ 정기 개선 2026-12-09 11:35: 고른 종류를 기억 (서식 점검) · 예전: onChange 없음 */}
+            <select name="kind" className="input" defaultValue={tpl?.kind ?? 'contract'} onChange={(e) => setKind(e.target.value as DocKind)}>
               <option value="contract">근로계약서</option>
               <option value="service">용역계약서 (전문가)</option>
               <option value="pledge">서약서</option>
@@ -315,6 +372,53 @@ export function TemplateEditor({ tpl }: { tpl: DocTemplate | null }) {
               className="input font-mono text-[13px] leading-relaxed"
             />
           )}
+          {/* ✏️ 정기 개선 2026-12-09 11:35: 서식 점검 — 근로계약서·용역계약서에 꼭 넣을 칸 (저장 버튼 바로 위 · 고치는 대로 바뀜) · 새로 추가
+              다 있으면 초록 한 줄 (빠졌다가 채우면 0.25초 톡) · 빠졌으면 노란 칸에 '+ 휴게'처럼 빠진 칸만 → 누르면 알맞은 조항 끝에 한 줄로 넣고 그 줄로 내려가 테두리 한 번
+              저장은 막지 않음 (회사마다 서식이 다르므로 알려만 줌) · 움직임 줄이기면 톡·테두리 없음 */}
+          {needs.need.length > 0 &&
+            (needs.missing.length === 0 ? (
+              <p
+                className={`flex items-center gap-1.5 text-xs font-semibold text-emerald-700 ${everMissing ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                data-tpl-needs="ok"
+              >
+                <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full bg-emerald-500 text-[10px] text-white">
+                  ✓
+                </span>
+                꼭 넣을 칸 {needs.need.length}개가 다 있어요
+              </p>
+            ) : (
+              <div className="space-y-2 rounded-xl bg-amber-50 px-3 py-2.5 ring-1 ring-amber-200/70" data-tpl-needs="missing">
+                <p className="text-xs font-semibold break-keep text-amber-900">
+                  꼭 넣을 칸{' '}
+                  <b key={needs.missing.length} className="inline-block animate-pop tabular-nums [animation-duration:200ms] motion-reduce:animate-none" data-tpl-needs-left>
+                    {needs.missing.length}개
+                  </b>
+                  가 빠졌어요 · 누르면 넣어요
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {needs.missing.map((n) => (
+                    <button
+                      key={n.key}
+                      type="button"
+                      title={n.line}
+                      onClick={() => addNeed(n)}
+                      className="min-h-9 rounded-full bg-white px-3 text-[13px] font-semibold text-amber-800 ring-1 ring-amber-300 transition duration-150 active:scale-95 motion-reduce:transition-none"
+                      data-tpl-need={n.key}
+                    >
+                      + {n.label}
+                    </button>
+                  ))}
+                </div>
+                <details className="text-[11px] leading-relaxed text-amber-800">
+                  <summary className="cursor-pointer font-semibold">왜 필요해요?</summary>
+                  <p className="mt-1 break-keep" data-tpl-needs-why>
+                    {kind === 'contract'
+                      ? '근로계약서엔 기간·근로시간·휴게·임금·지급일·장소·업무를 적어 줘야 해요 (기간제법·근로기준법 제17조). 빠지면 근무자의 ‘서명 전에 확인해요’ 칸에도 안 보여요.'
+                      : '용역계약서에 기간·업무·대금·지급일이 없으면 나중에 서로 다르게 알기 쉬워요.'}
+                  </p>
+                </details>
+              </div>
+            ))}
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2">
               <input type="checkbox" name="is_default" defaultChecked={tpl?.is_default} className="size-5 accent-brand-600" />새 공고에 기본 체크
@@ -333,15 +437,24 @@ export function TemplateEditor({ tpl }: { tpl: DocTemplate | null }) {
               ? '자리채움: 칸을 누른 뒤 아래 단추를 누르면 그 자리에 들어가요. 서명할 때 공고·근로자·회사 정보로 바뀌어요.'
               : '쓰는 법: # 제목 · ## 소제목 · - 목록 · {{항목}} 자리채움'}
           </p>
+          {/* ✏️ 정기 개선 2026-12-09 11:35: 이미 넣은 칸은 파란 단추 · 누르면 그 단추가 0.2초 톡 · 칸을 안 고르고 누르면 안내 한 줄 (3초, 예전엔 말없이 아무 일도 없었음)
+              예전: 모든 단추가 같은 회색, onClick={() => (mode === 'items' ? insert.current?.(…) : setRaw(…))} */}
+          {noFocus > 0 && (
+            <p key={noFocus} className="mb-2 animate-pop rounded-lg bg-amber-50 px-2.5 py-1.5 font-semibold break-keep text-amber-800 [animation-duration:200ms] motion-reduce:animate-none" role="status" data-ph-nofocus>
+              넣을 줄을 먼저 누른 뒤 단추를 눌러요
+            </p>
+          )}
           <div className="flex flex-wrap gap-1">
             {PLACEHOLDERS.map((p) => (
               <button
-                key={p.key}
+                key={popped?.key === p.key ? `${p.key}-${popped.n}` : p.key}
                 type="button"
                 title={p.desc}
-                className="rounded-md bg-bg px-1.5 py-0.5 font-mono hover:bg-brand-50"
+                className={`rounded-md px-1.5 py-0.5 font-mono transition-colors duration-150 hover:bg-brand-50 ${used.has(p.key) ? 'bg-brand-50 text-brand-700' : 'bg-bg'} ${popped?.key === p.key ? 'animate-pop [animation-duration:200ms] motion-reduce:animate-none' : ''}`}
                 onMouseDown={(e) => e.preventDefault()} // 누르는 동안 입력 칸의 커서를 잃지 않게
-                onClick={() => (mode === 'items' ? insert.current?.(`{{${p.key}}}`) : setRaw((b) => `${b}{{${p.key}}}`))}
+                onClick={() => putToken(p.key)}
+                data-ph={p.key}
+                data-ph-used={used.has(p.key) ? '' : undefined}
               >
                 {`{{${p.key}}}`}
               </button>

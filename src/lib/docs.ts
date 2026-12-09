@@ -1,4 +1,4 @@
-import type { CompanySettings, Job } from './types'
+import type { CompanySettings, DocKind, Job } from './types' // ✏️ 정기 개선 2026-12-09 11:35: DocKind 추가 (서식 점검) · 예전: CompanySettings, Job
 import { phoneFmt, won } from './format'
 import { headcountTbd, shows } from './jobFields'
 import { breakDescription, taxDescription } from './pay'
@@ -124,4 +124,68 @@ export function docKeyFacts(templateBody: string, vars: Record<string, string>):
     out.push({ key, label, value, line })
   }
   return out.length >= 2 ? out : []
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-09 11:35: 서식 점검 — 근로계약서·용역계약서에 꼭 들어갈 자리채움 칸 · 새로 추가
+ * 근로계약서: 기간제법 제17조·근로기준법 제17조가 서면으로 적게 한 것 가운데 앱이 채워 주는 칸 (기간·근로시간·휴게·임금·지급일·장소·업무) + 근로자 이름
+ *   (휴일·휴가처럼 앱이 채우지 않는 내용은 서식 글로 적으므로 여기서 보지 않음)
+ * 용역계약서: 을 이름·기간·용역 내용·대금·지급일 (나중에 다툼이 생기기 쉬운 칸)
+ * line: 빠진 칸을 눌렀을 때 넣을 한 줄 · near: 그 줄을 넣을 조항 제목 (없으면 마지막 조항 · null이면 첫 문단) · alt: 같은 뜻으로 쳐 주는 칸
+ * 서약서·동의서·기타는 점검하지 않음 (빈 목록)
+ */
+export type TplNeed = { key: string; label: string; line: string; near: RegExp | null; alt?: string[] }
+const TPL_NEEDS: Partial<Record<DocKind, TplNeed[]>> = {
+  contract: [
+    { key: '근로자명', label: '이름', line: '근로자: {{근로자명}}', near: null, alt: ['성명'] },
+    { key: '근무기간', label: '기간', line: '근로계약기간: {{근무기간}}', near: /기간/ },
+    { key: '근무시간', label: '시간', line: '근로시간: {{근무시간}}', near: /시간/ },
+    { key: '휴게시간', label: '휴게', line: '휴게시간: {{휴게시간}}', near: /휴게|시간/ },
+    { key: '임금', label: '임금', line: '임금: {{임금}}', near: /임금|급여/ },
+    { key: '지급일', label: '지급일', line: '임금지급일: {{지급일}}', near: /임금|급여|지급/ },
+    { key: '근무장소', label: '장소', line: '근무장소: {{근무장소}}', near: /장소|업무/ },
+    { key: '업무내용', label: '업무', line: '업무내용: {{업무내용}}', near: /업무|장소/ },
+  ],
+  service: [
+    { key: '성명', label: '이름', line: '을: {{성명}}', near: null, alt: ['근로자명'] },
+    { key: '근무기간', label: '기간', line: '기간: {{근무기간}}', near: /기간|용역|내용/ },
+    { key: '업무내용', label: '업무', line: '용역 내용: {{업무내용}}', near: /용역|내용|업무/ },
+    { key: '용역대금', label: '대금', line: '용역대금: {{용역대금}}', near: /대금|보수|지급/, alt: ['임금'] },
+    { key: '지급일', label: '지급일', line: '지급일: {{지급일}}', near: /대금|보수|지급/ },
+  ],
+}
+export function templateNeeds(kind: DocKind, body: string): { need: TplNeed[]; missing: TplNeed[] } {
+  const need = TPL_NEEDS[kind] ?? []
+  const has = (k: string) => new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`).test(body)
+  return { need, missing: need.filter((n) => ![n.key, ...(n.alt ?? [])].some(has)) }
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-09 11:35: '글 전체로 고치기'에서 빠진 칸 넣기 — 알맞은 조항(제목에 near) 끝에 '- 줄' 하나 (없으면 마지막 조항, 조항이 없으면 맨 끝)
+ * near가 null(이름)이면 첫 조항 앞(첫 문단 끝)에 문장으로 · 쓴 글의 빈 줄·모양은 그대로 둠 · 새로 추가
+ */
+export function insertTemplateLine(body: string, line: string, near: RegExp | null): string {
+  const ls = body.split('\n')
+  const isHead = (l: string) => l.startsWith('## ')
+  let at = -1
+  if (near) {
+    const hit = ls.findIndex((l) => isHead(l) && near.test(l.slice(3)))
+    const start = hit >= 0 ? hit : ls.map(isHead).lastIndexOf(true)
+    if (start >= 0) {
+      let end = ls.findIndex((l, i) => i > start && isHead(l))
+      if (end < 0) end = ls.length
+      while (end > start + 1 && !ls[end - 1].trim()) end--
+      at = end
+    }
+  } else {
+    const first = ls.findIndex(isHead)
+    if (first >= 0) {
+      at = first
+      while (at > 0 && !ls[at - 1].trim()) at--
+    }
+  }
+  const text = near ? `- ${line}` : line
+  if (at < 0) return `${body.replace(/\s+$/, '')}\n${text}`
+  ls.splice(at, 0, text)
+  return ls.join('\n')
 }

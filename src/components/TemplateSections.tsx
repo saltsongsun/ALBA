@@ -54,6 +54,17 @@ export function serializeDoc(m: DocModel): string {
   return out.join('\n').trim()
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-09 11:35: 서식 점검의 '+ 휴게' 같은 단추 — 알맞은 조항(제목에 near가 들어간 첫 조항, 없으면 마지막 조항) 끝에 목록 줄 하나
+ * near가 null(이름)이거나 조항이 없으면 첫 문단 끝에 문장으로 · 새 줄 id를 돌려줘서 그 줄로 내려가 표시할 수 있게 · 새로 추가
+ */
+export function appendDocLine(m: DocModel, text: string, near: RegExp | null): { model: DocModel; id: number } {
+  const id = nid()
+  if (!near || !m.sections.length) return { model: { ...m, intro: [...m.intro, { id, text, bullet: !!near }] }, id }
+  const target = m.sections.find((s) => near.test(s.heading)) ?? m.sections[m.sections.length - 1]
+  return { model: { ...m, sections: m.sections.map((s) => (s.id === target.id ? { ...s, rows: [...s.rows, { id, text, bullet: true }] } : s)) }, id }
+}
+
 /** 내용에 맞춰 높이가 늘어나는 한 줄 입력칸 */
 function Grow(props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -75,8 +86,11 @@ export default function TemplateSections({
 }: {
   model: DocModel
   onChange: (m: DocModel) => void
-  /** 자리채움({{항목}}) 단추가 마지막으로 누른 칸의 커서 위치에 넣을 수 있게 */
-  insertRef: React.RefObject<((token: string) => void) | null>
+  /**
+   * 자리채움({{항목}}) 단추가 마지막으로 누른 칸의 커서 위치에 넣을 수 있게
+   * ✏️ 정기 개선 2026-12-09 11:35: 넣었는지 돌려줌 (아직 아무 칸도 안 눌렀으면 false → 편집기가 '칸을 먼저 눌러요' 안내) · 예전: 돌려주는 값 없음 (말없이 아무 일도 안 일어남)
+   */
+  insertRef: React.RefObject<((token: string) => boolean) | null>
 }) {
   const focused = useRef<{ el: HTMLTextAreaElement | HTMLInputElement; apply: (v: string) => void } | null>(null)
   const [focusId, setFocusId] = useState<number | null>(null)
@@ -96,7 +110,8 @@ export default function TemplateSections({
   useEffect(() => {
     insertRef.current = (token) => {
       const f = focused.current
-      if (!f) return
+      // ✏️ 정기 개선 2026-12-09 11:35: 누른 칸이 없거나 지워진 줄이면 false · 예전: if (!f) return
+      if (!f || !f.el.isConnected) return false
       const { el } = f
       const at = el.selectionStart ?? el.value.length
       const end = el.selectionEnd ?? at
@@ -105,6 +120,7 @@ export default function TemplateSections({
         el.focus()
         el.setSelectionRange(at + token.length, at + token.length)
       })
+      return true // ✏️ 정기 개선 2026-12-09 11:35
     }
   }, [insertRef])
 
