@@ -44,8 +44,11 @@ const kst = (days = 0) => new Date(Date.now() + 9 * 3600e3 + days * 86400e3).toI
   const w = await pg(W)
   await w.goto(`${D}/docs/${DOC}`, { waitUntil: 'networkidle' })
   await line(w).waitFor({ timeout: 15000 }).catch(() => {})
-  ok("맨 위 한 줄: '주식회사 테스트 · 공고 이름'", one(await line(w).innerText().catch(() => '')) === `주식회사 테스트 · ${j1.title}`, one(await line(w).innerText().catch(() => '')))
-  ok('회사 이름은 굵게 · 건물 아이콘', (await line(w).locator('b').innerText()) === '주식회사 테스트' && (await line(w).locator('svg').count()) === 1)
+  // ✏️ 정기 개선 2026-12-09 08:35: 회사 줄이 '건물 그림 + 전체 이름' → '첫 글자 표시 + 부르는 이름' (법인 표시 1px · 글자에는 전체 이름 그대로)
+  //   예전: ok("맨 위 한 줄: '주식회사 테스트 · 공고 이름'", one(innerText) === `주식회사 테스트 · ${j1.title}`)
+  //   예전: ok('회사 이름은 굵게 · 건물 아이콘', b innerText === '주식회사 테스트' && svg 1개)
+  ok("맨 위 한 줄: '테 주식회사 테스트 · 공고 이름' (첫 글자 표시 + 이름)", one(await line(w).innerText().catch(() => '')) === `테 주식회사 테스트 · ${j1.title}`, one(await line(w).innerText().catch(() => '')))
+  ok('회사 이름은 굵게 · 첫 글자 표시 (건물 그림 대신)', (await line(w).locator('b [data-company-label]').getAttribute('title')) === '주식회사 테스트' && (await line(w).locator('b [data-company-mark]').innerText()) === '테' && (await line(w).locator('svg').count()) === 0)
   ok("배지는 '서명 대기' 하나 (한 건이면 진행 막대 없음)", one(await badge(w).innerText()) === '서명 대기' && (await w.locator('[data-doc-step]').count()) === 0)
   ok('한 줄 · 360px 옆으로 안 밀림', (await line(w).evaluate((el) => el.getBoundingClientRect().height < 26)) && (await noSide(w)))
   if (SHOTS) await w.screenshot({ path: `${SHOTS}/doc-for.png`, clip: { x: 0, y: 0, width: 360, height: 300 } }).catch(() => {})
@@ -70,9 +73,11 @@ const kst = (days = 0) => new Date(Date.now() + 9 * 3600e3 + days * 86400e3).toI
 
   await w.goto(`${D}/docs/${DOC2}`, { waitUntil: 'networkidle' })
   await line(w).waitFor({ timeout: 15000 }).catch(() => {})
-  ok('다른 회사 서류: 그 회사 · 그 공고 이름으로', one(await line(w).innerText().catch(() => '')) === `${LONG} · ${J2T}`, one(await line(w).innerText().catch(() => '')))
+  // ✏️ 정기 개선 2026-12-09 08:35: 앞에 그 회사 첫 글자 표시 ('아') — 예전: one(innerText) === `${LONG} · ${J2T}`
+  ok('다른 회사 서류: 그 회사 · 그 공고 이름으로', one(await line(w).innerText().catch(() => '')) === `아 ${LONG} · ${J2T}`, one(await line(w).innerText().catch(() => '')))
   await w.waitForTimeout(400)
-  ok('긴 이름: 한 줄 · 회사 이름은 줄임(…) · 공고 이름도 조금은 보임 · 화면 안 · 옆으로 안 밀림', (await line(w).evaluate((el) => { const c = el.querySelector('b'); const j = el.lastElementChild; const r = el.getBoundingClientRect(); return r.height < 26 && r.right <= innerWidth - 8 && getComputedStyle(c).textOverflow === 'ellipsis' && c.scrollWidth > c.clientWidth && getComputedStyle(j).textOverflow === 'ellipsis' && j.getBoundingClientRect().width > 60 })) && (await noSide(w)))
+  // ✏️ 정기 개선 2026-12-09 08:35: 줄어드는 건 b 안의 이름 칸 (첫 글자 표시는 그대로) — 예전: const c = el.querySelector('b')
+  ok('긴 이름: 한 줄 · 회사 이름은 줄임(…) · 공고 이름도 조금은 보임 · 화면 안 · 옆으로 안 밀림', (await line(w).evaluate((el) => { const c = el.querySelector('b [data-company-label] > .truncate'); const j = el.lastElementChild; const r = el.getBoundingClientRect(); return r.height < 26 && r.right <= innerWidth - 8 && getComputedStyle(c).textOverflow === 'ellipsis' && c.scrollWidth > c.clientWidth && getComputedStyle(j).textOverflow === 'ellipsis' && j.getBoundingClientRect().width > 60 })) && (await noSide(w)))
   // 순서는 '지금 연 서류의 공고 먼저' (같은 공고 서류를 이어서 서명하게 — 기존 규칙) → 이 서류가 1/2
   ok('다른 회사 서류: 진행 막대도 그대로 (지금 칸 · 다음 칸) · 배지에 숫자 없음', JSON.stringify(await w.locator('[data-doc-step]').evaluateAll((l) => l.map((e) => e.dataset.docStep))) === '["now","next"]' && (await w.getByText('서명할 서류 1/2').count()) === 1 && one(await badge(w).innerText()) === '서명 대기')
   if (SHOTS) await w.screenshot({ path: `${SHOTS}/doc-for-long.png`, clip: { x: 0, y: 0, width: 360, height: 300 } }).catch(() => {})
@@ -80,7 +85,8 @@ const kst = (days = 0) => new Date(Date.now() + 9 * 3600e3 + days * 86400e3).toI
   // ── 3. 서명한 서류도 같게 (서명할 때의 회사 정보로)
   await w.goto(`${D}/docs/${DOC_SIGNED}`, { waitUntil: 'networkidle' })
   await line(w).waitFor({ timeout: 15000 }).catch(() => {})
-  ok("서명한 서류: '주식회사 테스트 · 공고 이름'", one(await line(w).innerText().catch(() => '')) === `주식회사 테스트 · ${j1.title}`, one(await line(w).innerText().catch(() => '')))
+  // ✏️ 정기 개선 2026-12-09 08:35: 첫 글자 표시 '테' 앞에 — 예전: one(innerText) === `주식회사 테스트 · ${j1.title}`
+  ok("서명한 서류: '테 주식회사 테스트 · 공고 이름'", one(await line(w).innerText().catch(() => '')) === `테 주식회사 테스트 · ${j1.title}`, one(await line(w).innerText().catch(() => '')))
   ok('인쇄할 때는 빠짐 (no-print)', ((await line(w).getAttribute('class')) ?? '').includes('no-print'))
 
   // ── 4. 관리자가 볼 때는 없음

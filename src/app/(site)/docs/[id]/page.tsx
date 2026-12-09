@@ -7,9 +7,9 @@ import { PrintButton } from '@/components/ui'
 import { JumpToSign, ReadProgress, SignForm } from '@/components/worker'
 import { getJob, getSettings } from '@/lib/data'
 import { db } from '@/lib/db'
-import { buildDocVars, renderTemplate, type DocPerson } from '@/lib/docs'
+import { buildDocVars, docKeyFacts, renderTemplate, type DocKeyFact, type DocPerson } from '@/lib/docs'
 import { phoneFmt } from '@/lib/format'
-import { fmtDate, kstDate, kstDateTime } from '@/lib/time'
+import { dateList, fmtDate, kstDate, kstDateTime } from '@/lib/time'
 import { parseChanges, signalOf } from '@/lib/signals'
 import { canManageCompany, requireUser } from '@/lib/session'
 import type { CompanySnapshot, DocTemplate, SignedDoc } from '@/lib/types'
@@ -19,6 +19,9 @@ import { viewerMark } from '@/lib/watermark'
 import { canOpenJobDocs, docInquiryHref } from '@/lib/doc-access'
 import { Fragment } from 'react'
 import Icon from '@/components/Icon'
+// ✏️ 정기 개선 2026-12-09 08:35: 회사 줄 첫 글자 표시 · 서명 전 확인 카드 — 새로 추가
+import { CompanyLabel } from '@/components/CompanyMark'
+import DocKeyFacts from '@/components/DocKeyFacts'
 
 export const metadata: Metadata = { title: '서류' }
 
@@ -43,11 +46,15 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
   const worker = doc.worker
   if (!worker) notFound()
   // 근무자: 근무가 확정된 동안만 열 수 있음. 지원 취소·확정 되돌림·행사 취소면 (이미 서명했어도) 담당자에게 문의
+  // ✏️ 정기 개선 2026-12-09 08:35: 내 근무 날(available_dates)도 함께 읽어 둠 — 서명 전 확인 카드의 '내 근무 날' (예전: .select('status')만 · 막는 규칙은 그대로)
+  let myDates: string[] | null = null
   if (!admin) {
     let blocked = doc.status === 'void'
     if (!blocked) {
-      const { data: app } = await db().from('applications').select('status').eq('job_id', doc.job_id).eq('user_id', doc.user_id).maybeSingle()
-      blocked = !canOpenJobDocs((app as { status: string } | null)?.status)
+      const { data: app } = await db().from('applications').select('status, available_dates').eq('job_id', doc.job_id).eq('user_id', doc.user_id).maybeSingle()
+      const a = app as { status: string; available_dates: string[] | null } | null
+      blocked = !canOpenJobDocs(a?.status)
+      myDates = Array.isArray(a?.available_dates) ? a.available_dates : null
     }
     if (blocked) {
       return (
@@ -76,6 +83,9 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
   let body = doc.body ?? ''
   let company: CompanySnapshot | null = doc.company_snapshot
   let seal = doc.seal_image
+  // ✏️ 정기 개선 2026-12-09 08:35: 서명 전 확인 카드 (서명 전 · 본인 서류만) — 새로 추가
+  let facts: DocKeyFact[] = []
+  let myDays: string | null = null
   // 공고는 서명 전 서식 채우기와 근무자 화면 위 '어느 회사 · 어느 공고 서류인지' 줄에 씀 (관리자가 서명된 서류를 볼 때는 안 읽음)
   const jobP = doc.status !== 'signed' || doc.user_id === user.id ? getJob(doc.job_id) : Promise.resolve(null)
   if (doc.status !== 'signed') {
@@ -87,7 +97,18 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
     if (!job || !tpl) {
       body = '# 서식을 찾을 수 없습니다\n\n담당자에게 문의해 주세요.'
     } else {
-      body = renderTemplate((tpl as DocTemplate).body, buildDocVars(job, worker, settings))
+      // ✏️ 정기 개선 2026-12-09 08:35: 채울 값을 한 번 만들어 본문과 확인 카드가 같이 씀 (예전: renderTemplate((tpl as DocTemplate).body, buildDocVars(job, worker, settings)) — 본문은 그대로)
+      const vars = buildDocVars(job, worker, settings)
+      body = renderTemplate((tpl as DocTemplate).body, vars)
+      if (doc.user_id === user.id) {
+        facts = docKeyFacts((tpl as DocTemplate).body, vars)
+        // 여러 날 공고에서 일부 날만 골랐으면 그날들 (모든 날이면 표시 없음)
+        const all = dateList(job.start_date, job.end_date)
+        const picked = (myDates ?? []).filter((d) => all.includes(d)).sort()
+        if (all.length > 1 && picked.length > 0 && picked.length < all.length) {
+          myDays = picked.slice(0, 3).map(fmtDate).join(' · ') + (picked.length > 3 ? ` 외 ${picked.length - 3}일` : '')
+        }
+      }
     }
     company = settings
     seal = settings.seal_image
@@ -177,9 +198,15 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
           data-lg-wrap-row
           data-doc-for-other={fromOtherCompany ? '' : undefined}
         >
-          <Icon name="building" className="shrink-0 text-mute" />
-          {/* 회사 이름이 길어도 공고 이름이 조금은 보이게 (회사는 60%까지, 넘치면 각각 줄임) */}
-          {companyName && <b className="max-w-[60%] shrink-0 truncate font-semibold text-ink">{companyName}</b>}
+          {/* ✏️ 정기 개선 2026-12-09 08:35: 건물 그림 + 전체 이름 → 첫 글자 표시 + 부르는 이름 (법인 표시는 1px 안쪽 · 길게 누르면 전체 이름 · 표시는 열 때 톡 0.25초, 움직임 줄이기면 바로)
+              예전: <Icon name="building" className="shrink-0 text-mute" /> + <b className="max-w-[60%] shrink-0 truncate font-semibold text-ink">{companyName}</b> */}
+          {!companyName && <Icon name="building" className="shrink-0 text-mute" />}
+          {/* 회사 이름이 길어도 공고 이름이 조금은 보이게 (회사는 60%까지, 넘치면 이름만 줄임) */}
+          {companyName && (
+            <b className="flex max-w-[60%] min-w-0 shrink-0 font-semibold text-ink">
+              <CompanyLabel name={companyName} markClass="size-4 rounded text-[10px] animate-pop [animation-duration:250ms] motion-reduce:animate-none" />
+            </b>
+          )}
           {/* ✏️ 정기 개선 2026-12-07 02:35: '다른 회사' 작은 표시 — 열 때 톡 (0.25초 · 움직임 줄이기면 바로) · 새로 추가 */}
           {companyName && fromOtherCompany && (
             <span className="badge shrink-0 animate-pop bg-amber-100 text-amber-800 [animation-duration:250ms] motion-reduce:animate-none" data-doc-other-company>
@@ -269,6 +296,8 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
           </span>
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-09 08:35: 서명 전에 기간·시간·임금·지급일 먼저 (누르면 본문의 그 줄로) — 새로 추가 · 핵심 칸이 2개 미만인 서류(서약서 등)는 없음 */}
+      {doc.status === 'pending' && mine && facts.length > 0 && <DocKeyFacts facts={facts} myDays={myDays} inquiryHref={docInquiryHref(doc.job_id)} />}
       {doc.status === 'void' && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">무효 처리된 서류예요.</p>}
       {/* 근무자 화면: 복사·저장 막기 + 열람 일시·열람자 워터마크 */}
       <Guard>

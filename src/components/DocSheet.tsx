@@ -48,7 +48,12 @@ export function DocBody({ text }: { text: string }) {
     }
   })
   flush()
-  return <div className="text-[14.5px] leading-relaxed">{blocks}</div>
+  // ✏️ 정기 개선 2026-12-09 08:35: data-doc-body 추가 ('서명 전에 확인해요' 줄을 누르면 본문의 그 줄을 찾음 · 예전: 표시 없음)
+  return (
+    <div className="text-[14.5px] leading-relaxed" data-doc-body>
+      {blocks}
+    </div>
+  )
 }
 
 export default function DocSheet({

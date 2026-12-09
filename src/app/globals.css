@@ -1090,6 +1090,19 @@ html[data-text='lg'] [data-lg-wrap-row] {
 :root[data-theme='dark']:not(:has(.print-sheet)) [data-acc-flash] {
   --acc-flash: #4a3a12;
 }
+/* ✏️ 정기 개선 2026-12-09 08:35: 서류 '서명 전에 확인해요' 줄을 눌러 내려온 본문 줄 — 내려간 뒤(0.2초) 옅은 노랑이 한 번 퍼졌다 사라짐
+   서류는 늘 밝은 화면이라 노랑 고정 · 움직임 줄이기면 노란 바탕만 잠깐 (1.7초 뒤 표시를 뗌) — 새로 추가 */
+[data-fact-hit] {
+  --acc-flash: rgb(254 243 199);
+  border-radius: 6px;
+  animation: acc-flash 1.2s ease-out 0.2s 1 both;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-fact-hit] {
+    animation: none;
+    background-color: rgb(254 243 199);
+  }
+}
 @keyframes acc-flash {
   0% {
     background-color: var(--acc-flash);

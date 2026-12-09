@@ -93,3 +93,35 @@ export function recruitText(job: Job, url: string, companyName: string): string 
   ]
   return lines.filter((l) => l !== null).join('\n')
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-09 08:35: 서명 전 확인 카드 — 서식에 실제로 들어 있는 핵심 칸만 (기간·시간·임금(대금)·지급일) · 새로 추가
+ * 값은 계약서 본문에 채워 넣는 값(buildDocVars) 그대로라 본문과 다를 수 없음 · line은 그 값이 들어간 본문 한 줄 (눌러서 본문 위치로 갈 때 찾는 글)
+ * 서약서처럼 핵심 칸이 하나뿐인 서류는 빈 목록 (카드 안 보임)
+ */
+export type DocKeyFact = { key: string; label: string; value: string; line: string }
+const KEY_FACTS: [key: string, label: string][] = [
+  ['근무기간', '기간'],
+  ['근무시간', '시간'],
+  ['임금', '임금'],
+  ['용역대금', '대금'],
+  ['지급일', '지급일'],
+]
+export function docKeyFacts(templateBody: string, vars: Record<string, string>): DocKeyFact[] {
+  const lines = templateBody.split('\n')
+  const out: DocKeyFact[] = []
+  for (const [key, label] of KEY_FACTS) {
+    const value = vars[key]
+    if (!value) continue
+    const re = new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`)
+    const raw = lines.find((l) => re.test(l))
+    if (raw == null) continue
+    // 본문 서식(DocBody)과 같게: '- '·'# '·'## ' 앞머리는 빼고 한 줄 글자만
+    const line = renderTemplate(raw, vars)
+      .trim()
+      .replace(/^(- |## |# )/, '')
+      .trim()
+    out.push({ key, label, value, line })
+  }
+  return out.length >= 2 ? out : []
+}
