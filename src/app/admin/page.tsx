@@ -31,7 +31,8 @@ import { overlapDay } from '@/lib/overlap'
 import { countApps, getSettings, hasSeal, lapsedWaiting, noReplyThreads, otherCompaniesTodo, replyMinutes, replySpan, soleUnreadThread, unpaidByJob, unreadForAdmins, workedUnsigned, type JobWithAppStatus } from '@/lib/data'
 import { switchCompany } from '@/app/actions/company'
 import { db, must } from '@/lib/db'
-import { recruitText, scheduleText } from '@/lib/docs'
+import { recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: templateNeeds 추가 · 예전: recruitText, scheduleText
+import type { DocKind } from '@/lib/types' // ✏️ 정기 개선 2026-12-09 17:35: 새로 추가 (서식 빠진 칸)
 import { fullAhead, JOB_WITH_APP_DATES } from '@/lib/fullness'
 import { FIX_DAYS, fixDateOf, isComing, isFullTimeAsk, OUT_ASK_HEAD, parseLate, pendingFix, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-29 02:36: OUT_ASK_HEAD
 import { pushPublicKey } from '@/lib/push'
@@ -51,6 +52,14 @@ import { ageOn, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstDateTime, kstTim
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
+
+/** ✏️ 정기 개선 2026-12-09 17:35: '확인할 일' 줄의 숫자 색 → 아이콘 동그라미의 옅은 바탕·글자 색 (어두운 화면은 globals.css의 같은 바탕 색 덮어쓰기를 그대로 씀) — 새로 추가 */
+const TODO_TINT: Record<string, string> = {
+  'text-rose-600': 'bg-rose-50 text-rose-600',
+  'text-amber-700': 'bg-amber-50 text-amber-700',
+  'text-violet-700': 'bg-violet-50 text-violet-700',
+  'text-brand-700': 'bg-brand-50 text-brand-700',
+}
 
 const ICONS = {
   working: <path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" />,
@@ -489,6 +498,33 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       )
     : Promise.resolve([])
   noticeUnreadP.catch(() => {})
+  // ✏️ 정기 개선 2026-12-09 17:35: 진행·예정 공고가 앱으로 받는 계약서(근로·용역) 서식에 꼭 넣을 칸(기간·시간·휴게·임금·지급일·장소·업무 / 용역: 기간·업무·대금·지급일)이 빠졌으면 '확인할 일'에 서식마다 한 줄 — 새로 추가
+  //   (공고 서류 탭 '서식에 … 칸이 없어요'와 같은 기준 · 이 회사 서식만 · 근무가 다 끝난 공고·마감했는데 확정자 없는 공고는 빼고 · 서식 글은 화면으로 보내지 않고 빠진 칸 이름만 · 못 읽으면 줄 없음)
+  const gapJobs = activeJobs.filter((j) => (j.required_docs?.length ?? 0) > 0 && !workOver(j, j.end_date) && (j.status === 'open' || (counts[j.id] ?? 0) > 0))
+  const tplGapP: Promise<{ id: string; title: string; kind: string; missing: string[]; jobs: JobWithAppStatus[] }[]> = gapJobs.length
+    ? Promise.resolve(
+        db()
+          .from('doc_templates')
+          .select('id, title, kind, body')
+          .eq('company_id', admin.companyId)
+          .in('id', [...new Set(gapJobs.flatMap((j) => j.required_docs))])
+          .in('kind', ['contract', 'service']),
+      ).then(
+        (r) =>
+          ((r.data ?? []) as { id: string; title: string; kind: string; body: string | null }[])
+            .map((t) => ({
+              id: t.id,
+              title: t.title,
+              kind: t.kind,
+              missing: templateNeeds(t.kind as DocKind, t.body ?? '').missing.map((m) => m.label),
+              // 근로계약서를 종이·다른 서비스로 받는 공고는 앱 서식을 쓰지 않음 (공고 화면과 같은 기준)
+              jobs: gapJobs.filter((j) => j.required_docs.includes(t.id) && (j.contract_method === 'app' || t.kind !== 'contract')),
+            }))
+            .filter((t) => t.missing.length > 0 && t.jobs.length > 0),
+        () => [],
+      )
+    : Promise.resolve([])
+  tplGapP.catch(() => {})
   // 오늘 출근 현황과 확인할 일 조회를 한꺼번에
   todayP.catch(() => {})
   const [[todayApps, todayAtts], [otAsk, shiftWait, openOld, fieldMsgs, outsideApps, unsignedBy, fixMsgs, unpaid]] = await Promise.all([todayP, Promise.all([
@@ -592,7 +628,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     unpaidByJob(admin.companyId, today),
   ])])
   const comingBy = await comingP
-  const [lapsedJobs, noticeUnread] = await Promise.all([lapsedP, noticeUnreadP])
+  // ✏️ 정기 개선 2026-12-09 17:35: tplGaps 추가 · 예전: const [lapsedJobs, noticeUnread] = await Promise.all([lapsedP, noticeUnreadP])
+  const [lapsedJobs, noticeUnread, tplGaps] = await Promise.all([lapsedP, noticeUnreadP, tplGapP])
   const arrived = new Set(todayAtts.map((a) => `${a.job_id}|${a.user_id}`))
   const arriveMsgs = fieldMsgs.filter((m) => signalOf(m.body) === 'arrive')
   // 오늘 '늦어요'(도착 예정 시각) · '현장인데 위치 확인이 안 돼요'를 보낸 사람: 가장 최근 것 하나 (이 회사 · 오늘 행사 문의함에서만)
@@ -888,6 +925,21 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       href: `/admin/jobs/${g[0].job_id}?tab=docs`,
       tone: 'text-rose-600',
     })),
+    // ✏️ 정기 개선 2026-12-09 17:35: 계약서 서식에 꼭 넣을 칸이 빠짐 — 서식마다 한 줄 · 숫자는 빠진 칸 수 · 누르면 서식의 빠진 칸 상자로 (공고가 하나면 저장 후 그 공고 서류 탭으로) — 새로 추가
+    //   오늘·내일 근무하는 확정자가 있으면 빨갛게 (곧 서명) · 아니면 주황
+    ...tplGaps.map((t) => {
+      const soonSign = t.jobs.some((j) => (counts[j.id] ?? 0) > 0 && (covers(j, today) || covers(j, tomorrow)))
+      return {
+        key: `tplgap-${t.id}`,
+        icon: 'file' as const,
+        text: t.missing.length <= 2 ? `서식에 ${t.missing.join('·')} 칸 없음` : '서식에 꼭 넣을 칸 없음',
+        n: t.missing.length,
+        unit: '칸',
+        href: `/admin/docs/${t.id}?need=1${t.jobs.length === 1 ? `&job=${t.jobs[0].id}` : ''}`,
+        tone: soonSign ? 'text-rose-600' : 'text-amber-700',
+        sub: `${t.title || (t.kind === 'service' ? '용역계약서' : '근로계약서')} · ${t.jobs.length === 1 ? t.jobs[0].title : `공고 ${t.jobs.length}개에 씀`}`,
+      }
+    }),
     // 급여 지급 전: 근무자에게 약속한 정산일이 오늘이거나 지났으면 빨갛게 · 그 날짜를 아래 작은 줄에 (정산일이 이른 것부터)
     ...Object.entries(unpaid)
       .sort(([, a], [, b]) => (a.payday ?? '9999').localeCompare(b.payday ?? '9999'))
@@ -1430,8 +1482,10 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                 {(() => {
                   const Row = t.href.startsWith('#') ? 'a' : Link
                   return (
-                <Row href={t.href} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 text-sm transition active:scale-[0.99]">
-                  <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-bg text-[17px] text-sub">
+                <Row href={t.href} className="group/todo flex min-w-0 flex-1 items-center gap-3 py-2.5 text-sm transition active:scale-[0.99]">
+                  {/* ✏️ 정기 개선 2026-12-09 17:35: 아이콘 동그라미를 숫자 색에 맞춰 옅게 (빨강=지금 바로 · 주황=곧 · 보라·파랑=답 기다림) — 줄마다 급한 정도가 한눈에
+                      누르는 동안 아이콘이 살짝 작아짐 (0.15초 · 움직임 줄이기면 없음) · 예전: bg-bg text-sub 한 가지 회색 */}
+                  <span aria-hidden className={`grid size-8 shrink-0 place-items-center rounded-full text-[17px] transition-transform duration-150 group-active/todo:scale-90 motion-reduce:transition-none motion-reduce:group-active/todo:scale-100 ${TODO_TINT[t.tone] ?? 'bg-bg text-sub'}`} data-todo-tint={TODO_TINT[t.tone] ? t.tone.replace(/^text-|-\d+$/g, '') : 'none'}>
                     <Icon name={t.icon} />
                   </span>
                   {t.ask ? (

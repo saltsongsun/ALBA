@@ -7,7 +7,7 @@ import { PrintButton } from '@/components/ui'
 import { JumpToSign, ReadProgress, SignForm } from '@/components/worker'
 import { getJob, getSettings } from '@/lib/data'
 import { db } from '@/lib/db'
-import { buildDocVars, docKeyFacts, renderTemplate, type DocKeyFact, type DocPerson } from '@/lib/docs'
+import { buildDocVars, docKeyFacts, docMissingTerms, renderTemplate, type DocKeyFact, type DocPerson } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: docMissingTerms 추가 · 예전: buildDocVars, docKeyFacts, renderTemplate, type DocKeyFact, type DocPerson
 import { phoneFmt } from '@/lib/format'
 import { dateList, fmtDate, kstDate, kstDateTime } from '@/lib/time'
 import { parseChanges, signalOf } from '@/lib/signals'
@@ -24,6 +24,12 @@ import { CompanyLabel } from '@/components/CompanyMark'
 import DocKeyFacts from '@/components/DocKeyFacts'
 
 export const metadata: Metadata = { title: '서류' }
+
+/** ✏️ 정기 개선 2026-12-09 17:35: 받침이 있으면 '이', 없으면 '가' ('휴게가' · '지급일이') — 새로 추가 */
+const josaIGa = (w: string) => {
+  const c = (w.at(-1) ?? '').charCodeAt(0) - 0xac00
+  return c >= 0 && c < 11172 && c % 28 !== 0 ? '이' : '가'
+}
 
 export default async function DocPage(props: PageProps<'/docs/[id]'>) {
   const { id } = await props.params
@@ -86,6 +92,8 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
   // ✏️ 정기 개선 2026-12-09 08:35: 서명 전 확인 카드 (서명 전 · 본인 서류만) — 새로 추가
   let facts: DocKeyFact[] = []
   let myDays: string | null = null
+  // ✏️ 정기 개선 2026-12-09 17:35: 근로·용역계약서에 꼭 들어갈 내용(휴게·지급일 …)이 서식에도 본문 글에도 없으면 서명 전에 알려 줌 (본인 서류 · 서명 전만) — 새로 추가
+  let missingTerms: string[] = []
   // 공고는 서명 전 서식 채우기와 근무자 화면 위 '어느 회사 · 어느 공고 서류인지' 줄에 씀 (관리자가 서명된 서류를 볼 때는 안 읽음)
   const jobP = doc.status !== 'signed' || doc.user_id === user.id ? getJob(doc.job_id) : Promise.resolve(null)
   if (doc.status !== 'signed') {
@@ -102,6 +110,7 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
       body = renderTemplate((tpl as DocTemplate).body, vars)
       if (doc.user_id === user.id) {
         facts = docKeyFacts((tpl as DocTemplate).body, vars)
+        missingTerms = docMissingTerms((tpl as DocTemplate).kind, (tpl as DocTemplate).body, body) // ✏️ 정기 개선 2026-12-09 17:35: 새로 추가
         // 여러 날 공고에서 일부 날만 골랐으면 그날들 (모든 날이면 표시 없음)
         const all = dateList(job.start_date, job.end_date)
         const picked = (myDates ?? []).filter((d) => all.includes(d)).sort()
@@ -298,6 +307,28 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
       )}
       {/* ✏️ 정기 개선 2026-12-09 08:35: 서명 전에 기간·시간·임금·지급일 먼저 (누르면 본문의 그 줄로) — 새로 추가 · 핵심 칸이 2개 미만인 서류(서약서 등)는 없음 */}
       {doc.status === 'pending' && mine && facts.length > 0 && <DocKeyFacts facts={facts} myDays={myDays} inquiryHref={docInquiryHref(doc.job_id)} />}
+      {/* ✏️ 정기 개선 2026-12-09 17:35: 계약서에 휴게·지급일 같은 꼭 적을 내용이 안 보이면 서명 전에 한 줄 (서명은 막지 않음 · 담당자 문의로) — 새로 추가
+          열 때 살짝 톡 (0.25초 · 움직임 줄이기면 없음) */}
+      {doc.status === 'pending' && mine && missingTerms.length > 0 && (
+        <Link
+          href={docInquiryHref(doc.job_id)}
+          className="no-print flex animate-pop items-start gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200/70 transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none motion-reduce:transition-none"
+          data-doc-missing-terms={missingTerms.join(',')}
+        >
+          <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-amber-100 text-xs font-black text-amber-700">
+            !
+          </span>
+          <span className="min-w-0 flex-1 space-y-0.5">
+            <b className="block text-balance break-keep" data-doc-missing-head>
+              {missingTerms.length <= 3 ? `계약서에 ${missingTerms.join('·')}${josaIGa(missingTerms[missingTerms.length - 1])} 안 보여요` : '계약서에 근무 조건이 거의 없어요'}
+            </b>
+            {missingTerms.length > 3 && <span className="block text-xs break-keep text-amber-800">안 보이는 것: {missingTerms.join('·')}</span>}
+            <span className="block text-xs font-bold text-amber-700" data-doc-missing-ask>
+              서명 전에 담당자에게 물어보기 ›
+            </span>
+          </span>
+        </Link>
+      )}
       {doc.status === 'void' && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">무효 처리된 서류예요.</p>}
       {/* 근무자 화면: 복사·저장 막기 + 열람 일시·열람자 워터마크 */}
       <Guard>

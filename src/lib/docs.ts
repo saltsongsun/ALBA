@@ -197,3 +197,24 @@ export function insertTemplateLine(body: string, line: string, near: RegExp | nu
 export function withTplGaps<T extends { kind: string; body: string | null }>(rows: T[]): (Omit<T, 'body'> & { gaps: string[] })[] {
   return rows.map(({ body, ...t }) => ({ ...t, gaps: templateNeeds(t.kind as DocKind, body ?? '').missing.map((m) => m.label) }))
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-09 17:35: 근무자 서명 화면 '계약서에 … 내용이 안 보여요' — 새로 추가
+ * 서식에 꼭 넣을 칸(templateNeeds)이 빠졌고, 채운 본문에도 그 뜻의 글(휴게·점심, 지급·입금 …)이 아예 없을 때만 (서식에 글로 직접 적었으면 안 띄움)
+ * 이름은 보지 않음 (서명란에 이름이 들어감) · 서약서·동의서·기타는 빈 목록
+ */
+const TERM_SEEN: Record<string, RegExp> = {
+  근무기간: /기간|\d{4}[.\-년]/,
+  근무시간: /근로시간|근무시간|\d{1,2}:\d{2}/,
+  휴게시간: /휴게|쉬는 ?시간|점심|식사/,
+  임금: /임금|급여|시급|일급|월급|보수|\d[\d,]*\s?원/,
+  용역대금: /대금|보수|\d[\d,]*\s?원/,
+  지급일: /지급|입금/,
+  근무장소: /장소|근무지/,
+  업무내용: /업무|직무|용역/,
+}
+export function docMissingTerms(kind: DocKind, templateBody: string, renderedBody: string): string[] {
+  return templateNeeds(kind, templateBody)
+    .missing.filter((n) => TERM_SEEN[n.key] && !TERM_SEEN[n.key].test(renderedBody))
+    .map((n) => n.label)
+}
