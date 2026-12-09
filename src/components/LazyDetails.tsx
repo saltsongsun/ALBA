@@ -12,6 +12,7 @@ export default function LazyDetails({
   className,
   summaryClassName,
   group,
+  ids,
 }: {
   summary: React.ReactNode
   children: React.ReactNode
@@ -19,12 +20,15 @@ export default function LazyDetails({
   summaryClassName?: string
   /** data-app-group 이름 (테스트·화면 찾기용) */
   group?: string
+  /** ✏️ 정기 개선 2026-12-10 00:35: 안에 든 칸의 id들 — 주소가 #그 id면 HashFocus가 이 칸을 펼쳐 그린 뒤 내려감 (예전: 없음 · 접혀 있으면 칸이 아직 없어 못 찾음) */
+  ids?: string[]
 }) {
   const [seen, setSeen] = useState(false)
   return (
     <details
       className={className}
       data-app-group={group}
+      data-hash-ids={ids?.length ? ids.join(' ') : undefined}
       onToggle={(e) => {
         if (e.currentTarget.open) setSeen(true)
       }}

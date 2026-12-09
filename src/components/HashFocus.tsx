@@ -10,13 +10,30 @@ import { useEffect } from 'react'
 export default function HashFocus({ prefix }: { prefix: string }) {
   useEffect(() => {
     let later: ReturnType<typeof setTimeout> | undefined // ✏️ 정기 개선 2026-12-05 17:36: 펼친 뒤 내려가기 (아래)
+    // ✏️ 정기 개선 2026-12-10 00:35: 펼칠 때 그리는 접힌 묶음(LazyDetails · 예: 지원자 탭의 접힌 '확정') 안의 칸이면 아직 화면에 없음
+    //   → data-hash-ids로 그 묶음을 찾아 펼치고, 그려지면(0.05초마다 · 최대 1초) 다시 찾음. 예전: 칸이 없으면 그냥 끝(안 내려감)
+    let tries = 0
+    let lazyOpened = false
     const go = () => {
       const id = decodeURIComponent(location.hash.slice(1))
       if (!id.startsWith(prefix)) return
       document.querySelectorAll('[data-hash-focus]').forEach((e) => e.removeAttribute('data-hash-focus'))
       const el = document.getElementById(id)
+      if (!el) {
+        // ✏️ 정기 개선 2026-12-10 00:35 (위 설명)
+        const holder = [...document.querySelectorAll<HTMLDetailsElement>('details[data-hash-ids]')].find((d) => d.dataset.hashIds!.split(' ').includes(id))
+        if (holder && tries < 20) {
+          if (!holder.open) {
+            holder.open = true
+            lazyOpened = true
+          }
+          tries++
+          later = setTimeout(go, 50)
+        }
+        return
+      }
       // ✏️ 정기 개선 2026-12-05 17:36: 접힌 묶음(details) 안의 칸이면 먼저 펼침 (예: 대금 지급의 접힌 달) — 예전: 접혀 있으면 안 보이는 칸으로 보고 건너뜀
-      let opened = false
+      let opened = lazyOpened // ✏️ 정기 개선 2026-12-10 00:35: 방금 펼쳐 그린 묶음이면 높이가 다 늘어난 뒤 내려감 — 예전: false
       for (let up = el?.parentElement; up; up = up.parentElement)
         if (up instanceof HTMLDetailsElement && !up.open) {
           up.open = true
@@ -28,13 +45,20 @@ export default function HashFocus({ prefix }: { prefix: string }) {
       if (opened) later = setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'instant' }), 320)
       else el.scrollIntoView({ block: 'center', behavior: 'instant' })
     }
+    // ✏️ 정기 개선 2026-12-10 00:35: 새로 찾을 때마다 다시 세기 (예전: go를 바로 씀)
+    const start = () => {
+      clearTimeout(later)
+      tries = 0
+      lazyOpened = false
+      go()
+    }
     // 화면 전환·다른 스크롤 맞춤이 끝난 뒤에 (바로 하면 다시 위로 올라감)
-    const t = setTimeout(go, 150)
-    window.addEventListener('hashchange', go)
+    const t = setTimeout(start, 150)
+    window.addEventListener('hashchange', start)
     return () => {
       clearTimeout(t)
       clearTimeout(later) // ✏️ 정기 개선 2026-12-05 17:36
-      window.removeEventListener('hashchange', go)
+      window.removeEventListener('hashchange', start)
     }
   }, [prefix])
   return null

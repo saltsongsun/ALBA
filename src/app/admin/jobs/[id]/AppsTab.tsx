@@ -731,6 +731,7 @@ export default async function AppsTab({
                     key={label}
                     className="pt-2"
                     group={label}
+                    ids={list.map((a) => `app-${a.id}`) /* ✏️ 정기 개선 2026-12-10 00:35: #app-로 오면 펼쳐 그 카드로 (예전: 없음) */}
                     summaryClassName="cursor-pointer py-1 text-sm font-bold text-sub"
                     summary={
                       <>
@@ -845,12 +846,50 @@ export default async function AppsTab({
         </>
       )}
       {recruitDone && addTools}
-      {apps.some((a) => a.status === 'approved' && a.user.birth_date && ageOn(a.user.birth_date, job.start_date) < 18) && (
-        <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          만 18세 미만 근무자는 친권자(후견인) 동의서와 가족관계증명서를 받아 두어야 하며(근로기준법 제66조), 하루 7시간·야간(22~06시) 근로 제한이
-          있습니다.
-        </p>
-      )}
+      {/* ✏️ 정기 개선 2026-12-10 00:35: 긴 빨간 글 한 덩어리 → '확정자 중 만 18세 미만 n명' + 이름(만 n세) 칩(누르면 그 사람 카드로 · 접힌 묶음이면 펼침)
+          + 받을 서류 한 줄(이 공고에 걸리는 제한이 있으면 함께) · 예전 글은 그대로 '자세히'에 접어 둠. 칩 pop 0.25s (움직임 줄이기면 없음)
+          예전: <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">만 18세 미만 근무자는 … 근로 제한이 있습니다.</p> 한 줄만 */}
+      {(() => {
+        const minorsOk = apps.filter((a) => a.status === 'approved' && a.user.birth_date && ageOn(a.user.birth_date, job.start_date) < 18)
+        if (!minorsOk.length) return null
+        return (
+          <div className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200/70" data-apps-minor={minorsOk.length}>
+            <p className="font-semibold break-keep" data-apps-minor-title>
+              📝 확정자 중 만 18세 미만 {minorsOk.length}명
+            </p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {minorsOk.map((a) => (
+                <a
+                  key={a.id}
+                  href={`#app-${a.id}`}
+                  className="inline-flex min-w-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-full bg-white/70 px-2.5 py-1 text-xs font-semibold ring-1 ring-black/5 transition active:scale-95 motion-reduce:animate-none"
+                  data-apps-minor-name={a.user_id}
+                >
+                  <span className="max-w-[9rem] truncate">{a.user.name}</span>{' '}
+                  <span className="shrink-0 font-normal opacity-80">만 {ageOn(a.user.birth_date!, job.start_date)}세</span>
+                </a>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs break-keep text-rose-700" data-apps-minor-sub>
+              친권자 동의서·가족관계증명서 받아 두기
+              {minorLimits.length ? (
+                <>
+                  {' · '}
+                  {/* 360px에서 '7시간 / 초과'처럼 중간에서 끊기지 않게 한 덩어리로 */}
+                  <span className="inline-block">이 공고는 {minorLimits.join('·')} 근무 제한</span>
+                </>
+              ) : null}
+            </p>
+            <details className="mt-1 text-xs text-rose-700" data-apps-minor-more>
+              <summary className="tap cursor-pointer font-semibold">자세히</summary>
+              <p className="mt-1 break-keep">
+                만 18세 미만 근무자는 친권자(후견인) 동의서와 가족관계증명서를 받아 두어야 하며(근로기준법 제66조), 하루 7시간·야간(22~06시) 근로 제한이
+                있습니다.
+              </p>
+            </details>
+          </div>
+        )
+      })()}
       {/* 고른 지원자가 있으면 아래에 붙는 '미선발 n명 · 선택 n명 확정' */}
       {waiting > 1 && (
         <BulkApproveBar

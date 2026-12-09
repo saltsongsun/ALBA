@@ -14,9 +14,11 @@ import ShiftChange from '@/components/ShiftChange'
 import { ConfirmSubmit, CopyButton, SubmitButton } from '@/components/ui'
 import { allPages, db, must } from '@/lib/db'
 import { phoneFmt, smsHead, won } from '@/lib/format'
-import { calcDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver } from '@/lib/pay'
+// ✏️ 정기 개선 2026-12-10 00:35: estimateDay 더함 (이날 근무 시간의 밤 시간·7시간 넘는지 · 만 18세 미만 안내) · 예전: calcDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver만
+import { calcDay, estimateDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver } from '@/lib/pay'
 import { DISMISS_NOTE, DISMISS_REASONS, FULL_TIME_MARK, isFullTimeAsk, parseArriveDistance, parseFix, parseLate, pendingFix, signalOf } from '@/lib/signals'
-import { fmtDate, hhmm, kstAt, kstDate, kstTime, minutesText, toKstInput } from '@/lib/time'
+// ✏️ 정기 개선 2026-12-10 00:35: ageOn 더함 (만 18세 미만 안내) · 예전: ageOn 없음
+import { ageOn, fmtDate, hhmm, kstAt, kstDate, kstTime, minutesText, toKstInput } from '@/lib/time'
 import type { Attendance, Job, ShiftChange as Change } from '@/lib/types'
 import type { AppRow, WorkerLite } from './page'
 import { EMERGENCY_MEMO } from '@/lib/emergency'
@@ -25,6 +27,7 @@ import { headcountTbd } from '@/lib/jobFields'
 import KeepChipInView from '@/components/KeepChipInView'
 import EarlyFix from '@/components/EarlyFix'
 import TellPreview from '@/components/TellPreview' // ✏️ 정기 개선 2026-11-27 07:35
+import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 이름 칩 → 그 사람 줄로
 
 export default async function AttTab({
   job,
@@ -210,6 +213,31 @@ export default async function AttTab({
   // 출석 체크는 오늘(진행 중인 공고)만
   const canCheck = date === today && !['cancelled', 'draft'].includes(job.status)
   const view: 'list' | 'faces' | 'check' = check && canCheck ? 'check' : faces ? 'faces' : 'list'
+  // ✏️ 정기 개선 2026-12-10 00:35: 이날 명단 중 만 18세 미만 (그날 생년월일 기준 · 이 공고 명단에 있는 사람만)
+  //   이날 실제 근무 시간(동의받은 변경·퇴근 연장 포함 = dayShift)으로 밤 10시~아침 6시가 들어가는지 · 하루 7시간 넘는지 (근로기준법 제69·70조 · 지원자 탭 '연소자' 칩과 같은 기준)
+  //   오늘(밤샘이면 어제 날짜) 밤 9시 30분~아침 6시에 아직 근무 중인 사람이 있으면 빨간 줄로 한 번 더
+  const minorAge = (uid: string) => {
+    const b = users.get(uid)?.birth_date
+    if (!b) return null
+    const n = ageOn(b, date)
+    return n >= 0 && n < 18 ? n : null
+  }
+  const minors = roster.filter((uid) => minorAge(uid) !== null)
+  const dayEst = minors.length ? estimateDay({ ...job, start_date: date, start_time: dayShift.start, end_time: dayShift.end }) : null
+  const minorLimits = dayEst ? [dayEst.nightMin > 0 && '밤 10시~아침 6시 포함', dayEst.paidMin > 420 && '7시간 넘음'].filter((x): x is string => !!x) : []
+  const minorsWorking = minors.filter((uid) => byUser.has(uid) && !byUser.get(uid)!.clock_out)
+  const nowMin = (() => {
+    const [h, m] = kstTime(new Date()).split(':').map(Number)
+    return h * 60 + m
+  })()
+  const minorNight =
+    !!dayEst &&
+    dayEst.nightMin > 0 &&
+    minorsWorking.length > 0 &&
+    (nowMin >= 21 * 60 + 30 || nowMin < 6 * 60) &&
+    (date === today || (nowMin < 6 * 60 && date === kstDate(new Date(Date.now() - 86_400_000))))
+  // 이름 칩: 자세히 목록(거르기 없음)이면 같은 화면 안에서 바로 그 줄로 (#minor-) · 아니면 거르기 없는 자세히 목록으로 옮기며 그 줄로
+  const minorHref = (uid: string) => (view === 'list' && pos === null && !st ? `#minor-${uid}` : `${hrefOf(null, 'list', null)}#minor-${uid}`)
   // 배치·보기·상태를 함께 들고 다니는 주소 (하나를 바꿔도 나머지는 그대로)
   const hrefOf = (p: string | null, v: 'list' | 'faces' | 'check', s: typeof st) =>
     `/admin/jobs/${job.id}?tab=att&date=${date}${p === null ? '' : `&pos=${encodeURIComponent(p)}`}${v === 'list' ? '' : `&view=${v}`}${s ? `&st=${s}` : ''}`
@@ -306,6 +334,63 @@ export default async function AttTab({
             모두 인정
           </ConfirmSubmit>
         </form>
+      )}
+
+      {/* ✏️ 정기 개선 2026-12-10 00:35: 이날 만 18세 미만 근무자 한 칸 — '만 18세 미만 n명' + 이날 근무 시간에 걸리는 제한 칩(밤 10시~아침 6시 포함 · 7시간 넘음)
+          + 이름(만 n세) 칩(누르면 아래 그 사람 줄로 · 근무 중이면 초록 점) + 짧은 안내 한두 줄. 제한이 있으면 빨강, 없으면 노랑.
+          오늘 밤 9시 30분~아침 6시에 아직 근무 중이면 '밤 10시 전에 끝내 주세요 / 지금은 밤 시간이에요 · 근무 중 n명' 굵은 줄.
+          나타날 때 pop 0.25s (움직임 줄이기면 없음) · 예전: 출퇴근 탭에는 나이 안내 없음 (지원자 탭의 '연소자' 칩만) */}
+      {minors.length > 0 && (
+        <div
+          className={`animate-[pop_0.25s_var(--ease-spring)_both] rounded-2xl px-4 py-3 text-sm ring-1 motion-reduce:animate-none ${
+            minorLimits.length ? 'bg-rose-50 text-rose-800 ring-rose-200/70' : 'bg-amber-50 text-amber-900 ring-amber-200/70'
+          }`}
+          data-att-minor={minorNight ? 'night' : minorLimits.length ? 'limit' : 'basic'}
+        >
+          <HashFocus key={`${view}|${pos ?? ''}|${st ?? ''}`} prefix="minor-" />
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <b className="font-semibold break-keep" data-att-minor-title>
+              {minorLimits.length ? '🌙' : '📝'} 만 18세 미만 {minors.length}명
+            </b>
+            {minorLimits.map((l) => (
+              <span key={l} className="rounded-full bg-white/70 px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1 ring-rose-200" data-att-minor-limit>
+                {l}
+              </span>
+            ))}
+          </p>
+          {minorNight && (
+            <p className="mt-1 font-bold break-keep text-rose-700" data-att-minor-night>
+              {nowMin >= 22 * 60 || nowMin < 6 * 60 ? '지금은 밤 시간(22~06시)이에요' : '밤 10시 전에 끝내 주세요'} · 근무 중 {minorsWorking.length}명
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-1.5" data-att-minor-names>
+            {minors.map((uid) => {
+              const chip = (
+                <>
+                  {minorsWorking.includes(uid) && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-label="근무 중" />}
+                  <span className="max-w-[9rem] truncate">{users.get(uid)?.name ?? '알 수 없음'}</span>{' '}
+                  <span className="shrink-0 font-normal opacity-80">만 {minorAge(uid)}세</span>
+                </>
+              )
+              const cls = 'inline-flex min-w-0 items-center gap-1 rounded-full bg-white/70 px-2.5 py-1 text-xs font-semibold ring-1 ring-black/5 transition active:scale-95'
+              const href = minorHref(uid)
+              return href.startsWith('#') ? (
+                <a key={uid} href={href} className={cls} data-att-minor-name={uid}>
+                  {chip}
+                </a>
+              ) : (
+                <Link key={uid} href={href} className={cls} data-att-minor-name={uid}>
+                  {chip}
+                </Link>
+              )
+            })}
+          </div>
+          <p className="mt-1.5 text-xs break-keep opacity-90" data-att-minor-sub>
+            {dayEst && dayEst.nightMin > 0 && <span className="block">밤 근무는 본인 동의와 노동부 인가가 있어야 해요</span>}
+            {dayEst && dayEst.paidMin > 420 && <span className="block">하루 7시간까지 · 합의하면 1시간 더</span>}
+            <span className="block">친권자 동의서·가족관계증명서를 받았는지 확인해 주세요</span>
+          </p>
+        </div>
       )}
 
       {/* 이날 현황: 근무 중 · 종료 · 미출근 */}
@@ -665,11 +750,13 @@ export default async function AttTab({
               key={uid}
               id={`att-${uid}`}
               data-att-row={uid}
-              className={`card scroll-mt-24 ${compact ? 'p-3' : 'p-4'} ${fix === uid ? 'animate-pop ring-2 ring-amber-300' : ''}`}
+              // ✏️ 정기 개선 2026-12-10 00:35: 위 '만 18세 미만' 이름 칩으로 내려오면 이 줄 테두리 (has-[data-hash-focus] · 0.2초) — 예전: 없음
+              className={`card scroll-mt-24 transition-shadow duration-200 has-[[data-hash-focus]]:ring-2 has-[[data-hash-focus]]:ring-rose-300 ${compact ? 'p-3' : 'p-4'} ${fix === uid ? 'animate-pop ring-2 ring-amber-300' : ''}`}
             >
               {(() => {
                 const head = (
-                  <div className="flex items-center gap-3">
+                  // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만이면 id="minor-…" (위 이름 칩이 가리키는 곳) — 예전: id 없음
+                  <div className="flex items-center gap-3" id={minorAge(uid) !== null ? `minor-${uid}` : undefined}>
                     {/* 얼굴 사진 (눌러서 크게) + 오른쪽 아래 상태 점 */}
                     <span className="relative shrink-0">
                       <Avatar id={uid} name={u?.name ?? '?'} photoAt={u?.photo_at} size="lg" />
@@ -695,6 +782,12 @@ export default async function AttTab({
                         <Link href={`/admin/jobs/${job.id}?tab=docs#unsigned`} className="badge mt-1 bg-rose-50 text-rose-600 transition active:scale-95" data-att-unsigned>
                           <Icon name="pen" /> 서명 안 함
                         </Link>
+                      )}
+                      {/* ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 배지 (이날 근무에 제한이 걸리면 빨강, 아니면 노랑 · 위 '만 18세 미만' 칸과 같은 기준) — 예전: 없음 */}
+                      {minorAge(uid) !== null && (
+                        <span className={`badge mt-1 ml-1 ${minorLimits.length ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`} data-att-minor-badge>
+                          만 {minorAge(uid)}세
+                        </span>
                       )}
                     </div>
                     <span className={`badge shrink-0 ${status.cls}`}>{status.label}</span>
@@ -1044,12 +1137,18 @@ export default async function AttTab({
                   (!!a && !!pay && pay.afterMin >= OT_ASK_MIN && !a.paid && a.ot_status !== 'agreed' && a.ot_status !== 'rejected')
                 return (
                   <details open={needs} className="group" data-att-fold>
-                    <summary className="flex cursor-pointer list-none items-center gap-2.5 before:hidden [&::-webkit-details-marker]:hidden">
+                    {/* ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만이면 id="minor-…"(위 이름 칩이 가리키는 곳) + '만 n세' 배지 (접힌 한 줄에도) — 예전: 없음 */}
+                    <summary className="flex cursor-pointer list-none items-center gap-2.5 before:hidden [&::-webkit-details-marker]:hidden" id={minorAge(uid) !== null ? `minor-${uid}` : undefined}>
                       <Avatar id={uid} name={u?.name ?? '?'} photoAt={u?.photo_at} size="md" zoom={false} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-bold">{u?.name ?? '알 수 없음'}</span>
                         <span className="block truncate text-xs text-mute tabular-nums">{[posOf(uid), when].filter(Boolean).join(' · ') || '\u00a0'}</span>
                       </span>
+                      {minorAge(uid) !== null && (
+                        <span className={`badge shrink-0 ${minorLimits.length ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`} data-att-minor-badge>
+                          만 {minorAge(uid)}세
+                        </span>
+                      )}
                       <span className={`badge shrink-0 ${status.cls}`}>{status.label}</span>
                       <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-mute transition group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
                         <path d="M6 9l6 6 6-6" />
