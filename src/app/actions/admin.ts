@@ -2310,6 +2310,11 @@ export async function saveTemplate(id: string | null, _: FormState, form: FormDa
     id = created.id
   }
   revalidatePath('/admin/docs')
+  // ✏️ 정기 개선 2026-12-09 14:35: 공고 서류 탭의 '고치기'로 왔으면 그 공고 서류 탭으로 돌아감 (이 회사 공고일 때만 · 아니면 예전처럼 서식 화면) · 새로 추가
+  const backJob = str(form, 'job', 40)
+  if (backJob && isUuid(backJob) && (await companyRow(admin, 'jobs', backJob, 'id, company_id'))) {
+    redirect(`/admin/jobs/${backJob}?tab=docs&m=${encodeURIComponent('서식을 고쳤어요. 서명 기다리는 서류와 앞으로 보내는 서류에 들어가요.')}`)
+  }
   redirect(`/admin/docs/${id}?m=${encodeURIComponent('저장했습니다. 이미 서명된 서류는 서명 당시 내용 그대로 보관됩니다.')}`)
 }
 

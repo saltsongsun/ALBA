@@ -31,6 +31,7 @@ export default function DocsTab({
   lastNudge = null,
   company = '',
   missing = [],
+  gaps = [],
   changes = new Map(),
   flashKey = '',
   worked = new Set(),
@@ -47,6 +48,8 @@ export default function DocsTab({
   company?: string
   /** 계약서에 들어갈 회사 정보 중 빈 것 (회사 설정 순서 · 종이·앱 계약서만) */
   missing?: readonly { key: string; label: string }[]
+  /** ✏️ 정기 개선 2026-12-09 14:35: 이 공고가 앱으로 받는 계약서(근로·용역) 서식에 빠진 꼭 넣을 칸 (서식마다 · 새로 추가) */
+  gaps?: readonly { id: string; kind: string; missing: string[] }[]
   /** 근무자마다 이 공고로 마지막에 보낸 '🔔 일정 변경' 알림 (우리 회사 문의함) */
   changes?: Map<string, { at: string; body: string }>
   /** 화면 위 안내 글(m) — 바뀌면 '서명 안 한' 칸 번쩍을 다시 */
@@ -96,6 +99,11 @@ export default function DocsTab({
   // 보낼 때가 지났는데(마감함·근무 전날 저녁 지남) 아직 서류가 없는 확정자: 저녁 작업이 놓쳤을 때 — 바로 보내게
   const waitingDocs = noDoc
   const missingLabels = missing.map((m) => m.label).join(' · ')
+  // ✏️ 정기 개선 2026-12-09 14:35: 서식에 꼭 넣을 칸이 빠졌으면 '고치기' (끝나지 않은 공고 · 아직 서명 받을 서류가 있거나 더 보낼 수 있을 때만)
+  // 서명 전 서류는 열 때 지금 서식으로 그려져서, 고치면 기다리는 서류에도 들어감 · 이미 서명한 서류는 그대로 · 새로 추가
+  const pendingDocs = live.filter((d) => d.status === 'pending').length
+  const showGaps =
+    gaps.length > 0 && !['done', 'cancelled'].includes(job.status) && job.end_date >= kstDate() && (pendingDocs > 0 || noDoc > 0 || job.status === 'open' || live.length === 0)
 
   return (
     <div className="space-y-4">
@@ -117,6 +125,30 @@ export default function DocsTab({
           <span className="shrink-0 font-bold whitespace-nowrap">채우기 ›</span>
         </Link>
       )}
+      {/* ✏️ 정기 개선 2026-12-09 14:35: 계약서 서식에 꼭 넣을 칸(기간·시간·휴게·임금·지급일·장소·업무 / 용역: 기간·업무·대금·지급일)이 빠졌을 때 — 누르면 서식의 빠진 칸 상자로 (저장하면 이 탭으로 돌아옴) · 새로 추가 */}
+      {showGaps &&
+        gaps.slice(0, 2).map((g) => {
+          const few = g.missing.length <= 2
+          const name = g.kind === 'service' ? '용역계약서' : '근로계약서'
+          return (
+            <Link
+              key={g.id}
+              href={`/admin/docs/${g.id}?job=${job.id}&need=1`}
+              className="flex animate-pop items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200/70 transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none motion-reduce:transition-none"
+              data-tpl-gap={g.id}
+            >
+              <span className="min-w-0 flex-1">
+                <b className="block truncate" title={`${name} 서식에 없는 칸: ${g.missing.join(', ')}`} data-tpl-gap-head>
+                  {few ? `서식에 ${g.missing.join('·')} 칸이 없어요` : `서식에 꼭 넣을 칸 ${g.missing.length}개가 없어요`}
+                </b>
+                <span className="block text-xs text-pretty text-amber-800" data-tpl-gap-sub>
+                  {name} · {few ? (pendingDocs > 0 ? '고치면 서명 기다리는 서류에도 들어가요' : '보내기 전에 고치면 계약서에 들어가요') : g.missing.join('·')}
+                </span>
+              </span>
+              <span className="shrink-0 font-bold whitespace-nowrap">고치기 ›</span>
+            </Link>
+          )
+        })}
       {outside && (
         <>
         <section className="card space-y-3 p-4">

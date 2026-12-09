@@ -16,7 +16,8 @@ import { FormMessage, keepInputs, SubmitButton } from './ui'
 import UnsavedBar from './UnsavedBar'
 import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: 집결 칸으로 오면 가운데로·테두리 (기존 부품)
 
-type Tpl = { id: string; title: string; kind: string; is_default: boolean }
+// ✏️ 정기 개선 2026-12-09 14:35: gaps — 서식에 빠진 꼭 넣을 칸 이름 (근로·용역계약서만 · 서버가 계산) · 예전: gaps 없음
+type Tpl = { id: string; title: string; kind: string; is_default: boolean; gaps?: string[] }
 
 // 자주 쓰는 근무 조건 (누르면 바로 한 줄 추가, 회색 글씨는 예시)
 const CONDITION_PRESETS: { label: string; hint: string }[] = [
@@ -215,13 +216,26 @@ function Field({ label, children, hint, warn, className = '' }: { label: string;
   )
 }
 
-function Check({ name, value, label, defaultChecked, hint }: { name: string; value?: string; label: string; defaultChecked?: boolean; hint?: string }) {
+// ✏️ 정기 개선 2026-12-09 14:35: warn — 노란 한 줄 (서식에 꼭 넣을 칸이 빠졌을 때) · 예전: warn 없음
+function Check({ name, value, label, defaultChecked, hint, warn }: { name: string; value?: string; label: string; defaultChecked?: boolean; hint?: string; warn?: string }) {
   return (
     <label className="flex items-start gap-2.5">
       <input type="checkbox" name={name} value={value} defaultChecked={defaultChecked} className="mt-0.5 size-5 shrink-0 accent-brand-600" />
-      <span className="text-sm">
+      <span className="min-w-0 text-sm">
         <span className="font-semibold">{label}</span>
         {hint && <span className="block text-xs text-mute">{hint}</span>}
+        {warn && (
+          <span className="block text-xs font-semibold break-keep text-amber-700" data-tpl-gap-warn={value}>
+            {/* ' · ' 뒤(어디서 고치는지)는 한 덩어리로 줄바꿈 (360px에서 '서류 / 메뉴에서'처럼 갈라지지 않게) */}
+            {warn.split(' · ')[0]}
+            {warn.includes(' · ') && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">{warn.split(' · ').slice(1).join(' · ')}</span>
+              </>
+            )}
+          </span>
+        )}
       </span>
     </label>
   )
@@ -1101,6 +1115,12 @@ export default function JobForm({
                 value={t.id}
                 label={contractMethod !== 'app' && t.kind === 'contract' ? `${t.title} (${CONTRACT_TEXT[contractMethod]}로 받으므로 앱에선 안 받음)` : t.title}
                 defaultChecked={fresh >= 0 ? (audience === 'expert' ? t.kind === 'service' : t.is_default || t.kind === 'contract') : job ? job.required_docs.includes(t.id) : t.is_default}
+                // ✏️ 정기 개선 2026-12-09 14:35: 앱으로 받는 계약서인데 꼭 넣을 칸이 빠졌으면 노란 한 줄 (고치는 곳은 서류 메뉴 · 쓰던 공고를 잃지 않게 링크 없음) · 새로 추가
+                warn={
+                  t.gaps?.length && (t.kind === 'service' || contractMethod === 'app')
+                    ? `! 서식에 ${t.gaps.length <= 3 ? `${t.gaps.join('·')} 칸이` : `꼭 넣을 칸 ${t.gaps.length}개가`} 없어요 · 서류 메뉴에서 고쳐요`
+                    : undefined
+                }
               />
             </div>
           )

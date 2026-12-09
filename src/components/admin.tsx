@@ -309,6 +309,35 @@ export function TemplateEditor({ tpl }: { tpl: DocTemplate | null }) {
     setNoFocus(0)
     setPopped((p) => ({ key, n: (p?.n ?? 0) + 1 }))
   }
+  /**
+   * ✏️ 정기 개선 2026-12-09 14:35: 공고 서류 탭의 '서식에 … 칸이 없어요 · 고치기'로 왔을 때 (?job=공고&need=1) — 새로 추가
+   * 빠진 칸 상자로 내려가 테두리 한 번 (화면이 자리 잡은 뒤 0.12초 · 움직임 줄이기면 바로·테두리 없음)
+   * 저장하면 그 공고 서류 탭으로 돌아감 (서버가 이 회사 공고인지 다시 확인)
+   */
+  const [fromJob, setFromJob] = useState<string | null>(null)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const j = q.get('job')
+    if (j && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(j)) setFromJob(j)
+    if (q.get('need') !== '1') return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    let t2: ReturnType<typeof setTimeout> | undefined
+    let t3: ReturnType<typeof setTimeout> | undefined
+    const t1 = setTimeout(() => {
+      const el = document.querySelector<HTMLElement>('[data-tpl-needs="missing"]')
+      if (!el) return
+      el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+      el.setAttribute('data-need-land', '')
+      if (reduce) return
+      t2 = setTimeout(() => el.setAttribute('data-filled', ''), 300)
+      t3 = setTimeout(() => el.removeAttribute('data-filled'), 700)
+    }, 120)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+      clearTimeout(t3)
+    }
+  }, [])
   const switchMode = (m: 'items' | 'text') => {
     if (m === mode) return
     if (m === 'text') setRaw(serializeDoc(model))
@@ -318,6 +347,16 @@ export function TemplateEditor({ tpl }: { tpl: DocTemplate | null }) {
   return (
     <form action={action} onReset={keepInputs} className="grid gap-4 lg:grid-cols-2">
       <div className="space-y-3">
+        {/* ✏️ 정기 개선 2026-12-09 14:35: 공고 서류 탭에서 왔으면 저장 뒤 돌아간다고 한 줄 + 저장 안 하고 돌아가기 (0.25초 올라옴 · 움직임 줄이기면 바로) · 새로 추가 */}
+        {fromJob && (
+          <p className="flex animate-[rise_0.25s_ease-out_both] items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 motion-reduce:animate-none" data-tpl-from-job>
+            <input type="hidden" name="job" value={fromJob} />
+            <span className="min-w-0 flex-1 break-keep">저장하면 공고 서류 탭으로 돌아가요</span>
+            <Link href={`/admin/jobs/${fromJob}?tab=docs`} className="tap shrink-0 underline underline-offset-2" data-tpl-back-job>
+              그냥 돌아가기
+            </Link>
+          </p>
+        )}
         <div className="card space-y-3">
           {/* 두 칸에 이름표 (전엔 이름 칸과 종류 칸이 둘 다 '근로계약서'라 무엇인지 헷갈림 · 정기 개선 2026-11-24 07:35) */}
           <div className="grid grid-cols-[1fr_auto] gap-3">

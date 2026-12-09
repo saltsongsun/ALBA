@@ -23,14 +23,14 @@ import OtherCompanyJob from '@/components/OtherCompanyJob'
 import { db, must } from '@/lib/db'
 import { withWeeklyPay } from '@/lib/weekly'
 import { workOver } from '@/lib/pay'
-import { recruitText, scheduleText } from '@/lib/docs'
+import { recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 14:35: templateNeeds 추가 · 예전: recruitText, scheduleText
 import { requireAdmin, siteOrigin } from '@/lib/session'
 import { dateList, fmtDate, fmtDateRange, kstDate, kstDateTime, kstTime } from '@/lib/time'
 import { jobPhase } from '@/lib/jobPhase'
 import { isComing, SIGN_NUDGE, SIGNAL } from '@/lib/signals'
 import { lastChangesByWorker, lastNudge, lastNudgeAt, nudgeAgo } from '@/lib/nudge'
 import { phoneFmt } from '@/lib/format'
-import type { Application, Attendance, Job, SignedDoc, MemberType } from '@/lib/types'
+import type { Application, Attendance, DocKind, Job, SignedDoc, MemberType } from '@/lib/types' // ✏️ 정기 개선 2026-12-09 14:35: DocKind 추가
 import { isDate, isUuid } from '@/lib/validate'
 import AppsTab from './AppsTab'
 import AttTab from './AttTab'
@@ -122,7 +122,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
       .eq('job_id', id)
       .order('created_at')
       .then((r) => must(r) as Pick<SignedDoc, 'id' | 'user_id' | 'template_id' | 'title' | 'status' | 'signed_at' | 'created_at'>[]),
-    db().from('doc_templates').select('id, title, kind').eq('company_id', admin.companyId).then((r) => must(r) as { id: string; title: string; kind: string }[]),
+    // ✏️ 정기 개선 2026-12-09 14:35: body도 읽음 (서식에 꼭 넣을 칸이 빠졌는지 서류 탭에 알림) · 예전: select('id, title, kind')
+    db().from('doc_templates').select('id, title, kind, body').eq('company_id', admin.companyId).then((r) => must(r) as { id: string; title: string; kind: string; body: string }[]),
     // 내가 이 공고 근무자들에게 매긴 별점 (출퇴근 화면의 빠른 평가)
     db()
       .from('worker_ratings')
@@ -144,6 +145,11 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   // 확인 전 회사에는 '본 가입자' 이름을 보여 주지 않음 (공고를 미끼로 회원 이름을 모으지 못하게)
   // 근로계약서를 종이·다른 서비스로 받으면 앱 서명 서류에서 계약서 서식은 뺌
   const templates = allTemplates.filter((t) => job.required_docs.includes(t.id) && (job.contract_method === 'app' || t.kind !== 'contract'))
+  // ✏️ 정기 개선 2026-12-09 14:35: 이 공고가 앱으로 받는 계약서(근로·용역) 서식 중 꼭 넣을 칸이 빠진 것 (서류 탭 안내 · 이 회사 서식만) · 새로 추가
+  const tplGaps = templates
+    .filter((t) => t.kind === 'contract' || t.kind === 'service')
+    .map((t) => ({ id: t.id, kind: t.kind, missing: templateNeeds(t.kind as DocKind, t.body ?? '').missing.map((m) => m.label) }))
+    .filter((g) => g.missing.length > 0)
   const today = kstDate()
   // 이 공고를 복사해 갈 수 있는 내 다른 회사 (대표·관리자로 있는 곳만 · 최고 관리자 권한으로만 보이는 회사는 빼고)
   const copyTo = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
@@ -648,7 +654,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           <PayTab company={admin.companyName} job={job} atts={atts} users={users} origin={origin} filesOpen={payFilesOpen} filesLeft={payFilesLeft} peekUser={typeof sp.acc === 'string' && isUuid(sp.acc) ? sp.acc : undefined} />
         ))}
       {/* worked: 이 공고에 출근 기록이 있는 사람 (서명 안 하고 일한 사람을 서류 탭에서 빨갛게 — 정기 개선 2026-11-23 20:35) */}
-      {tab === 'docs' && <DocsTab company={admin.companyName} job={job} approved={approved} docs={docs} templates={templates} users={users} origin={origin} lastNudge={lastSignNudge} missing={docsMissing} changes={docChanges} flashKey={typeof sp.m === 'string' ? sp.m : ''} worked={new Set(atts.map((a) => a.user_id))} />}
+      {tab === 'docs' && <DocsTab company={admin.companyName} job={job} approved={approved} docs={docs} templates={templates} users={users} origin={origin} lastNudge={lastSignNudge} missing={docsMissing} gaps={tplGaps} changes={docChanges} flashKey={typeof sp.m === 'string' ? sp.m : ''} worked={new Set(atts.map((a) => a.user_id))} />}
     </div>
   )
 }

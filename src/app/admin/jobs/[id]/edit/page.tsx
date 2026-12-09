@@ -7,6 +7,7 @@ import OtherCompanyJob from '@/components/OtherCompanyJob'
 import { getSettings } from '@/lib/data'
 import { companyJob, jobInMyOtherCompany } from '@/lib/company'
 import { db, must } from '@/lib/db'
+import { withTplGaps } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 14:35: 서식에 빠진 꼭 넣을 칸 (새로 추가)
 import { contactLabel } from '@/lib/format'
 import { otherCompanyContracts } from '@/lib/otherTemplates'
 import { requireAdmin } from '@/lib/session'
@@ -24,9 +25,10 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
     getSettings(admin.companyId),
     db()
       .from('doc_templates')
-      .select('id, title, kind, is_default, active').eq('company_id', admin.companyId)
+      // ✏️ 정기 개선 2026-12-09 14:35: body도 읽어 빠진 꼭 넣을 칸(gaps)만 넘김 (글 전체는 화면에 안 보냄) · 예전: select('id, title, kind, is_default, active')
+      .select('id, title, kind, is_default, active, body').eq('company_id', admin.companyId)
       .order('created_at')
-      .then((r) => must(r) as { id: string; title: string; kind: string; is_default: boolean; active: boolean }[]),
+      .then((r) => withTplGaps(must(r) as { id: string; title: string; kind: string; is_default: boolean; active: boolean; body: string }[])),
     // 지금 확정된 인원 (모집 인원을 그보다 적게 고치면 바로 알려 줌)
     db()
       .from('applications')

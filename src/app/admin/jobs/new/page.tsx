@@ -10,6 +10,7 @@ import { importJobFromCompany } from '@/app/actions/admin'
 import { fmtDate } from '@/lib/time'
 import { getSettings, hasSeal } from '@/lib/data'
 import { db, must } from '@/lib/db'
+import { withTplGaps } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 14:35: 서식에 빠진 꼭 넣을 칸 (새로 추가)
 import { contactLabel } from '@/lib/format'
 import { requireAdmin } from '@/lib/session'
 import { otherCompanyContracts } from '@/lib/otherTemplates'
@@ -28,10 +29,11 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
     hasSeal(admin.companyId),
     db()
       .from('doc_templates')
-      .select('id, title, kind, is_default').eq('company_id', admin.companyId)
+      // ✏️ 정기 개선 2026-12-09 14:35: body도 읽어 빠진 꼭 넣을 칸(gaps)만 넘김 (글 전체는 화면에 안 보냄) · 예전: select('id, title, kind, is_default')
+      .select('id, title, kind, is_default, body').eq('company_id', admin.companyId)
       .eq('active', true)
       .order('created_at')
-      .then((r) => must(r) as { id: string; title: string; kind: string; is_default: boolean }[]),
+      .then((r) => withTplGaps(must(r) as { id: string; title: string; kind: string; is_default: boolean; body: string }[])),
     // 이 회사가 지난 공고에 쓴 장소·지급일 안내·현장 담당자·추가 조건 (다시 치지 않고 눌러서 넣게 · 못 읽어도 등록은 그대로)
     db()
       .from('jobs')

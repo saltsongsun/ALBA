@@ -189,3 +189,11 @@ export function insertTemplateLine(body: string, line: string, near: RegExp | nu
   ls.splice(at, 0, text)
   return ls.join('\n')
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-09 14:35: 서식 목록에 빠진 꼭 넣을 칸 이름(gaps)만 붙이고 글(body)은 뺌 — 새로 추가
+ * (공고 쓰기·고치기 화면에서 '서식에 휴게·지급일 칸이 없어요' 한 줄 · 글 전체를 화면으로 보내지 않게)
+ */
+export function withTplGaps<T extends { kind: string; body: string | null }>(rows: T[]): (Omit<T, 'body'> & { gaps: string[] })[] {
+  return rows.map(({ body, ...t }) => ({ ...t, gaps: templateNeeds(t.kind as DocKind, body ?? '').missing.map((m) => m.label) }))
+}
