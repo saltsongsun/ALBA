@@ -20,6 +20,7 @@ import CareerEditor from './CareerEditor'
 import SignupProgress from './SignupProgress'
 import { MEMBER_TYPES, SPECIALTIES } from '@/lib/members'
 import { parseRrn, weakPin } from '@/lib/validate'
+import { ageOn, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-10 03:35: 주민번호로 읽은 생년월일이 오늘보다 뒤인지 · 만 나이 (예전: 없음)
 import { onAccountPaste } from './accountPaste'
 import { phoneFmt } from '@/lib/format'
 import type { MemberType } from '@/lib/types'
@@ -380,7 +381,8 @@ function birthCandidates(rrn1: string, rrn2: string): string[] {
   return [`19${yy}-${md}`, `20${yy}-${md}`]
 }
 
-type RrnHint = { ok: boolean; text: string; at?: 'rrn1' | 'rrn2' }
+// ✏️ 정기 개선 2026-12-10 03:35: sub(틀렸을 때 고치는 법 한 줄) · warn(맞지만 다시 볼 만한 것) · age(만 나이) 더함 — 예전: { ok, text, at }만
+type RrnHint = { ok: boolean; text: string; at?: 'rrn1' | 'rrn2'; sub?: string; warn?: string; age?: number }
 
 /** 날짜로 맞는지 (YYMMDD + 세기) */
 function realDate(yymmdd: string, century: number): boolean {
@@ -406,7 +408,17 @@ function rrnHint(r1: string, r2: string, done: boolean): RrnHint | null {
   const p = parseRrn(r1 + r2)
   if (!p) return { ok: false, text: '주민등록번호를 다시 확인해 주세요', at: 'rrn1' }
   const [y, m, d] = p.birthDate.split('-').map(Number)
-  return { ok: true, text: `${y}년 ${m}월 ${d}일생` }
+  // ✏️ 정기 개선 2026-12-10 03:35: 뒷자리 첫 숫자를 잘못 넣어 세기가 바뀐 경우를 바로 알려 줌 (예전: 날짜로 맞으면 늘 ✓)
+  //   · 오늘보다 뒤(예: 1999년생이 3을 넣어 2099년) → 틀림 (가입 전에 그 칸으로 · 서버 규칙은 그대로)
+  //   · 만 90세 이상인데 2000년대로 읽으면 말이 되는 경우(예: 2005년생이 1을 넣어 1905년) → ✓는 두고 한 줄 더 (막지 않음)
+  const today = kstDate()
+  const foreign = g >= 5
+  if (p.birthDate > today)
+    return { ok: false, text: `${y}년생으로 읽혀요 · 오늘보다 뒤예요`, sub: `1900년대생이면 뒷자리 첫 숫자가 ${foreign ? '5·6' : '1·2'}예요`, at: 'rrn2' }
+  const age = ageOn(p.birthDate, today)
+  const alt = `20${r1.slice(0, 2)}-${r1.slice(2, 4)}-${r1.slice(4, 6)}`
+  const warn = age >= 90 && [1, 2, 5, 6].includes(g) && alt <= today ? `만 ${age}세가 맞나요? 2000년대생이면 뒷자리 첫 숫자가 ${foreign ? '7·8' : '3·4'}예요` : undefined
+  return { ok: true, text: `${y}년 ${m}월 ${d}일생`, warn, age }
 }
 
 /**
@@ -414,7 +426,8 @@ function rrnHint(r1: string, r2: string, done: boolean): RrnHint | null {
  * 틀린 곳을 '가입하기' 전에 그 칸 아래에서 바로 알려 주고, 그래도 틀린 채 누르면 서버로 보내지 않고 그 칸으로
  * (인사이트: '주민등록번호 13자리를 정확히 입력해 주세요'를 가입을 누른 뒤에야 보고 같은 칸을 여러 번 누름)
  */
-function RrnFields({ note }: { note: string }) {
+// ✏️ 정기 개선 2026-12-10 03:35: minor — 아르바이트(근로자)로 일할 사람이면 만 18세 미만일 때 필요한 서류를 미리 한 줄 (예전: 없음 · 전문가·업체 가입은 안 보임)
+function RrnFields({ note, minor = false }: { note: string; minor?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const [hint, setHint] = useState<RrnHint | null>(null)
   useEffect(() => {
@@ -448,7 +461,10 @@ function RrnFields({ note }: { note: string }) {
       e.preventDefault()
       const el = input(h.at ?? 'rrn1')
       el?.focus({ preventScroll: true })
-      el?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+      el?.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+      // ✏️ 정기 개선 2026-12-10 03:35: 틀린 칸을 좌우로 0.25초 살짝 흔들어 어디인지 바로 보이게 (움직임 줄이기면 없음 · 예전: 테두리만)
+      if (!still) el?.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }], { duration: 250, delay: 150, easing: 'ease-out' })
     }
     form.addEventListener('input', onInput)
     form.addEventListener('focusout', onLeave)
@@ -500,8 +516,41 @@ function RrnFields({ note }: { note: string }) {
         data-rrn-hint={hint ? (hint.ok ? 'ok' : 'bad') : 'note'}
         className={hint ? `mt-1.5 text-xs font-semibold ${hint.ok ? 'text-emerald-700' : 'text-amber-700'}` : 'hint'}
       >
-        {hint ? (hint.ok ? `✓ ${hint.text} · 암호화해서 보관해요` : hint.text) : note}
+        {/* ✏️ 정기 개선 2026-12-10 03:35: 맞는 순간 ✓ 줄이 0.25초 톡 튀어 나옴 (움직임 줄이기면 없음 · 예전: 글자만 바뀜) — 글은 그대로 */}
+        {hint ? (
+          hint.ok ? (
+            <span key={hint.text} className="inline-block animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">
+              ✓ {hint.text} · 암호화해서 보관해요
+            </span>
+          ) : (
+            hint.text
+          )
+        ) : (
+          note
+        )}
       </p>
+      {/* ✏️ 정기 개선 2026-12-10 03:35: 한 줄 더 — 틀렸을 때 고치는 법 · 만 90세 이상 다시 보기 · 만 18세 미만 서류 (예전: 없음 · 위 한 줄은 그대로) */}
+      {hint && (hint.sub || hint.warn || (minor && hint.ok && hint.age != null && hint.age < 18)) && (
+        <div key={`${hint.ok}-${hint.text}`} data-rrn-more aria-live="polite" className="mt-1 grid gap-1 animate-[slide-down_0.2s_ease-out_both] motion-reduce:animate-none">
+          {hint.sub && <p className="text-xs break-keep text-mute">{hint.sub}</p>}
+          {hint.warn && (
+            <p data-rrn-warn className="text-xs font-semibold break-keep text-amber-700">
+              {hint.warn}
+            </p>
+          )}
+          {minor && hint.ok && hint.age != null && hint.age < 18 && (
+            <p data-rrn-minor={hint.age < 15 ? 'under15' : 'minor'} className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs break-keep text-amber-800">
+              <span aria-hidden className="shrink-0">🧾</span>
+              <span>
+                <b className="font-bold">만 {hint.age}세</b>
+                {' · '}
+                {hint.age < 15 ? '일할 때 친권자 동의서와 취직인허증이 필요해요' : '일할 때 친권자 동의서가 필요해요'}
+                <span className="block font-normal text-amber-700 opacity-80">가족관계증명서와 함께 일하는 회사에 내요</span>
+              </span>
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -723,7 +772,7 @@ export function SignupForm({ next, type }: { next: string; type: MemberType }) {
             <input id="name" name="name" className="input" autoComplete="name" placeholder="홍길동" required />
           </div>
           <PhotoField />
-          <RrnFields note={`${pro ? '용역 대금의 사업소득(3.3%) 신고에 필요해요.' : '임금 지급 시 세금·보험 신고에 필요해요.'} 암호화해서 보관해요.`} />
+          <RrnFields note={`${pro ? '용역 대금의 사업소득(3.3%) 신고에 필요해요.' : '임금 지급 시 세금·보험 신고에 필요해요.'} 암호화해서 보관해요.`} minor={!pro} /* ✏️ 정기 개선 2026-12-10 03:35: 알바(근로자) 가입이면 미성년 서류 안내 (예전: 없음) */ />
           <div>
             <label className="label" htmlFor="phone">
               휴대폰 번호
@@ -1186,7 +1235,7 @@ export function WorkerIdentityForm() {
         <p className="font-bold">처음 한 번 근무자 정보를 넣어 주세요</p>
         <p className="text-sm text-sub">관리자 계정 그대로 다른 회사에서 일할 수 있어요 · 근로계약과 신고에 필요해요</p>
       </div>
-      <RrnFields note="암호화해서 보관하고, 지원·근무하는 회사만 신고용으로 봐요" />
+      <RrnFields note="암호화해서 보관하고, 지원·근무하는 회사만 신고용으로 봐요" minor /* ✏️ 정기 개선 2026-12-10 03:35: 미성년 서류 안내 (예전: 없음) */ />
       <div className="space-y-3 text-sm">
         <label className="flex items-start gap-2.5">
           <input type="checkbox" name="agree_third" className="mt-0.5 size-5 shrink-0 accent-brand-600" required />
