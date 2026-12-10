@@ -504,6 +504,33 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       )
     : Promise.resolve([])
   noticeUnreadP.catch(() => {})
+  // ✏️ 정기 개선 2026-12-10 21:35: 오늘·내일 근무가 있는 공고를 고쳐 보낸 마지막 '🔔 일정 변경'을 아직 안 읽은 확정자 — 새로 추가
+  //   (바뀐 장소·시간을 모른 채 현장에 오지 않게 · 누르면 공고 화면 '일정 변경 확인' 칸으로 · 이 회사 문의함·이 공고 것만 (lastNudge가 company_id·job_id로 좁힘)
+  //    · 지금 확정자만 셈 · 근무가 다 끝난 날은 빼고 · 오늘 근무가 이미 끝났으면 내일 근무로 · 못 읽으면 줄 없음)
+  const changeJobs = noticeJobs.filter((j) => !workOver(j, j.end_date))
+  const changeUnreadP: Promise<{ id: string; title: string; n: number; today: boolean }[]> = changeJobs.length
+    ? Promise.all([
+        db()
+          .from('applications')
+          .select('job_id, user_id')
+          .eq('company_id', admin.companyId)
+          .in('job_id', changeJobs.map((j) => j.id))
+          .eq('status', 'approved')
+          .then((r) => new Set(((r.data ?? []) as { job_id: string; user_id: string }[]).map((a) => `${a.job_id}|${a.user_id}`))),
+        Promise.all(changeJobs.map((j) => lastNudge(admin.companyId, j.id, SIGNAL.change).catch(() => null))),
+      ]).then(
+        ([ok, lasts]) =>
+          changeJobs
+            .map((j, i) => {
+              const todayLive = covers(j, today) && !workOver(j, today)
+              return { id: j.id, title: j.title, today: todayLive, day: todayLive || covers(j, tomorrow), n: (lasts[i]?.to ?? []).filter((t) => !t.read && ok.has(`${j.id}|${t.uid}`)).length }
+            })
+            .filter((x) => x.day && x.n > 0)
+            .map(({ id, title, n, today }) => ({ id, title, n, today })),
+        () => [],
+      )
+    : Promise.resolve([])
+  changeUnreadP.catch(() => {})
   // ✏️ 정기 개선 2026-12-09 17:35: 진행·예정 공고가 앱으로 받는 계약서(근로·용역) 서식에 꼭 넣을 칸(기간·시간·휴게·임금·지급일·장소·업무 / 용역: 기간·업무·대금·지급일)이 빠졌으면 '확인할 일'에 서식마다 한 줄 — 새로 추가
   //   (공고 서류 탭 '서식에 … 칸이 없어요'와 같은 기준 · 이 회사 서식만 · 근무가 다 끝난 공고·마감했는데 확정자 없는 공고는 빼고 · 서식 글은 화면으로 보내지 않고 빠진 칸 이름만 · 못 읽으면 줄 없음)
   const gapJobs = activeJobs.filter((j) => (j.required_docs?.length ?? 0) > 0 && !workOver(j, j.end_date) && (j.status === 'open' || (counts[j.id] ?? 0) > 0))
@@ -635,7 +662,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   ])])
   const comingBy = await comingP
   // ✏️ 정기 개선 2026-12-09 17:35: tplGaps 추가 · 예전: const [lapsedJobs, noticeUnread] = await Promise.all([lapsedP, noticeUnreadP])
-  const [lapsedJobs, noticeUnread, tplGaps] = await Promise.all([lapsedP, noticeUnreadP, tplGapP])
+  // ✏️ 정기 개선 2026-12-10 21:35: changeUnread 추가 · 예전: const [lapsedJobs, noticeUnread, tplGaps] = await Promise.all([lapsedP, noticeUnreadP, tplGapP])
+  const [lapsedJobs, noticeUnread, tplGaps, changeUnread] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP])
   const arrived = new Set(todayAtts.map((a) => `${a.job_id}|${a.user_id}`))
   const arriveMsgs = fieldMsgs.filter((m) => signalOf(m.body) === 'arrive')
   // 오늘 '늦어요'(도착 예정 시각) · '현장인데 위치 확인이 안 돼요'를 보낸 사람: 가장 최근 것 하나 (이 회사 · 오늘 행사 문의함에서만)
@@ -840,6 +868,16 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         tone: covers(j, today) ? 'text-rose-600' : 'text-amber-700',
         sub: j.title,
       })),
+    // ✏️ 정기 개선 2026-12-10 21:35: 공고를 고친 뒤 보낸 '🔔 일정 변경'을 안 읽은 확정자 — 누르면 공고 화면 '일정 변경 확인' 칸 (전화·문자) — 새로 추가
+    ...changeUnread.map((j) => ({
+      key: `change-${j.id}`,
+      icon: 'bell' as const,
+      text: `일정 변경 안 읽음 · ${j.today ? '오늘' : '내일'} 근무`,
+      n: j.n,
+      href: `/admin/jobs/${j.id}#change-reads`,
+      tone: j.today ? 'text-rose-600' : 'text-amber-700',
+      sub: j.title,
+    })),
     ...noticeUnread.map((j) => ({
       key: `notice-${j.id}`,
       icon: 'megaphone' as const,

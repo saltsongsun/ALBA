@@ -41,6 +41,11 @@ import { ROSTER_MINUTES, rosterUnlockedFor } from '@/lib/rosterLock'
 import JobViewStats from '@/components/JobViewStats'
 import ViewerInvite from '@/components/ViewerInvite'
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-02 10:36
+// ✏️ 정기 개선 2026-12-10 21:35: '일정 변경 확인 n/m' 칸 · 바뀐 것 읽기 · 문자 머리 · 급여 줄 짧게 — 새로 추가
+import ChangeReads from '@/components/ChangeReads'
+import { parseChanges } from '@/lib/signals'
+import { smsHead } from '@/lib/format'
+import { payShort } from '@/components/NoticeAck'
 import { memberViewers, viewStats } from '@/lib/views'
 
 export const metadata: Metadata = { title: '공고 관리' }
@@ -209,6 +214,20 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
         return { n, to, unread, pushOn: unread.length ? await pushEnabledIds(unread) : new Set<string>() }
       })
     : Promise.resolve({ n: null, to: [] as { uid: string; read: boolean }[], unread: [] as string[], pushOn: new Set<string>() })
+  // ✏️ 정기 개선 2026-12-10 21:35: 마지막 '🔔 일정 변경' 알림을 지금 확정자 중 몇 명이 확인했는지 · 안 읽은 사람 중 알림을 꺼 둔 사람 — 새로 추가
+  //   (우리 회사 문의함 · 이 공고 것만 — lastNudge가 company_id·job_id로 좁힘 · 근무가 다 끝났거나 끝낸·취소한·임시저장 공고는 안 읽음 · 못 읽으면 칸 없음)
+  const changeReadP =
+    approved.length > 0 && ['open', 'closed'].includes(job.status) && job.end_date >= today && !workOver(job, job.end_date)
+      ? lastNudge(admin.companyId, job.id, SIGNAL.change).then(
+          async (n) => {
+            const to = (n?.to ?? []).filter((t) => approvedIds.has(t.uid))
+            const unread = to.filter((t) => !t.read).map((t) => t.uid)
+            return n && to.length ? { n, to, unread, pushOn: unread.length ? await pushEnabledIds(unread).catch(() => new Set<string>(unread)) : new Set<string>() } : null
+          },
+          () => null,
+        )
+      : Promise.resolve(null)
+  changeReadP.catch(() => {})
   // 아직 근무 기록이 없고 끝나지 않은 행사만 '행사 취소' 가능
   const canCancel = !['done', 'cancelled', 'draft'].includes(job.status) && job.end_date >= today && atts.length === 0
   // 공고 지급총액 (세전 · 정산 탭과 같은 계산)
@@ -275,6 +294,28 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
     comingP,
   ])
   const users = new Map<string, WorkerLite>([...apps.map((a) => [a.user_id, a.user] as const), ...extraUsers.map((u) => [u.id, u] as const)])
+  // ✏️ 정기 개선 2026-12-10 21:35: '일정 변경 확인 n/m' 칸 (위에서 함께 출발한 조회) — 새로 추가
+  //   안 읽은 사람이 있거나, 모두 읽었어도 보낸 지 하루 안이면 보임 · 바뀐 것 이름은 알림 글에서 ('장소: 광장 → 체육관' 줄)
+  const changeRead = await changeReadP
+  const changeAgo = nudgeAgo(changeRead?.n.at)
+  const changeBox =
+    changeRead && changeAgo && (changeRead.unread.length > 0 || Date.now() - Date.parse(changeRead.n.at) < 24 * 3600_000)
+      ? (() => {
+          const ch = parseChanges(changeRead.n.body).filter((c, i, all) => all.findIndex((x) => x.label === c.label) === i)
+          return {
+            when: changeAgo.when,
+            fresh: Date.now() - Date.parse(changeRead.n.at) < 10 * 60_000,
+            labels: ch.map((c) => c.label),
+            read: changeRead.to.length - changeRead.unread.length,
+            total: changeRead.to.length,
+            unread: changeRead.unread
+              .map((uid) => ({ name: users.get(uid)?.name ?? '근무자', phone: users.get(uid)?.phone ?? '', pushOff: !changeRead.pushOn.has(uid) }))
+              .sort((a, b) => Number(b.pushOff) - Number(a.pushOff)),
+            // 문자: '[회사 · 공고] 일정이 바뀌었어요 · 장소 체육관 · 집결 후문 B게이트 · 앱에서 확인해 주세요' (바뀐 것을 못 읽으면 알림 둘째 줄)
+            sms: `${smsHead(admin.companyName, job.title)} 일정이 바뀌었어요 · ${ch.length ? ch.map((c) => `${c.label} ${payShort(c.to)}`).join(' · ') : (changeRead.n.body.split('\n')[1] ?? '').trim()} · 앱에서 확인해 주세요`,
+          }
+        })()
+      : null
   const lastNotice = notice.n
   const lastNoticeAgo = nudgeAgo(lastNotice?.at)
   const noticeReads = notice.to.length
@@ -397,6 +438,13 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           )}
           {/* 지금 할 일: 전날 안내 확인 → 큰 버튼 → 도구 줄 (정보와 줄로 나눔) */}
           <div className="mt-4 space-y-3 border-t border-line pt-4" data-job-now>
+            {/* ✏️ 정기 개선 2026-12-10 21:35: 공고를 고쳐 보낸 '🔔 일정 변경'을 확정자가 확인했는지 — 안 읽은 사람 전화·문자 (대시보드 '일정 변경 안 읽음'으로 오면 여기로) — 새로 추가 */}
+            {changeBox && (
+              <>
+                <HashFocus prefix="change-reads" />
+                <ChangeReads {...changeBox} />
+              </>
+            )}
             {/* 시나리오: 행사 전날 밤 '확정자가 진짜 올까?' → 전날 안내를 읽었는지, 안 읽은 사람에게 바로 전화 */}
             {(remindRead || coming.size > 0) && (
               <div
