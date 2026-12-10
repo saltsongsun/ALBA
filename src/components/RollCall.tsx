@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react' // ✏️ 정기 개선 2026-12-10 09:35: useRef 추가 (이름 찾기 칸) · 예전: useEffect, useMemo, useState
 import Avatar from './Avatar'
 import Icon from './Icon'
 import { ConfirmSubmit, haptic } from './ui'
@@ -57,6 +57,41 @@ export default function RollCall({
       return n
     })
   }
+
+  // ✏️ 정기 개선 2026-12-10 09:35: 이름 찾기 — 사람이 많으면(미출근+근무 중 8명 이상) 위에 찾기 칸.
+  // 이름·배치 일부나 초성(ㄱㅁㅅ)으로 줄여 보고, 한 명만 남으면 엔터(완료)로 바로 체크 → 칸 비우고 다음 사람
+  // 체크한 사람은 목록에서 가려져도 그대로 체크돼 있음 (아래 처리 칸 숫자에 그대로 셈) · 예전: 찾기 칸 없이 카드만
+  const [q, setQ] = useState('')
+  const [flash, setFlash] = useState<string | null>(null)
+  const [last, setLast] = useState<{ name: string; on: boolean; n: number } | null>(null)
+  const qRef = useRef<HTMLInputElement>(null)
+  useEffect(() => setLast(null), [sig])
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), 400)
+    return () => clearTimeout(t)
+  }, [flash])
+  const active = [...absent, ...working]
+  const searchable = active.length >= 8
+  // 사람이 줄어 찾기 칸이 사라지면 찾던 글자도 비움 (칸 없이 걸러진 채로 남지 않게)
+  useEffect(() => {
+    if (!searchable) setQ('')
+  }, [searchable])
+  const shown = q.trim() ? active.filter((p) => rollMatch(p, q)) : active
+  const finishedShown = q.trim() ? finished.filter((p) => rollMatch(p, q)) : finished
+  const pickOne = () => {
+    const v = qRef.current?.value ?? q
+    if (!v.trim()) return
+    const hits = active.filter((p) => rollMatch(p, v))
+    if (hits.length !== 1) return
+    const p = hits[0]
+    setLast((l) => ({ name: p.name, on: !picked.has(p.id), n: (l?.n ?? 0) + 1 }))
+    toggle(p.id)
+    setFlash(p.id)
+    setQ('')
+    qRef.current?.focus()
+  }
+
   const pickAll = (list: RollPerson[]) => {
     haptic(10)
     setPicked((s) => new Set([...[...s].filter((id) => !list.some((p) => p.id === id)), ...list.map((p) => p.id)]))
@@ -92,22 +127,109 @@ export default function RollCall({
         )}
       </div>
 
+      {/* ✏️ 정기 개선 2026-12-10 09:35: 이름 찾기 칸 (8명 이상일 때만) · 예전: 없음 */}
+      {searchable && (
+        <div className="space-y-1.5">
+          <form
+            role="search"
+            className="relative"
+            onSubmit={(e) => {
+              e.preventDefault()
+              pickOne()
+            }}
+          >
+            <Icon name="search" className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-mute" />
+            <input
+              ref={qRef}
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="이름·배치·초성으로 찾기"
+              aria-label="이름이나 배치로 찾기"
+              enterKeyHint="done"
+              autoComplete="off"
+              className="input w-full pr-[4.75rem] pl-10 [&::-webkit-search-cancel-button]:hidden"
+              data-roll-search
+            />
+            {q && (
+              <span className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
+                <span
+                  key={shown.length}
+                  className={`animate-[pop_0.25s_var(--ease-spring)_both] text-xs font-bold tabular-nums motion-reduce:animate-none ${shown.length ? 'text-brand-700' : 'text-rose-600'}`}
+                  data-roll-count
+                >
+                  {shown.length}명
+                </span>
+                <button
+                  type="button"
+                  aria-label="찾기 지우기"
+                  className="grid size-8 place-items-center rounded-full text-mute transition-colors duration-200 hover:bg-bg motion-reduce:transition-none"
+                  onClick={() => {
+                    setQ('')
+                    qRef.current?.focus()
+                  }}
+                  data-roll-clear
+                >
+                  <Icon name="close" />
+                </button>
+              </span>
+            )}
+          </form>
+          {q.trim() && shown.length === 1 ? (
+            <p className="px-1 text-xs text-mute" data-roll-enter>
+              한 명 남았어요 · <b className="text-ink">엔터(완료)</b>를 누르면 바로 체크돼요
+            </p>
+          ) : (
+            last && (
+              <p
+                key={last.n}
+                className={`animate-[pop_0.25s_var(--ease-spring)_both] px-1 text-xs font-semibold motion-reduce:animate-none ${last.on ? 'text-brand-700' : 'text-sub'}`}
+                data-roll-last={last.on ? 'on' : 'off'}
+              >
+                {last.on ? `✓ ${last.name} 체크했어요 · 다음 사람을 찾아요` : `${last.name} 체크를 풀었어요`}
+              </p>
+            )
+          )}
+        </div>
+      )}
+
       {/* 작은 카드 3장씩 (사람이 많아도 위아래로 덜 길게) · 미출근 → 근무 중 순서 · 종료한 사람은 접어 둠 */}
-      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-6" data-roll-grid>
-        {[...absent, ...working].map((p) => (
-          <Card key={p.id} p={p} on={picked.has(p.id)} onToggle={toggle} />
-        ))}
-      </div>
-      {finished.length > 0 && (
+      {/* ✏️ 정기 개선 2026-12-10 09:35: 찾는 중이면 맞는 사람만 · 맞는 글자 노란 표시 · 엔터로 체크한 카드는 테두리 한 번 · 예전: [...absent, ...working] 전부 */}
+      {(shown.length > 0 || !q.trim()) && (
+        <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-6" data-roll-grid>
+          {shown.map((p) => (
+            <Card key={p.id} p={p} on={picked.has(p.id)} onToggle={toggle} q={q} flash={flash === p.id} />
+          ))}
+        </div>
+      )}
+      {/* ✏️ 정기 개선 2026-12-10 09:35: 찾는 사람이 없을 때 · 예전: 없음 */}
+      {q.trim() && shown.length === 0 && (
+        <div className="card animate-[pop_0.25s_var(--ease-spring)_both] py-6 text-center text-sm motion-reduce:animate-none" data-roll-empty>
+          <p className="font-semibold text-sub">‘{q.trim()}’{waGwa(q.trim())} 맞는 사람이 없어요</p>
+          {finishedShown.length > 0 && <p className="mt-1 text-xs text-mute">근무를 마친 사람 중에 {finishedShown.length}명 있어요 (아래 종료 칸)</p>}
+          <button
+            type="button"
+            className="chip mt-3"
+            onClick={() => {
+              setQ('')
+              qRef.current?.focus()
+            }}
+          >
+            지우고 다시 찾기
+          </button>
+        </div>
+      )}
+      {/* ✏️ 정기 개선 2026-12-10 09:35: 찾는 중이면 종료 칸도 맞는 사람만 (finished → finishedShown) · 예전: 늘 종료 전원 */}
+      {finishedShown.length > 0 && (
         <details className="group rounded-2xl bg-white ring-1 ring-line" data-roll-done>
           <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-semibold text-sub before:hidden [&::-webkit-details-marker]:hidden">
-            종료 {finished.length}명
+            종료 {finishedShown.length}명
             <span className="text-xs text-mute group-open:hidden">펼치기</span>
             <span className="hidden text-xs text-mute group-open:inline">접기</span>
           </summary>
           <div className="grid grid-cols-3 gap-1.5 p-1.5 pt-0 sm:grid-cols-5 lg:grid-cols-6">
-            {finished.map((p) => (
-              <Card key={p.id} p={p} on={false} onToggle={toggle} />
+            {finishedShown.map((p) => (
+              <Card key={p.id} p={p} on={false} onToggle={toggle} q={q} />
             ))}
           </div>
         </details>
@@ -164,8 +286,50 @@ export default function RollCall({
   )
 }
 
+// ✏️ 정기 개선 2026-12-10 09:35: 이름 찾기 도우미 — 초성 바꾸기 · 맞는지 보기 · 맞는 글자 표시 (예전: 없음)
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'
+/** '김민수' → 'ㄱㅁㅅ' (한글 글자만 초성으로, 나머지는 그대로 · 글자 수 그대로) */
+function toCho(s: string) {
+  return [...s].map((c) => {
+    const code = c.charCodeAt(0) - 0xac00
+    return code >= 0 && code < 11172 ? CHO[Math.floor(code / 588)] : c
+  }).join('')
+}
+/** '와/과' (받침 있으면 '과' · 한글 글자가 아니면 '와') — ‘박서준’과 · ‘김민수’와 */
+const waGwa = (s: string) => {
+  const c = s.charCodeAt(s.length - 1) - 0xac00
+  return c >= 0 && c < 11172 && c % 28 !== 0 ? '과' : '와'
+}
+const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase()
+const isCho = (s: string) => /^[ㄱ-ㅎ]+$/.test(s)
+/** 이름이나 배치에 찾는 글자가 있거나, 초성만 쳤으면 이름 초성에 있으면 맞음 (띄어쓰기·대소문자 무시) */
+function rollMatch(p: RollPerson, raw: string) {
+  const q = squash(raw)
+  if (!q) return true
+  if (squash(p.name).includes(q) || squash(p.pos).includes(q)) return true
+  return isCho(q) && toCho(squash(p.name)).includes(q)
+}
+/** 이름·배치에서 찾는 글자와 맞는 부분을 노랗게 (그대로 맞거나 초성으로 맞을 때) */
+function Hl({ text, q }: { text: string; q: string }) {
+  const t = q.trim().toLowerCase()
+  if (!t) return <>{text}</>
+  let i = text.toLowerCase().indexOf(t)
+  if (i < 0 && isCho(t)) i = toCho(text).indexOf(t)
+  if (i < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark className="rounded-sm bg-amber-200/70 text-inherit" data-roll-hl>
+        {text.slice(i, i + t.length)}
+      </mark>
+      {text.slice(i + t.length)}
+    </>
+  )
+}
+
 /** 작은 얼굴 카드 (사진 56px · 이름 · 배치 · 상태 점) — 눌러서 체크, 종료한 사람은 못 고름 */
-function Card({ p, on, onToggle }: { p: RollPerson; on: boolean; onToggle: (id: string) => void }) {
+// ✏️ 정기 개선 2026-12-10 09:35: q(찾는 글자 노란 표시) · flash(엔터로 체크한 카드 테두리 한 번) 추가 · 예전: { p, on, onToggle }
+function Card({ p, on, onToggle, q = '', flash = false }: { p: RollPerson; on: boolean; onToggle: (id: string) => void; q?: string; flash?: boolean }) {
   const done = p.state === 'done'
   const tone =
     p.state === 'absent' ? (p.hint ? 'text-amber-700' : 'text-rose-600') : p.state === 'working' ? 'text-emerald-700' : 'text-mute'
@@ -177,6 +341,7 @@ function Card({ p, on, onToggle }: { p: RollPerson; on: boolean; onToggle: (id: 
       aria-pressed={on}
       data-roll={p.id}
       data-state={p.state}
+      data-filled={flash || undefined}
       onClick={() => onToggle(p.id)}
       className={`card relative flex min-w-0 flex-col items-center px-1.5 py-2.5 text-center transition duration-150 active:scale-[0.96] disabled:opacity-60 ${
         on ? 'bg-brand-50 ring-2 ring-brand-500' : ''
@@ -191,8 +356,9 @@ function Card({ p, on, onToggle }: { p: RollPerson; on: boolean; onToggle: (id: 
         {on && <Icon name="check" className="animate-pop" />}
       </span>
       <Avatar id={p.id} name={p.name} photoAt={p.photoAt} size="lg" zoom={false} />
-      <p className="mt-1.5 w-full truncate text-[14px] leading-tight font-bold">{p.name}</p>
-      <p className="w-full truncate text-[11px] leading-tight font-semibold text-brand-700">{p.pos || '\u00a0'}</p>
+      {/* ✏️ 정기 개선 2026-12-10 09:35: 이름·배치에 찾는 글자 노란 표시 (<Hl>) · 예전: {p.name} / {p.pos || '\u00a0'} 그대로 */}
+      <p className="mt-1.5 w-full truncate text-[14px] leading-tight font-bold"><Hl text={p.name} q={q} /></p>
+      <p className="w-full truncate text-[11px] leading-tight font-semibold text-brand-700">{p.pos ? <Hl text={p.pos} q={q} /> : '\u00a0'}</p>
       <span className={`mt-1 inline-flex max-w-full items-center gap-1 text-[11px] font-bold ${tone}`}>
         <span className={`size-1.5 shrink-0 rounded-full ${dot}`} />
         <span className="truncate">{p.state === 'absent' ? (p.hint ?? '미출근') : p.state === 'working' ? '근무 중' : '종료'}</span>

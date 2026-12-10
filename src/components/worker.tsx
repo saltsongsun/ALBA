@@ -1414,6 +1414,7 @@ export function ProfileForm({
   initial,
   need = [],
   ownName,
+  ownPhone,
   payWord = '급여',
   waiting,
   owed,
@@ -1431,6 +1432,8 @@ export function ProfileForm({
   need?: ProfileField[]
   /** 알바: 예금주가 이 이름과 다르면 바로 알려 줌 (전문가·업체는 상호 계좌도 써서 안 봄) */
   ownName?: string
+  /** ✏️ 정기 개선 2026-12-10 09:35: 내 휴대폰 번호 — 비상연락처에 내 번호를 쓰면 바로 알려 줌 (현장에서 나와 연락이 안 될 때 거는 번호라 내 번호면 소용없음) · 예전: 없음 */
+  ownPhone?: string | null
 }) {
   const [state, action] = useActionState(updateProfile, null)
   const ref = useRef<HTMLFormElement>(null)
@@ -1439,6 +1442,13 @@ export function ProfileForm({
   const [bank, setBank] = useState(initial.bank_name)
   const acctDigits = acct.replace(/\D/g, '').length
   const acctReady = acctDigits >= 10 && acctDigits <= 16
+  // ✏️ 정기 개선 2026-12-10 09:35: 비상연락처가 내 번호와 같은지 (숫자만 · +82는 0으로 · 9자리 이상일 때만) · 예전: 없음
+  const [emer, setEmer] = useState(initial.emergency_phone)
+  const telDigits = (v: string | null | undefined) => {
+    const d = (v ?? '').replace(/\D/g, '')
+    return d.startsWith('82') && d.length >= 11 ? `0${d.slice(2)}` : d
+  }
+  const emerSelf = !!ownPhone && telDigits(emer).length >= 9 && telDigits(emer) === telDigits(ownPhone)
   useEffect(() => {
     const go = () => {
       const id = decodeURIComponent(location.hash.slice(1)) as ProfileField
@@ -1462,6 +1472,7 @@ export function ProfileForm({
     const el = e.target as HTMLInputElement
     if (el.name === 'bank_account') setAcct(el.value)
     if (el.name === 'bank_name') setBank(el.value) // ✏️ 정기 개선 2026-12-04 22:36
+    if (el.name === 'emergency_phone') setEmer(el.value) // ✏️ 정기 개선 2026-12-10 09:35: 내 번호와 같은지 보려고
     if (!PROFILE_FIELDS.includes(el.name as ProfileField) || !need.includes(el.name as ProfileField)) return
     if (el.value.trim()) el.removeAttribute('data-missing')
     else el.setAttribute('data-missing', '')
@@ -1566,6 +1577,19 @@ export function ProfileForm({
         </div>
       </div>
       {ownName && <HolderHint ownName={ownName} />}
+      {/* ✏️ 정기 개선 2026-12-10 09:35: 비상연락처 = 내 번호면 노란 한 줄 (톡 0.25초 · 움직임 줄이기면 안 움직임 · 저장은 막지 않음) · 예전: 없음 */}
+      {emerSelf && (
+        <p
+          className="flex animate-pop items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 [animation-duration:250ms] motion-reduce:animate-none"
+          role="status"
+          data-emergency-self
+        >
+          <Icon name="phone" className="mt-px shrink-0" />
+          <span className="min-w-0">
+            비상연락처가 <b>내 번호</b>와 같아요 · 나와 연락이 안 될 때 담당자가 거는 번호라 <b>가족이나 지인 번호</b>를 적어 주세요
+          </span>
+        </p>
+      )}
       <div>
         <label className="label" htmlFor="address">
           주소

@@ -345,6 +345,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
         need={type === 'worker' ? ['bank_account', 'address'] : ['bank_account']}
         // 알바는 본인 명의 계좌로 지급 (예금주가 다른 이름이면 바로 한 줄)
         ownName={type === 'worker' ? me.name : undefined}
+        // ✏️ 정기 개선 2026-12-10 09:35: 비상연락처에 내 번호를 쓰면 바로 한 줄 (내 번호는 이 화면에 이미 있는 내 정보 · 예전: 안 넘김)
+        ownPhone={me.phone}
         payWord={type === 'worker' ? '급여' : '대금'}
         waiting={askers.length ? askersText(askers) : undefined}
         // ✏️ 정기 개선 2026-12-04 22:36: 지급 전인 회사 · 건수 (계좌를 바꾸는 동안 한 줄 · 좁은 한 줄이라 '주식회사' 같은 말은 빼고 부르는 이름만)
