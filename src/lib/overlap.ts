@@ -76,3 +76,12 @@ export function overlapAll(a: Shift, b: Shift, since = 0): { a: [number, number]
   }
   return out
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: a 근무 날 가운데 아직 안 끝났고(since 뒤에 끝남) bs 어느 근무와도 시간이 안 겹치는 날 수.
+ * 0이면 남은 날이 모두 내 다른 근무와 겹침 → 홈 '지원 가능만'에서 뺌 (내 확정 근무와 모든 날이 겹치는 공고는 지원해도 갈 수 없음)
+ */
+export function freeDays(a: Shift, bs: Shift[], since = 0): number {
+  const wbs = bs.map(windows)
+  return windows(a).filter(([s, e]) => e > since && !wbs.some((wb) => wb.some(([s2, e2]) => s < e2 && s2 < e))).length
+}

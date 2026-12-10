@@ -9,6 +9,7 @@ import { calcDay, scheduledEnd, settle, shiftOf, workOver } from './pay'
 import { fmtDate, kstAt, kstDate, kstTime } from './time'
 import { isQuietNotice, needsReply, OUT_ASK_HEAD, paidAfterAsk, parsePayday, SIGNAL } from './signals'
 import { paydayDate, paydayGuess } from './payday'
+import { lastNudge } from './nudge' // ✏️ 정기 개선 2026-12-11 00:35: 다른 회사 칩 '일정 변경' (changeUnreadSoon)
 import type { Application, Attendance, CompanySettings, Job, Settings } from './types'
 
 const COMPANY_COLS =
@@ -539,6 +540,50 @@ export async function overEndNow(companyId: string, today: string, now = Date.no
 }
 
 /**
+ * ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: 일정 변경 안 읽음 — 오늘·내일 근무 공고에 마지막으로 보낸 '🔔 일정 변경'을 아직 안 읽은 확정자 수 (이 회사 공고·지원·문의함만 · company_id).
+ * 관리자 홈 '일정 변경 안 읽음 · 오늘/내일 근무' 할 일과 같은 기준 (확정자가 있는 공고 앞 8개 · 근무가 다 끝난 공고는 빼고).
+ * today: 오늘 근무가 아직 안 끝난 공고의 사람 수 (칩을 빨갛게) · n: 오늘+내일 합.
+ * 여러 회사를 맡은 관리자 홈의 다른 회사 칩에 씀 — 회사를 바꿔 보지 않아도 바뀐 일정을 못 본 사람이 있는 회사가 보이게
+ */
+export async function changeUnreadSoon(companyId: string, today: string, tomorrow: string, now = Date.now()): Promise<{ n: number; today: number }> {
+  const none = { n: 0, today: 0 }
+  const jobs = (
+    must(
+      await db()
+        .from('jobs')
+        .select('id, status, start_date, end_date, start_time, end_time, company_id')
+        .eq('company_id', companyId)
+        .in('status', ['open', 'closed'])
+        .gte('end_date', today)
+        .lte('start_date', tomorrow)
+        .order('start_date')
+        .limit(200),
+    ) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { company_id: string })[]
+  )
+    .filter((j) => j.company_id === companyId && (j.status === 'open' || j.status === 'closed') && j.start_date <= tomorrow && j.end_date >= today)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date))
+  if (!jobs.length) return none
+  const apps = await db().from('applications').select('job_id, user_id, company_id').eq('company_id', companyId).in('job_id', jobs.map((j) => j.id)).eq('status', 'approved').limit(5000)
+  const rows = ((apps.error ? [] : apps.data) as { job_id: string; user_id: string; company_id: string }[]).filter((a) => a.company_id === companyId)
+  const ok = new Set(rows.map((a) => `${a.job_id}|${a.user_id}`))
+  const withApproved = new Set(rows.map((a) => a.job_id))
+  // 관리자 홈과 같이: 확정자가 있는 공고 앞 8개 → 그중 근무가 다 끝나지 않은 공고
+  const live = jobs.filter((j) => withApproved.has(j.id)).slice(0, 8).filter((j) => !workOver(j, j.end_date, now))
+  if (!live.length) return none
+  const lasts = await Promise.all(live.map((j) => lastNudge(companyId, j.id, SIGNAL.change).catch(() => null)))
+  const covers = (j: (typeof live)[number], d: string) => j.start_date <= d && j.end_date >= d
+  const out = { ...none }
+  live.forEach((j, i) => {
+    const todayLive = covers(j, today) && !workOver(j, today, now)
+    if (!todayLive && !covers(j, tomorrow)) return
+    const k = (lasts[i]?.to ?? []).filter((t) => !t.read && ok.has(`${j.id}|${t.uid}`)).length
+    out.n += k
+    if (todayLive) out.today += k
+  })
+  return out
+}
+
+/**
  * 여러 회사를 맡은 관리자: 지금 보는 회사 말고 다른 회사에 쌓인 일 — 새 문의(n) + 확정을 기다리는 지원자(waiting)
  * + 오늘 진행하는 행사(today) · 내일 시작하는 행사(tomorrow) + 끝난 행사인데 결과를 못 들은 대기 지원자(lapsed).
  * 회사는 이 관리자가 속한 곳(companies)만 봄 · 12곳까지 · 아무것도 없으면 뺌 (대시보드 안내·회사 고르기 표시)
@@ -549,14 +594,16 @@ export async function otherCompaniesTodo(
   currentId: string,
   /** 관리자 홈에서만: 약속한 정산일이 오늘이거나 지났는데 지급 전인 근무자 수 · 서명 없이 근무한 사람 수 (메뉴의 회사 바꾸기에서는 묻지 않음 — 화면마다 느려지지 않게) */
   withPay = false,
-): Promise<{ id: string; name: string; n: number; waiting: number; today: number; tomorrow: number; unsigned: number; lapsed: number; payLate: number; join: number; worked: number; nodoc: number; absent: number; overEnd: number }[]> {
+  // ✏️ 정기 개선 2026-12-11 00:35: change · changeToday 추가 (예전: … absent: number; overEnd: number }[]>)
+): Promise<{ id: string; name: string; n: number; waiting: number; today: number; tomorrow: number; unsigned: number; lapsed: number; payLate: number; join: number; worked: number; nodoc: number; absent: number; overEnd: number; change: number; changeToday: number }[]> {
   const others = companies.filter((c) => c.id !== currentId).slice(0, 12)
   if (!others.length) return []
   const today = kstDate()
   const tomorrow = kstDate(new Date(Date.now() + 86_400_000))
   const rows = await Promise.all(
     others.map(async (c) => {
-      const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd] = await Promise.all([
+      // ✏️ 정기 개선 2026-12-11 00:35: change 추가 (예전: const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd] = …)
+      const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd, change] = await Promise.all([
         unreadForAdmins(c.id).catch(() => 0),
         companyNow(c.id, today, tomorrow).catch(() => ({ waiting: 0, today: 0, tomorrow: 0, unsigned: 0, pendingKeys: new Set<string>() })),
         lapsedWaiting(c.id, today).then(
@@ -588,13 +635,17 @@ export async function otherCompaniesTodo(
         withPay ? absentNow(c.id, today).catch(() => 0) : 0,
         // ✏️ 정기 개선 2026-11-29 00:36: 관리자 홈에서만 · 그 회사 오늘 종료 시각이 지났는데 근무 종료를 안 누른 사람 (회사를 바꾸면 '근무 종료 안 누름 · 공고 오늘' 할 일)
         withPay ? overEndNow(c.id, today).catch(() => 0) : 0,
+        // ✏️ 정기 개선 2026-12-11 00:35: 관리자 홈에서만 · 그 회사 오늘·내일 근무 확정자 중 마지막 '🔔 일정 변경'을 아직 안 읽은 사람 (회사를 바꾸면 '일정 변경 안 읽음 · 오늘/내일 근무' 할 일)
+        withPay ? changeUnreadSoon(c.id, today, tomorrow).catch(() => ({ n: 0, today: 0 })) : { n: 0, today: 0 },
       ])
       const { pendingKeys, ...counts } = now
       const workedN = worked.filter((w) => !pendingKeys.has(`${w.job_id}|${w.user_id}`)).length
-      return { id: c.id, name: c.name, n, ...counts, lapsed, payLate, join, worked: workedN, nodoc, absent, overEnd }
+      // ✏️ 정기 개선 2026-12-11 00:35: change · changeToday 추가 (예전: … nodoc, absent, overEnd })
+      return { id: c.id, name: c.name, n, ...counts, lapsed, payLate, join, worked: workedN, nodoc, absent, overEnd, change: change.n, changeToday: change.today }
     }),
   )
-  return rows.filter((c) => c.n > 0 || c.waiting > 0 || c.today > 0 || c.tomorrow > 0 || c.lapsed > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.absent > 0 || c.overEnd > 0)
+  // ✏️ 정기 개선 2026-12-11 00:35: '|| c.change > 0' 추가 (일정 변경 안 읽음만 있는 회사도 칩이 보이게)
+  return rows.filter((c) => c.n > 0 || c.waiting > 0 || c.today > 0 || c.tomorrow > 0 || c.lapsed > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.absent > 0 || c.overEnd > 0 || c.change > 0)
 }
 
 /**

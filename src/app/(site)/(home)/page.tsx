@@ -15,7 +15,7 @@ import { scheduledEnd, shiftOf, workOver } from '@/lib/pay'
 import ShiftBar from '@/components/ShiftBar'
 import StartCountdown from '@/components/StartCountdown'
 import { isUuid } from '@/lib/validate'
-import { nearGap, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: nearGap 추가 (예전: overlapDay만)
+import { freeDays, nearGap, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: nearGap 추가 (예전: overlapDay만) · ✏️ 정기 개선 2026-12-11 00:35: freeDays 추가
 import { NewJobsChip } from '@/components/NewJobs'
 import { companyRating, companyRatings } from '@/lib/community'
 import { featureOn } from '@/lib/flags'
@@ -160,6 +160,15 @@ export default async function HomePage(props: PageProps<'/'>) {
     return best
   }
 
+  // ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: 남은 날이 모두 내 '확정' 근무와 시간이 겹치는 공고 (지원해도 갈 수 없음 → '지원 가능만'에서 뺌)
+  //   지원 전 · 모집 중만 · 여러 날 공고는 하루라도 비는 날이 있으면 그대로 (그날만 골라 지원할 수 있음) · 지원만 한(확정 전) 근무는 셈하지 않음 (카드의 '시간 겹침' 표시는 그대로)
+  const myApproved = myShifts.filter((r) => r.status === 'approved')
+  const fullClash = (j: JobWithAppStatus) => {
+    if (!myApproved.length || !clashes(j)) return false
+    const bs = myApproved.filter((r) => r.job_id !== j.id).map((r) => ({ ...r.job!, dates: r.available_dates }))
+    return bs.length > 0 && freeDays(j, bs, Date.now()) === 0
+  }
+
   // 날짜로 거르기: 오늘·내일 / 이번 주말 / 7일 안 (그리고 지원 가능한 것만)
   const when = (['soon', 'weekend', 'week'] as const).find((w) => w === sp.when) ?? null
   const avail = sp.avail === '1'
@@ -178,16 +187,20 @@ export default async function HomePage(props: PageProps<'/'>) {
   const sat = dow === 0 ? today : plus(6 - dow)
   const sun = dow === 0 ? today : plus(7 - dow)
   const overlaps = (j: JobWithAppStatus, from: string, to: string) => j.start_date <= to && j.end_date >= from
-  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known) => {
+  // ✏️ 정기 개선 2026-12-11 00:35: c(겹침 빼기, 기본 켬) 추가 — 끄면 '겹쳐서 뺀 공고'만 셀 때 씀 (예전: (j, w, a, g, k = known))
+  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known, c = true) => {
     if (w === 'soon' && !overlaps(j, today, plus(1))) return false
     if (w === 'weekend' && !overlaps(j, dow === 0 ? today : sat, sun)) return false
     if (w === 'week' && !overlaps(j, today, plus(7))) return false
     if (a && (j.status !== 'open' || (counts[j.id] ?? 0) >= j.headcount || (mine[j.id] && mine[j.id] !== 'cancelled') || (j.end_date === today && workOver(j, j.end_date)))) return false
+    if (a && c && fullClash(j)) return false // ✏️ 정기 개선 2026-12-11 00:35: 남은 날이 모두 내 확정 근무와 겹치면 '지원 가능'이 아님
     if (g && !((ratings[j.company_id]?.avg ?? 0) >= 4)) return false
     if (k && !workedCos.has(j.company_id)) return false
     return true
   }
   const listed = jobs.filter((j) => matches(j, when, avail, good))
+  // ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: '지원 가능만'에서 내 확정 근무와 겹쳐서 뺀 공고 수 (다른 조건은 다 맞는 것만)
+  const clashOut = avail ? jobs.filter((j) => fullClash(j) && matches(j, when, true, good, known, false)).length : 0
   // 지원할 수 있는 공고를 위에, 오늘 근무가 끝난 공고는 맨 아래 따로 (제목의 숫자는 위쪽만)
   const live = listed.filter((j) => !doneToday(j))
   const done = listed.filter(doneToday)
@@ -713,6 +726,22 @@ export default async function HomePage(props: PageProps<'/'>) {
               모두 풀기 ✕
             </Link>
           )}
+        </p>
+      )}
+      {/* ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: '지원 가능만'에서 내 확정 근무와 시간이 겹쳐 뺀 공고 수 (왜 줄었는지 바로 · '전체 보기'면 '시간 겹침' 표시와 함께 다시 보임)
+          한 줄 · 위에서 살짝 내려옴 0.2초 (움직임 줄이기면 끔) */}
+      {jobs.length > 0 && clashOut > 0 && (
+        <p
+          key={`clash-${when}-${good}-${known}-${clashOut}`}
+          className="-mt-1 mb-2 flex animate-[slide-down_0.2s_ease-out_both] items-center justify-between gap-2 text-xs text-amber-700 motion-reduce:animate-none"
+          data-filter-clash={clashOut}
+        >
+          <span className="min-w-0">
+            내 확정 근무와 겹치는 <b className="tabular-nums">{clashOut}</b>개는 뺐어요
+          </span>
+          <Link href={filterHref(when, false)} scroll={false} className="tap shrink-0 font-semibold text-amber-800" data-filter-clash-all data-track="홈 거르기: 겹친 공고도 보기">
+            전체 보기 ›
+          </Link>
         </p>
       )}
       {jobs.length === 0 ? (
