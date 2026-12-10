@@ -88,8 +88,9 @@ const FULL = `${BASIC}\n- 휴게시간: {{휴게시간}}\n- 임금지급일: {{�
   ok('공고가 하나면 → 서식 편집의 빠진 칸 + 돌아올 공고', (await r1.locator('a').first().getAttribute('href')) === `/admin/docs/${TPL}?need=1&job=${J}`, await r1.locator('a').first().getAttribute('href'))
   ok('오늘 근무 확정자가 있으면 빨강', ((await r1.locator('b').last().getAttribute('class')) ?? '').includes('text-rose-600'))
   const total = Number(one(await a.locator('[data-todo-total]').innerText()))
-  const sum = await a.locator('[data-todo]').evaluateAll((els) => els.reduce((t, el) => t + Number(([...el.querySelectorAll('b')].pop()?.textContent ?? '0').replace(/\D/g, '') || 0), 0))
-  ok('합계 = 줄 숫자 더한 값 (7칸 포함)', total === sum && total >= 7, `${total} / ${sum}`)
+  // ✏️ 정기 개선 2026-12-10 06:35: 서식에 빠진 칸 줄은 칸 수(7) 대신 서식 1개로 셈 · 예전: '합계 = 줄 숫자 더한 값 (7칸 포함)' total >= 7
+  const sum = await a.locator('[data-todo]').evaluateAll((els) => els.reduce((t, el) => { const b = ([...el.querySelectorAll('b')].pop()?.textContent ?? '0').trim(); return t + (/칸$/.test(b) ? 1 : Number(b.replace(/\D/g, '') || 0)) }, 0))
+  ok('합계 = 줄 숫자 더한 값 (서식 칸 줄은 1)', total === sum && total >= 1, `${total} / ${sum}`)
   // 회사 분리 · 빼는 공고
   const all = (await a.locator('[data-todo]').allInnerTexts()).join(' ')
   ok('다른 회사 서식·공고는 안 섞임', (await row(a, OT).count()) === 0 && !all.includes('다른회사서식523') && !all.includes('다른 회사 공고 523'))

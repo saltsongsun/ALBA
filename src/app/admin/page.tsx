@@ -60,6 +60,12 @@ const TODO_TINT: Record<string, string> = {
   'text-violet-700': 'bg-violet-50 text-violet-700',
   'text-brand-700': 'bg-brand-50 text-brand-700',
 }
+/** ✏️ 정기 개선 2026-12-10 06:35: '확인할 일' 합계 동그라미 색 — 가장 급한 줄을 따라감 (새로 추가 · 예전: 늘 bg-rose-500 text-white) */
+const TODO_BADGE = {
+  rose: 'bg-rose-500 text-white',
+  amber: 'bg-amber-100 text-amber-800',
+  calm: 'bg-brand-600 text-white',
+} as const
 
 const ICONS = {
   working: <path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" />,
@@ -964,6 +970,11 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     })),
     ...vendorTodos,
   ]
+  // ✏️ 정기 개선 2026-12-10 06:35: '확인할 일' 합계 · 숫자 동그라미 색 (새로 추가 · 예전: 화면에서 todos.reduce((t, x) => t + x.n, 0), 늘 빨강)
+  //   서식에 빠진 칸 줄('칸')은 서식 1개 = 할 일 1개 · 나머지(명·건)는 그대로 더함 · 색은 가장 급한 줄 (빨강 > 주황 > 그 밖)
+  const todoTplRows = todos.filter((t) => t.unit === '칸').length
+  const todoTotal = todos.reduce((t, x) => t + (x.unit === '칸' ? 1 : x.n), 0)
+  const todoTone: keyof typeof TODO_BADGE = todos.some((t) => t.tone === 'text-rose-600') ? 'rose' : todos.some((t) => t.tone === 'text-amber-700') ? 'amber' : 'calm'
   const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, others, rel, scores, replyMin, noted, firstConfirm } = await pendingExtrasP
   // '보통 3시간 내 답변 · 가장 오래 기다린 지원 2일째' (한 시간 넘게 기다린 지원자가 있을 때만 뒤쪽)
   const oldestMin = pendingApps.length ? (Date.now() - Math.min(...pendingApps.map((p) => Date.parse(p.created_at)))) / 60_000 : 0
@@ -1465,8 +1476,17 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             <Icon name="check" className="text-brand-600" />
             확인할 일
             {/* 30초마다 새로 읽을 때 합계가 바뀌면 숫자가 톡 (같으면 그대로 · 움직임 줄이기면 바로) — 정기 개선 2026-11-23 16:35 */}
-            <span key={todos.reduce((t, x) => t + x.n, 0)} className="animate-[pop_0.25s_var(--ease-spring)_both] rounded-full bg-rose-500 px-2 py-0.5 text-xs font-bold text-white" data-todo-total>
-              {todos.reduce((t, x) => t + x.n, 0)}
+            {/* ✏️ 정기 개선 2026-12-10 06:35: 합계에서 '서식에 빠진 칸'은 칸 수 대신 서식 1개로 셈 (서식 하나에 7칸이 빠지면 할 일이 7개 늘어 보이던 것 — 사람·건과 칸을 그냥 더함)
+                · 숫자 동그라미 색은 가장 급한 줄을 따라감 (빨강 줄이 있으면 빨강 · 주황만 있으면 주황 · 답 기다림만 있으면 파랑) · 바뀌면 색이 0.2초에 걸쳐 바뀜
+                예전: key·숫자 = todos.reduce((t, x) => t + x.n, 0) · 늘 bg-rose-500 text-white */}
+            <span
+              key={todoTotal}
+              className={`animate-[pop_0.25s_var(--ease-spring)_both] rounded-full px-2 py-0.5 text-xs font-bold transition-colors duration-200 motion-reduce:transition-none ${TODO_BADGE[todoTone]}`}
+              data-todo-total
+              data-todo-total-tone={todoTone}
+              title={todoTplRows > 0 ? `서식에 빠진 칸은 서식 ${todoTplRows}개로 셌어요` : undefined}
+            >
+              {todoTotal}
             </span>
           </h2>
           <ul className="divide-y divide-line">
