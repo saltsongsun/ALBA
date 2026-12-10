@@ -75,17 +75,36 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
   // 단체방 목록(여러 번 읽음)은 먼저 출발시키고, 회사 이름 읽기와 함께 기다림
   const roomsP = workerRooms(user.id)
   roomsP.catch(() => {})
+  // ✏️ 정기 개선 2026-12-11 03:35: 지금 출근해 있는 근무 (내 기록만 · 오늘 출근했고 아직 종료 안 함) — 대화 목록에서 그 회사·단체방을 맨 위에 '근무 중'으로
+  //   목록이 나올 수 있을 때만 읽음 (공고·회사를 골라 들어온 대화 화면에서는 안 읽음) · 못 읽으면 없는 것으로
+  const liveP: Promise<{ job_id: string; company_id: string }[]> =
+    !jobId && !wantCo
+      ? Promise.resolve(
+          db()
+            .from('attendance')
+            .select('job_id, company_id, clock_out')
+            .eq('user_id', user.id)
+            .eq('work_date', kstDate())
+            .not('clock_in', 'is', null)
+            .is('clock_out', null)
+            .limit(20)
+            .then((r) => ((r.data ?? []) as { job_id: string; company_id: string; clock_out: string | null }[]).filter((a) => !a.clock_out)),
+        ).catch(() => [])
+      : Promise.resolve([])
   const [job, apps, recentMsgs, platformId, unreadRows] = await Promise.all([
     jobId ? getJob(jobId) : null,
     db()
       .from('applications')
       // ✏️ 정기 개선 2026-12-06 17:35: 목록 회사 줄 '오늘 근무 · 내일 근무'에 쓰려고 시작일·고른 근무일도 읽음
       //   (예전: 'company_id, status, job:jobs(end_date, status)')
-      .select('company_id, status, available_dates, job:jobs(start_date, end_date, status)')
+      // ✏️ 정기 개선 2026-12-11 03:35: 오늘 근무하는 단체방을 목록 맨 위로 올리려고 공고 id도 읽음
+      //   (예전: 'company_id, status, available_dates, job:jobs(start_date, end_date, status)')
+      .select('job_id, company_id, status, available_dates, job:jobs(start_date, end_date, status)')
       .eq('user_id', user.id)
       .then(
         (r) =>
           must(r) as unknown as {
+            job_id: string // ✏️ 정기 개선 2026-12-11 03:35
             company_id: string
             status: string
             available_dates: string[] | null // ✏️ 정기 개선 2026-12-06 17:35
@@ -179,11 +198,23 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
         : todayKst
     if (d && (!nextWorkBy.has(a.company_id) || d < nextWorkBy.get(a.company_id)!)) nextWorkBy.set(a.company_id, d)
   }
+  // ✏️ 정기 개선 2026-12-11 03:35: 오늘이 내 근무 날인 공고 (단체방 줄 '오늘' · 맨 위로) — 위와 같은 기준 (내 확정 지원 · 취소 빼고 · 고른 근무일이 있으면 그 날만)
+  const todayJobs = new Set(
+    apps
+      .filter((a) => a.status === 'approved' && a.job && a.job.status !== 'cancelled' && a.job.start_date <= todayKst && a.job.end_date >= todayKst)
+      .filter((a) => (a.available_dates?.length ? a.available_dates.includes(todayKst) : true))
+      .map((a) => a.job_id),
+  )
   // 대화가 둘 이상이면 (회사 문의 여러 곳 · 단체방) 문의 탭은 대화 목록부터
   const many = companies.length + rooms.length >= 2
-  if (many && !jobId && !wantCo)
+  if (many && !jobId && !wantCo) {
+    // ✏️ 정기 개선 2026-12-11 03:35: 지금 출근해 있는 회사·공고 (예전: 바로 return (<ChatList …/>))
+    const live = await liveP
     return (
       <ChatList
+        todayJobs={todayJobs}
+        liveCos={new Set(live.map((a) => a.company_id))}
+        liveJobs={new Set(live.map((a) => a.job_id))}
         userId={user.id}
         companies={companies.map((c) => ({ id: c.id, name: nameOf(c), support: support(c.id) }))}
         threads={threads}
@@ -195,6 +226,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
         nextWork={nextWorkBy /* ✏️ 정기 개선 2026-12-06 17:35 */}
       />
     )
+  }
   const [messages, settings] = companyId
     ? await Promise.all([
         // 최근 300개 (오래된 것부터 보여 줌)
@@ -427,7 +459,18 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
 
 type Thread = { company_id: string; from_admin: boolean; read_at: string | null; created_at: string; body: string }
 
-/** 대화 목록 (카톡처럼): 회사 1:1 문의 + 같은 근무 단체방, 최근 대화 순 · 마지막 말 미리보기 · 안 읽은 수 */
+/** ✏️ 정기 개선 2026-12-11 03:35: 초록 점 (live = 지금 근무 중 → 점 둘레가 퍼짐 · 움직임 줄이기면 점만)
+ *  점 자체가 첫 aria-hidden span (예전 '오늘 근무' 점과 같은 모양·색) */
+function LiveDot({ live }: { live: boolean }) {
+  return (
+    <span aria-hidden className="relative size-1.5 rounded-full bg-emerald-500" data-live-dot={live ? 'live' : 'today'}>
+      {live && <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden" />}
+    </span>
+  )
+}
+
+/** 대화 목록 (카톡처럼): 회사 1:1 문의 + 같은 근무 단체방, 최근 대화 순 · 마지막 말 미리보기 · 안 읽은 수
+ *  ✏️ 정기 개선 2026-12-11 03:35: 오늘 일하는 회사·단체방은 맨 위 (지금 근무 중 → 오늘 근무 날 → 최근 대화 순) */
 async function ChatList({
   userId,
   companies,
@@ -438,9 +481,17 @@ async function ChatList({
   pro = false,
   openRows,
   nextWork,
+  todayJobs,
+  liveCos,
+  liveJobs,
 }: {
   /** ✏️ 정기 개선 2026-12-06 17:35: 회사별 내 다음 확정 근무 날 (YYYY-MM-DD) */
   nextWork?: Map<string, string>
+  /** ✏️ 정기 개선 2026-12-11 03:35: 오늘이 내 근무 날인 공고 id (단체방 줄 '오늘' · 맨 위로) */
+  todayJobs?: Set<string>
+  /** ✏️ 정기 개선 2026-12-11 03:35: 지금 출근해 있는 회사 id · 공고 id (내 기록만 · '근무 중' · 맨 위로) */
+  liveCos?: Set<string>
+  liveJobs?: Set<string>
   /** 회사별 모집 중 알바 공고 (화면 처음에 출발한 것) */
   openRows: Promise<{ company_id: string }[]>
   userId: string
@@ -471,7 +522,11 @@ async function ChatList({
     const prev = lastCo.get(t.company_id)
     if (!prev || t.created_at > prev.created_at) lastCo.set(t.company_id, t)
   }
-  type Row = { key: string; href: string; kind: 'room' | 'company'; title: string; icon: 'room' | 'company' | 'support'; who: string; body: string | null; at: string | null; unread: number; ended?: boolean; co?: string; open?: number; work?: string /* ✏️ 정기 개선 2026-12-06 17:35 */ }
+  // ✏️ 정기 개선 2026-12-11 03:35: today — 오늘 이 회사·단체방에서 일함 ('live' 지금 근무 중 · 'work' 오늘 근무 날) → 목록 맨 위
+  //   (예전 Row 끝: … work?: string)
+  type Row = { key: string; href: string; kind: 'room' | 'company'; title: string; icon: 'room' | 'company' | 'support'; who: string; body: string | null; at: string | null; unread: number; ended?: boolean; co?: string; open?: number; work?: string /* ✏️ 정기 개선 2026-12-06 17:35 */; today?: 'live' | 'work' }
+  const todayKst = kstDate() // ✏️ 정기 개선 2026-12-11 03:35
+  const pinRank = (r: Row) => (r.today === 'live' ? 0 : r.today === 'work' ? 1 : 2) // ✏️ 정기 개선 2026-12-11 03:35
   // 여러 회사 일을 하면 단체방 줄에 어느 회사 방인지 (공고 이름만으로는 헷갈리지 않게 · 한 회사면 그대로)
   const coName = new Map(companies.map((c) => [c.id, c.name]))
   const roomCos = new Set(rooms.map((r) => r.company_id))
@@ -491,6 +546,8 @@ async function ChatList({
         unread: r.unread,
         ended: roomEnded(r),
         co: multiCo ? coName.get(r.company_id) : undefined,
+        // ✏️ 정기 개선 2026-12-11 03:35: 오늘 내 근무 날인 방 (끝난 방은 아래 '종료된 행사'로 가므로 빼고)
+        today: todayJobs?.has(r.id) && !roomEnded(r) ? (liveJobs?.has(r.id) ? 'live' : 'work') : undefined,
       }
     }),
     ...companies.map((c): Row => {
@@ -506,14 +563,22 @@ async function ChatList({
         at: m?.created_at ?? null,
         unread: unreadBy.get(c.id) ?? 0,
         open: openBy.get(c.id) ?? 0,
-        work: c.support ? undefined : nextWork?.get(c.id), // ✏️ 정기 개선 2026-12-06 17:35
+        // ✏️ 정기 개선 2026-12-06 17:35 · 2026-12-11 03:35: 지금 이 회사에서 근무 중이면 오늘 (고른 근무일 밖이어도 실제로 출근해 있으면)
+        //   예전: work: c.support ? undefined : nextWork?.get(c.id),
+        work: c.support ? undefined : liveCos?.has(c.id) ? todayKst : nextWork?.get(c.id),
+        // ✏️ 정기 개선 2026-12-11 03:35: 지금 이 회사에서 근무 중 / 오늘 이 회사 근무 날 (고객센터 줄은 없음)
+        today: c.support ? undefined : liveCos?.has(c.id) ? 'live' : nextWork?.get(c.id) === todayKst ? 'work' : undefined,
       }
     }),
-  ].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
+    // ✏️ 정기 개선 2026-12-11 03:35: 오늘 일하는 회사·단체방을 맨 위에 (지금 근무 중 → 오늘 근무 날 → 나머지 · 그 안에서는 최근 대화 순)
+    //   — 다른 회사가 최근에 말을 걸어도 현장에서 연락할 곳을 잘못 누르지 않게
+    //   예전: ].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
+  ].sort((a, b) => pinRank(a) - pinRank(b) || (b.at ?? '').localeCompare(a.at ?? ''))
   // 행사가 끝난 단체방은 아래 '종료된 행사'로 따로 모아 접어 둠 (진행 중인 대화가 위에)
   const live = all.filter((r) => !r.ended)
   const past = all.filter((r) => r.ended)
   const pastUnread = past.reduce((n, r) => n + r.unread, 0)
+  const pinned = live.filter((r) => r.today).length // ✏️ 정기 개선 2026-12-11 03:35
   const today = kstDate()
   const when = (iso: string) => (kstDate(iso) === today ? kstTime(iso) : fmtDate(kstDate(iso)))
   // ✏️ 정기 개선 2026-12-06 17:35: 회사 줄 근무 날 말 ('오늘 근무' 초록 · '내일 근무' · 그 뒤는 날짜)
@@ -522,7 +587,15 @@ async function ChatList({
   const unreadAll = all.reduce((n, r) => n + r.unread, 0)
   const row = (r: Row) => (
     <li key={r.key}>
-      <Link href={r.href} className="flex items-center gap-3 px-4 py-3.5 transition-colors active:bg-bg" data-chat-row={r.kind} transitionTypes={['nav-forward']}>
+      {/* ✏️ 정기 개선 2026-12-11 03:35: 오늘 일하는 줄(맨 위로 올라온 줄)은 왼쪽에 얇은 초록 띠 — 왜 위에 있는지 한눈에 (바탕색은 그대로)
+          예전: className="flex items-center gap-3 px-4 py-3.5 transition-colors active:bg-bg" (data-chat-pin 없음) */}
+      <Link
+        href={r.href}
+        className={`flex items-center gap-3 px-4 py-3.5 transition-colors active:bg-bg ${r.today ? 'shadow-[inset_3px_0_0_var(--color-emerald-500)]' : ''}`}
+        data-chat-row={r.kind}
+        data-chat-pin={r.today}
+        transitionTypes={['nav-forward']}
+      >
         <span
           aria-hidden
           className={`grid size-12 shrink-0 place-items-center rounded-[18px] text-xl ${
@@ -573,6 +646,17 @@ async function ChatList({
               <b className="min-w-0 truncate">{r.title}</b>
             )}
             {r.kind === 'room' && <span className="badge shrink-0 bg-brand-50 text-brand-700">단체방</span>}
+            {/* ✏️ 정기 개선 2026-12-11 03:35: 오늘 내 근무 날인 단체방 '오늘' (초록 점 · 지금 근무 중이면 점이 퍼짐) — 긴 행사 이름이 덜 밀리게 짧게 */}
+            {r.kind === 'room' && r.today && (
+              <span
+                className="flex shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 text-xs font-semibold text-emerald-600 motion-reduce:animate-none"
+                data-chat-room-today={r.today}
+                title={r.today === 'live' ? '지금 근무 중' : '오늘 근무'}
+              >
+                <LiveDot live={r.today === 'live'} />
+                오늘
+              </span>
+            )}
             {/* 그 회사에 지금 모집 중인 공고가 있으면 '모집 n' (들어가면 대화 위 '공고 n개 →'로 바로) */}
             {!!r.open && (
               <span className="shrink-0 animate-pop text-xs font-semibold text-brand-600 tabular-nums" data-chat-co-open>
@@ -584,8 +668,12 @@ async function ChatList({
               <span
                 className={`flex shrink-0 animate-pop items-center gap-1 text-xs font-semibold tabular-nums motion-reduce:animate-none ${r.work === today ? 'text-emerald-600' : 'text-sub'}`}
                 data-chat-co-work={r.work === today ? 'today' : r.work}
+                data-chat-co-live={r.today === 'live' ? '' : undefined}
+                title={r.today === 'live' ? '지금 근무 중' : undefined}
               >
-                {r.work === today && <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />}
+                {/* ✏️ 정기 개선 2026-12-11 03:35: 지금 이 회사에서 근무 중이면 초록 점이 퍼짐 (움직임 줄이기면 점만)
+                    예전: {r.work === today && <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />} */}
+                {r.work === today && <LiveDot live={r.today === 'live'} />}
                 {workText(r.work)}
               </span>
             )}
@@ -636,6 +724,9 @@ async function ChatList({
             <>
               안 읽은 메시지 <b className="text-rose-600">{unreadAll}개</b>가 있어요.
             </>
+          ) : pinned > 0 && live.length >= 2 ? (
+            // ✏️ 정기 개선 2026-12-11 03:35: 맨 위 줄이 최근 대화가 아닌 이유 (안 읽은 글이 있으면 그 안내가 먼저)
+            <span data-chat-pin-note>오늘 근무하는 곳을 맨 위에 두었어요.</span>
           ) : (
             '담당자 1:1 문의와 같은 근무 단체방이 여기 모여요.'
           )}
