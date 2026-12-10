@@ -15,6 +15,7 @@ import type { RecentJobValues } from '@/lib/recent-job'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 import UnsavedBar from './UnsavedBar'
 import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: 집결 칸으로 오면 가운데로·테두리 (기존 부품)
+import { ChangePill, ChangePreview, changesOf, sendState } from './JobChangePreview' // ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 바뀐 내용·알림 받을 사람 미리 보기 (새 부품)
 
 // ✏️ 정기 개선 2026-12-09 14:35: gaps — 서식에 빠진 꼭 넣을 칸 이름 (근로·용역계약서만 · 서버가 계산) · 예전: gaps 없음
 type Tpl = { id: string; title: string; kind: string; is_default: boolean; gaps?: string[] }
@@ -347,6 +348,7 @@ export default function JobForm({
   otherTpls = [],
   defaults,
   approved = 0,
+  applied = 0, // ✏️ 정기 개선 2026-12-10 15:35: 지금 지원(대기) 인원 — 바뀐 내용 알림 받을 사람 수
   recent,
   company,
   fallbackContact = null,
@@ -361,6 +363,8 @@ export default function JobForm({
   recent?: RecentJobValues
   /** 공고 수정: 지금 확정된 인원 (모집 인원을 그보다 줄이면 안내) */
   approved?: number
+  /** ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 지금 지원(대기) 인원 (확정 + 지원 = 바뀐 내용 알림을 받는 사람) */
+  applied?: number
   /** 새 공고 · 여러 회사를 맡은 관리자: 올라갈 회사 이름 (등록 버튼에 함께 · 다른 회사로 잘못 올리지 않게) */
   company?: string
   /** 현장 담당 번호를 비우면 근무자에게 대신 보이는 회사 문의 번호 ('김담당 010-…' · 없으면 null) */
@@ -465,6 +469,9 @@ export default function JobForm({
 
   const v = (k: string) => String(fd?.get(k) ?? '').trim()
   const brief = (text: string) => (fd ? text : '\u00a0')
+  // ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 저장된 공고와 지금 입력값이 다른 항목 (서버가 알림으로 보내는 7가지만) · 보내는지(서버 조건 그대로) · 시간이 바뀌면 확정자에게 동의를 묻는지
+  const changes = job && job.status !== 'cancelled' ? changesOf(job, fd) : []
+  const sendSt = job ? sendState(job, fd, approved + applied) : 'none'
   // 날짜·시각 바로 확인 (요일을 보여 주고, 지난 날짜·거꾸로 된 종료일·밤샘을 쓰는 대로 알려 줌)
   const sd = fd ? v('start_date') : (job?.start_date ?? '')
   const ed = fd ? v('end_date') : job && job.end_date !== job.start_date ? job.end_date : ''
@@ -1158,19 +1165,23 @@ export default function JobForm({
 
       {/* 고칠 때: 일정·장소·급여가 바뀌면 확정자·지원자에게 바로 알림 (오타만 고칠 때는 끌 수 있게) */}
       {job && job.status !== 'cancelled' && (
-        <div className="card p-4">
+        // ✏️ 정기 개선 2026-12-10 15:35: id(저장 버튼 위 한 줄을 누르면 여기로) · 문구를 실제 보내는 항목에 맞게 · 아래에 바뀐 내용 미리 보기
+        <div id="change-preview" className="card scroll-mt-20 p-4">
           <Check
             name="notify_change"
             value="1"
             defaultChecked
-            label="날짜·시간·장소·급여가 바뀌면 확정자·지원자에게 알리기"
-            hint="바뀐 내용(이전 → 변경)을 앱 문의함과 휴대폰 알림으로 보내요. 오타만 고칠 때는 꺼 주세요."
+            label="바뀐 내용을 확정자·지원자에게 알리기" // ✏️ 정기 개선 2026-12-10 15:35 · 예전: "날짜·시간·장소·급여가 바뀌면 확정자·지원자에게 알리기" (집결·복장·준비물도 함께 보내고 있었음)
+            hint="앱 문의함과 휴대폰 알림으로 보내요. 오타만 고칠 때는 꺼 주세요." // ✏️ 정기 개선 2026-12-10 15:35 · 예전: "바뀐 내용(이전 → 변경)을 앱 문의함과 휴대폰 알림으로 보내요. 오타만 고칠 때는 꺼 주세요." (이전 → 변경은 아래 미리 보기로)
           />
+          <ChangePreview changes={changes} state={sendSt} approved={approved} applied={applied} timeAsk={changes.some((c) => c.key === 'time') && approved > 0} />
         </div>
       )}
 
       {/* 휴대폰: 아래 탭 위에 붙음 (탭에 가려 버튼이 안 보이던 것) · 키보드가 올라오면 탭이 숨어 그만큼 내려감 */}
       <div className="sticky bottom-[calc(var(--tabbar-space)+8px)] z-10 pt-2 sm:bottom-3" data-job-submit>
+        {/* ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 저장 전에 '바뀐 것 n개 · n명에게 알려요' 한 줄 (누르면 미리 보기 칸으로) */}
+        {job && <ChangePill n={changes.length} state={sendSt} to={approved + applied} targetId="change-preview" />}
         <FormMessage state={state} />
         <SubmitButton className="btn-primary mt-2 w-full py-3.5 text-base shadow-lg" pendingText="저장 중…" track={job ? '공고 저장' : '공고 등록'}>
           {job ? (

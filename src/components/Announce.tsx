@@ -305,7 +305,8 @@ export default function Announce({
           rows={3}
           maxLength={2000}
           required
-          className={`input ${bare ? 'ring-2 ring-amber-300' : ''}`} // ✏️ 정기 개선 2026-12-10 12:35: 첫머리만 보내려 하면 노란 테두리 · 예전: "input"
+          className="input" // ✏️ 정기 개선 2026-12-10 15:35: 노란 테두리는 data-missing으로 (초점이 있어도 파란 테두리에 안 가려지게) · 예전(12:35): {`input ${bare ? 'ring-2 ring-amber-300' : ''}`}
+          data-missing={bare ? '' : undefined} // ✏️ 정기 개선 2026-12-10 15:35: 빈 칸 안내와 같은 노란 테두리 (globals.css .input[data-missing])
           onAnimationEnd={(e) => {
             e.currentTarget.removeAttribute('data-filled')
             e.currentTarget.classList.remove('animate-shake', '[animation-duration:250ms]') // ✏️ 정기 개선 2026-12-10 12:35

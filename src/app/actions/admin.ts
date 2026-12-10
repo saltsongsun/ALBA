@@ -240,6 +240,8 @@ export async function saveJob(jobId: string | null, _: FormState, form: FormData
         },
       )
       await audit(admin.id, 'job.change_notice', null, `${id} ${n}명 ${changes.map((c) => c.split(':')[0]).join(',')}`, admin.companyId)
+      // ✏️ 정기 개선 2026-12-10 15:35: 알린 사람 수를 먼저 적고 동의 요청 문구를 뒤에 붙임 (예전엔 아래에서 덮어써 '동의를 요청했어요'가 저장 알림에서 빠졌음)
+      note = ` 확정·지원자 ${n}명에게 바뀐 내용을 알렸어요.`
       // 근무시간이 바뀌면 확정자에게 '계속하시겠습니까' 동의를 받음 (알림은 위에서 보냄)
       if (timeChanged && approved.length) {
         await requestShiftChange({
@@ -255,7 +257,7 @@ export async function saveJob(jobId: string | null, _: FormState, form: FormData
         })
         note += ' 확정자에게 바뀐 시간으로 계속할지 동의를 요청했어요.'
       }
-      note = ` 확정·지원자 ${n}명에게 바뀐 내용을 알렸어요.`
+      // ✏️ 정기 개선 2026-12-10 15:35: 위로 옮김 · 예전: 여기서 note = ` 확정·지원자 ${n}명에게 바뀐 내용을 알렸어요.` (동의 요청 문구를 덮어씀)
       // 이미 서명한 계약서는 예전 내용 → 다시 받도록 안내
       if (changes.some((c) => /^(날짜|시간|장소|급여)/.test(c))) {
         const { count } = await db().from('signed_docs').select('id', { count: 'exact', head: true }).eq('job_id', id).eq('status', 'signed')

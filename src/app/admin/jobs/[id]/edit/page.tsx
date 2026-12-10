@@ -20,7 +20,8 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
   const { id } = await props.params
   const sp = await props.searchParams
   if (!isUuid(id)) notFound()
-  const [job, settings, allTemplates, approved, otherTpls] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-10 15:35: applied(지원 대기 인원) 추가 · 예전: [job, settings, allTemplates, approved, otherTpls]
+  const [job, settings, allTemplates, approved, otherTpls, applied] = await Promise.all([
     companyJob(admin, id),
     getSettings(admin.companyId),
     db()
@@ -39,6 +40,14 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
       .then((r) => r.count ?? 0, () => 0),
     // 내 다른 회사의 계약서 서식 (계약서 서식이 없을 때 여기서 바로 가져오게 · 정기 개선 2026-11-25 12:35)
     otherCompanyContracts(admin),
+    // ✏️ 정기 개선 2026-12-10 15:35: 지금 지원(대기) 인원 — 저장 전 '바뀐 내용을 n명에게 알려요' (이 회사 공고만 · 숫자만)
+    db()
+      .from('applications')
+      .select('id', { count: 'exact', head: true })
+      .eq('company_id', admin.companyId)
+      .eq('job_id', id)
+      .eq('status', 'applied')
+      .then((r) => r.count ?? 0, () => 0),
   ])
   if (!job) {
     // 내가 맡은 다른 회사의 공고면: 없는 화면 대신 그 회사로 바꿔서 이 화면 열기 (정기 개선 2026-11-24 05:35)
@@ -54,7 +63,7 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
         ← 공고로 돌아가기
       </Link>
       <h1 className="mt-2 mb-4 text-2xl font-extrabold">공고 수정</h1>
-      <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} />
+      <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} />
     </div>
   )
 }

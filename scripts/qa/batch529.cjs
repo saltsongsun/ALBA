@@ -123,14 +123,15 @@ const PEOPLE = [
   const bare = ad.locator('#announce [data-notice-bare]')
   ok('첫머리만 있으면 보내지 않고 안내: ‘준비물 안내’ 뒤에 내용을 적어 주세요', one(await bare.innerText().catch(() => '')) === '‘준비물 안내’ 뒤에 내용을 적어 주세요' && (await bare.getAttribute('role')) === 'alert')
   ok('실제로 메시지가 안 들어감', (await notices()).length === before)
-  ok('입력칸 노란 테두리 · 초점', (await body.evaluate((el) => el.className.includes('ring-amber-300') && document.activeElement === el)))
+  // ✏️ 정기 개선 2026-12-10 15:35: 노란 테두리는 data-missing (초점이 있어도 노란색이 보임) · 예전: className에 ring-amber-300
+  ok('입력칸 노란 테두리 · 초점 (초점이 있어도 노란색)', (await body.evaluate((el) => el.hasAttribute('data-missing') && document.activeElement === el && getComputedStyle(el).borderTopColor === 'rgb(251, 191, 36)')))
   const shook = await ad.evaluate(() => window.__shake ?? [])
   ok('입력칸 한 번 흔들기 (shake 0.25초) · 끝나면 지움', shook.some((x) => /^shake 0\.25s/.test(x)) && !(await body.evaluate((el) => el.className.includes('animate-shake'))), JSON.stringify(shook))
   if (SHOTS) { await ad.waitForTimeout(300); await ad.locator('#announce').screenshot({ path: `${SHOTS}/529-notice-bare.png` }) }
   await body.press('End')
   await body.pressSequentially(' 우산', { delay: 20 })
   await ad.waitForTimeout(80)
-  ok('글을 쓰면 안내·노란 테두리가 사라짐', (await bare.count()) === 0 && !(await body.evaluate((el) => el.className.includes('ring-amber-300'))))
+  ok('글을 쓰면 안내·노란 테두리가 사라짐', (await bare.count()) === 0 && !(await body.evaluate((el) => el.hasAttribute('data-missing')))) // ✏️ 2026-12-10 15:35 · 예전: ring-amber-300
   // 끝에 콜론 없이 첫머리만 (직접 지운 경우)도 막음
   await body.fill('내일 근무 잊지 마세요. 집결')
   await ad.locator('#announce button[type="submit"]').click()
