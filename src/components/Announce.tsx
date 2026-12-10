@@ -8,7 +8,7 @@ import Fold from './Fold'
 import { GroupContact } from './GroupContact'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 
-export type Recipient = { phone: string; dates: string[] | null; position: string | null }
+export type Recipient = { phone: string; dates: string[] | null; position: string | null; name?: string } // ✏️ 정기 개선 2026-12-10 12:35: name 추가 (받는 사람 이름 한 줄) · 예전: phone, dates, position
 
 // 자주 쓰는 공지 첫머리 (누르면 입력칸에 채워짐)
 const TEMPLATES = ['집결 장소·시간이 바뀌었어요: ', '내일 근무 잊지 마세요. 집결 ', '날씨 때문에 일정이 바뀌었어요: ', '준비물 안내: ']
@@ -22,6 +22,8 @@ export default function Announce({
   recipients,
   dates,
   last = null,
+  facts = null,
+  today = '',
 }: {
   jobId: string
   jobTitle: string
@@ -40,12 +42,18 @@ export default function Announce({
     /** 그 공지를 지금 확정자 중 몇 명이 읽었는지 · 안 읽은 사람 */
     reads?: { read: number; total: number; unread: { name: string; phone: string; pushOff?: boolean }[] } | null
   } | null
+  /** ✏️ 정기 개선 2026-12-10 12:35: '공고 내용 넣기' — 이 공고에 적힌 시간·집결·복장·준비물·현장 담당 (빈 칸은 빼고) */
+  facts?: { time: string; meeting?: string | null; dress?: string | null; supplies?: string | null; manager?: string | null } | null
+  /** ✏️ 정기 개선 2026-12-10 12:35: 오늘 (공고 내용 첫 줄에 '오늘'·'내일'을 붙이려고) */
+  today?: string
 }) {
   const [state, action] = useActionState(announceToJob.bind(null, jobId), null)
   const [target, setTarget] = useState('all')
   const [sent, setSent] = useState<{ body: string; target: string } | null>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const lastBody = useRef('')
+  // ✏️ 정기 개선 2026-12-10 12:35: 자주 쓰는 첫머리만 넣고 보내려 할 때 (뒤 내용을 안 씀) — 그 첫머리 · 입력칸을 한 번 흔듦
+  const [bare, setBare] = useState<string | null>(null)
 
   const reads = last?.reads ?? null
   const allRead = !!reads && reads.read >= reads.total
@@ -55,11 +63,52 @@ export default function Announce({
       t === 'all' ? true : t.startsWith('date:') ? !r.dates || r.dates.includes(t.slice(5)) : (r.position ?? '') === t.slice(4),
     )
 
+  // ✏️ 정기 개선 2026-12-10 12:35: 공고 내용 넣기 · 받는 사람 이름 · 첫머리만 보내기 막기
+  //   · 날짜: 하루짜리 공고나 날짜를 골랐으면 그 날 ('오늘'·'내일'이면 앞에 붙임) · 여러 날 공고를 전체·배치로 보내면 날짜 없이 (사람마다 근무일이 달라서)
+  //   · 입력칸에 이미 글이 있으면 그 아래에 줄만 이어 붙임 (예: '집결 장소·시간이 바뀌었어요:' 다음 줄에) · 이미 들어 있으면 다시 붙이지 않음
+  const factLines = facts
+    ? [
+        `· 시간 ${facts.time}`,
+        facts.meeting && `· 집결 ${facts.meeting}`,
+        facts.dress && `· 복장 ${facts.dress}`,
+        facts.supplies && `· 준비물 ${facts.supplies}`,
+        facts.manager && `· 현장 담당 ${facts.manager}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : ''
+  const canFill = !!facts && !!(facts.meeting || facts.dress || facts.supplies || facts.manager)
+  const nextDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const factHead = (t: string) => {
+    const day = t.startsWith('date:') ? dates.find((d) => d.value === t.slice(5)) : dates.length === 1 ? dates[0] : undefined
+    const when = !day ? '' : today && day.value === today ? `오늘 ${day.label} ` : today && day.value === nextDay(today) ? `내일 ${day.label} ` : `${day.label} `
+    return `${when}근무 안내예요.`
+  }
+  const fillFacts = () => {
+    const el = bodyRef.current!
+    const cur = el.value.trim()
+    if (!cur.includes(factLines)) el.value = cur ? `${cur}\n${factLines}` : `${factHead(target)}\n${factLines}`
+    // 넣은 내용이 한눈에 보이게 입력칸을 줄 수만큼 (3~8줄)
+    el.rows = Math.max(3, Math.min(8, el.value.split('\n').length))
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+    setBare(null)
+    // 채워졌다는 표시 (지난 공지 불러오기와 같은 반짝 · 움직임 줄이기면 없음)
+    el.removeAttribute('data-filled')
+    void el.offsetWidth
+    el.setAttribute('data-filled', '')
+  }
+  const bareOf = (v: string) => TEMPLATES.find((t) => v === t.trim() || v === t.replace(/[:\s]+$/, ''))
+  // 받는 사람 이름 (고른 대상 그대로 · 3명까지 + 외 n명) — 배치·날짜를 잘못 골라 엉뚱한 사람에게 가지 않게
+  const picked = pick(target)
+  const names = picked.map((r) => r.name).filter((n): n is string => !!n)
+
   // 보냈으면 입력칸을 비우고, 문자로도 보낼 수 있게 내용을 남겨 둠
   useEffect(() => {
     if (!state?.ok) return
     setSent({ body: lastBody.current, target })
     if (bodyRef.current) bodyRef.current.value = ''
+    if (bodyRef.current) bodyRef.current.rows = 3 // ✏️ 정기 개선 2026-12-10 12:35: 공고 내용 넣기로 늘어난 입력칸을 다시 3줄로
   }, [state])
 
   return (
@@ -158,8 +207,26 @@ export default function Announce({
       <form
         action={action}
         onReset={keepInputs}
-        onSubmit={() => {
-          lastBody.current = bodyRef.current?.value.trim() ?? ''
+        onSubmit={(e) => {
+          // ✏️ 정기 개선 2026-12-10 12:35: 첫머리만 있고 뒤 내용이 없으면 보내지 않고 한 줄 안내 + 입력칸 흔들기 (예전: 그대로 보냄)
+          const v = bodyRef.current?.value.trim() ?? ''
+          const t = bareOf(v)
+          if (t) {
+            e.preventDefault()
+            setBare(t.replace(/[:\s]+$/, ''))
+            const el = bodyRef.current!
+            el.focus()
+            el.setSelectionRange(el.value.length, el.value.length)
+            // 노란 테두리를 React가 그린 다음 프레임에 흔들기 (같은 때 넣으면 className이 덮여 지워짐)
+            if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+              requestAnimationFrame(() => {
+                el.classList.remove('animate-shake', '[animation-duration:250ms]')
+                void el.offsetWidth
+                el.classList.add('animate-shake', '[animation-duration:250ms]')
+              })
+            return
+          }
+          lastBody.current = v
         }}
         className="space-y-3"
       >
@@ -177,6 +244,13 @@ export default function Announce({
             </option>
           ))}
         </select>
+        {/* ✏️ 정기 개선 2026-12-10 12:35: 받는 사람 이름 한 줄 (고른 대상이 바뀌면 살짝 톡 0.2초 · 움직임 줄이기면 없음 · 넘치면 …) */}
+        {names.length > 0 && (
+          <p key={target} className="-mt-1.5 animate-[pop_0.2s_var(--ease-spring)_both] truncate px-1 text-xs text-sub motion-reduce:animate-none" data-notice-to>
+            받는 사람 <b className="text-ink">{names.slice(0, 3).join(' · ')}</b>
+            {names.length > 3 && ` 외 ${names.length - 3}명`}
+          </p>
+        )}
         <div className="fade-x flex gap-1.5 overflow-x-auto pb-0.5">
           {/* 지난 공지를 고쳐서 다시 보낼 때 (처음부터 다시 쓰지 않게) */}
           {last && (
@@ -188,6 +262,7 @@ export default function Announce({
                 const el = bodyRef.current!
                 el.value = last.body
                 el.focus()
+                setBare(null) // ✏️ 정기 개선 2026-12-10 12:35
                 // 입력칸이 한 번 퍼져 나가듯 반짝 (채워졌다는 표시 · 다시 눌러도 다시) — 움직임 줄이기면 없음
                 el.removeAttribute('data-filled')
                 void el.offsetWidth
@@ -195,6 +270,17 @@ export default function Announce({
               }}
             >
               ↺ 지난 공지 불러오기
+            </button>
+          )}
+          {/* ✏️ 정기 개선 2026-12-10 12:35: 공고에 적힌 시간·집결·복장·준비물·현장 담당을 한 번에 (집결·복장·준비물·담당 중 하나라도 적혀 있을 때 · 지난 공지 불러오기 다음, 자주 쓰는 첫머리 앞) */}
+          {canFill && (
+            <button
+              type="button"
+              data-fill-facts
+              className="shrink-0 rounded-full bg-emerald-50 px-3 py-1.5 text-[13px] font-semibold text-emerald-700 transition active:scale-95"
+              onClick={fillFacts}
+            >
+              📋 공고 내용 넣기
             </button>
           )}
           {TEMPLATES.map((t) => (
@@ -206,6 +292,7 @@ export default function Announce({
                 const el = bodyRef.current!
                 el.value = t
                 el.focus()
+                setBare(null) // ✏️ 정기 개선 2026-12-10 12:35
               }}
             >
               {t.replace(/[:\s]+$/, '')}
@@ -218,13 +305,31 @@ export default function Announce({
           rows={3}
           maxLength={2000}
           required
-          className="input"
-          onAnimationEnd={(e) => e.currentTarget.removeAttribute('data-filled')}
+          className={`input ${bare ? 'ring-2 ring-amber-300' : ''}`} // ✏️ 정기 개선 2026-12-10 12:35: 첫머리만 보내려 하면 노란 테두리 · 예전: "input"
+          onAnimationEnd={(e) => {
+            e.currentTarget.removeAttribute('data-filled')
+            e.currentTarget.classList.remove('animate-shake', '[animation-duration:250ms]') // ✏️ 정기 개선 2026-12-10 12:35
+          }}
+          onInput={() => bare && setBare(null) /* ✏️ 정기 개선 2026-12-10 12:35 */}
           placeholder="예) 내일 집결이 08:30 촉석문 앞 운영본부로 바뀌었어요."
         />
+        {/* ✏️ 정기 개선 2026-12-10 12:35: 첫머리만 넣고 보내려 할 때 (보내지 않음) */}
+        {bare && (
+          <p role="alert" className="animate-[pop_0.2s_var(--ease-spring)_both] rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 motion-reduce:animate-none" data-notice-bare>
+            &lsquo;{bare}&rsquo; 뒤에 내용을 적어 주세요
+          </p>
+        )}
         <FormMessage state={state} />
         <SubmitButton className="btn-primary w-full" pendingText="보내는 중…">
-          앱으로 보내기 ({pick(target).length}명)
+          {/* ✏️ 정기 개선 2026-12-10 12:35: 받는 사람 수가 바뀌면 숫자가 살짝 톡 (0.2초 · 움직임 줄이기면 없음) · 예전: 앱으로 보내기 ({pick(target).length}명) */}
+          {/* 한 덩어리로 (버튼 안 칸 사이 간격 때문에 '( 5 명)'처럼 벌어지지 않게) */}
+          <span>
+            앱으로 보내기 (
+            <span key={picked.length} className="inline-block animate-[pop_0.2s_var(--ease-spring)_both] tabular-nums motion-reduce:animate-none" data-notice-count>
+              {picked.length}
+            </span>
+            명)
+          </span>
         </SubmitButton>
       </form>
       {sent && (

@@ -590,8 +590,17 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           company={admin.companyName}
           open={sp.notice === '1'}
           last={lastNotice && lastNoticeAgo ? { body: lastNotice.body, when: lastNoticeAgo.when, recent: lastNoticeAgo.recent, reads: noticeReads } : null}
-          recipients={approved.map((a) => ({ phone: a.user.phone, dates: a.available_dates, position: a.position }))}
+          recipients={approved.map((a) => ({ phone: a.user.phone, dates: a.available_dates, position: a.position, name: a.user.name }))} // ✏️ 정기 개선 2026-12-10 12:35: name 추가 (받는 사람 이름 한 줄) · 예전: phone, dates, position
           dates={dates.map((d) => ({ value: d, label: fmtDate(d) }))}
+          // ✏️ 정기 개선 2026-12-10 12:35: '📋 공고 내용 넣기' — 공고에 적힌 시간·집결·복장·준비물·현장 담당 (빈 칸은 빼고) · 오늘 (첫 줄에 '오늘'·'내일')
+          facts={{
+            time: scheduleText(job),
+            meeting: job.meeting_point?.trim() || null,
+            dress: job.dress_code?.trim() || null,
+            supplies: job.supplies?.trim() || null,
+            manager: [job.manager_name?.trim(), phoneFmt(job.manager_phone)].filter(Boolean).join(' ') || null,
+          }}
+          today={today}
         />
       )}
 
