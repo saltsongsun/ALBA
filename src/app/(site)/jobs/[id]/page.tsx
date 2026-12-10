@@ -22,7 +22,7 @@ import { db, must } from '@/lib/db'
 // ✏️ 정기 개선 2026-12-07 14:35: nearGap (앞뒤로 붙은 근무) · companyParts (다른 회사 짧은 이름)
 import { nearGap, overlapDay, overlapWin } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: overlapWin 추가 (예전: nearGap, overlapDay)
 import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: CompanyLabel 추가
-import { scheduleSummary, scheduleText } from '@/lib/docs'
+import { scheduleSummary, scheduleText, wageText } from '@/lib/docs' // ✏️ 정기 개선 2026-12-10 18:35: wageText 추가 (예전: scheduleSummary, scheduleText)
 import { phoneFmt, won } from '@/lib/format'
 import { headcountTbd, shows } from '@/lib/jobFields'
 import { breakDescription, estimateDay, scheduledEnd, shiftOf, TAX_LABEL, workOver } from '@/lib/pay'
@@ -44,8 +44,8 @@ import { pushPublicKey } from '@/lib/push'
 import { ago, companyReviews } from '@/lib/community'
 import { featureOn } from '@/lib/flags'
 import { coworkersOnJob } from '@/lib/coworkers'
-import { AckButton, AckMark, ChangeRows, type Notice } from '@/components/NoticeAck'
-import { signalOf, WAIT_HEAD } from '@/lib/signals'
+import { AckButton, AckMark, ChangeRows, payShort, type Notice } from '@/components/NoticeAck' // ✏️ 정기 개선 2026-12-10 18:35: payShort 추가 (예전: AckButton, AckMark, ChangeRows, Notice)
+import { parseChanges, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-10 18:35: parseChanges 추가 (예전: signalOf, WAIT_HEAD)
 import WaitNoteLine from '@/components/WaitNoteLine'
 import { workerInCompany } from '@/lib/company'
 
@@ -70,13 +70,93 @@ const CANCEL_REASONS = ['일정이 생겼어요', '몸이 아파요', '교통·�
 
 type MyAtt = { id: string; work_date: string; clock_in: string; clock_out: string | null; adj_in: string | null; adj_out: string | null; sched_start?: string | null; sched_end?: string | null }
 
-function Row({ k, children }: { k: string; children: React.ReactNode }) {
+// ✏️ 정기 개선 2026-12-10 18:35: Row에 mark(바뀜 표시) 더함 — 맨 위 '🔔 일정이 바뀌었어요' 알림에서 바뀐 칸이면
+//   · 아직 '확인했어요' 전: 왼쪽 노란 세로줄(0.25초 자람) + 이름 아래 '바뀜' 칩(톡 0.25초) + 값 아래 '예전 ~~…~~' 한 줄
+//   · 확인한 뒤: 이름 아래 작은 'M/D 바뀜'만 (움직임 없음) · '움직임 줄이기'면 줄·칩 바로 보임
+//   예전: function Row({ k, children }) — <div className="flex gap-3 py-2"> · dt에 {k}만 · dd에 {children}만
+type ChangeMark = { fresh: boolean; md: string; olds: { label: string; from: string }[] }
+function Row({ k, children, mark }: { k: string; children: React.ReactNode; mark?: ChangeMark }) {
   return (
-    <div className="flex gap-3 py-2">
-      <dt className="w-16 shrink-0 text-sm leading-snug font-semibold text-mute">{k}</dt>
-      <dd className="min-w-0 flex-1 text-[15px] leading-snug whitespace-pre-wrap">{children}</dd>
+    <div className={`flex gap-3 py-2 ${mark ? 'relative' : ''}`} data-changed-row={mark ? (mark.fresh ? 'new' : 'read') : undefined}>
+      {mark?.fresh && (
+        <span aria-hidden className="absolute top-2 bottom-2 -left-2.5 w-[3px] origin-top animate-[grow-up_0.25s_ease-out_both] rounded-full bg-amber-400 motion-reduce:animate-none" />
+      )}
+      <dt className="w-16 shrink-0 text-sm leading-snug font-semibold text-mute">
+        {k}
+        {mark && <ChangedTag mark={mark} />}
+      </dt>
+      <dd className="min-w-0 flex-1 text-[15px] leading-snug whitespace-pre-wrap">
+        {children}
+        {mark?.fresh && <OldLine olds={mark.olds} />}
+      </dd>
     </div>
   )
+}
+
+// ✏️ 정기 개선 2026-12-10 18:35: '바뀜' 칩 (새로 더함) — inline이면 급여 칸처럼 한 줄 안에
+function ChangedTag({ mark, what = '', inline = false }: { mark: ChangeMark; what?: string; inline?: boolean }) {
+  return mark.fresh ? (
+    <span
+      className={`${inline ? 'inline-block' : 'mt-1 block'} w-fit animate-[pop_0.25s_var(--ease-spring)_both] rounded-full bg-amber-100 px-1.5 text-[11px] leading-[18px] font-bold whitespace-nowrap text-amber-800 motion-reduce:animate-none`}
+      data-changed-tag="new"
+    >
+      {what && `${what} `}바뀜
+    </span>
+  ) : (
+    <span className={`${inline ? 'inline-block' : 'mt-0.5 block'} text-[11px] leading-4 font-semibold whitespace-nowrap text-amber-700/80`} data-changed-tag="read">
+      {mark.md} {what && `${what} `}바뀜
+    </span>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-10 18:35: 값 아래 '예전 …' 한 줄 (새로 더함) — 예전에 비어 있던 칸은 '새로 적혔어요'
+function OldLine({ olds, className = 'mt-1 block' }: { olds: ChangeMark['olds']; className?: string }) {
+  if (olds.length === 1 && olds[0].from === '없음') {
+    return (
+      <span className={`${className} text-xs leading-snug text-mute`} data-changed-old>
+        {olds[0].label && `${olds[0].label} `}새로 적혔어요
+      </span>
+    )
+  }
+  return (
+    <span className={`${className} text-xs leading-snug break-words whitespace-normal text-mute`} data-changed-old>
+      예전{' '}
+      {olds.map((o, i) => (
+        <span key={o.label || i}>
+          {i > 0 && ' · '}
+          {o.label && `${o.label} `}
+          {o.from === '없음' ? '없음' : <s>{payShort(o.from)}</s>}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-10 18:35: 일정 변경 알림 글 → 칸별 '바뀜' 표시 (새로 더함)
+//   · 날짜·시간 → 일정 · 장소·집결 → 장소 칸(장소가 없으면 집결 칸) · 급여 → 급여 상자 · 복장 · 준비물
+//   · 알림 뒤에 다시 고쳐져서 지금 공고 값이 알림의 '새 값'과 다르면 그 칸은 표시하지 않음 (틀린 '바뀜'이 붙지 않게)
+const CHANGE_ROW: Record<string, string> = { 날짜: '일정', 시간: '일정', 장소: '장소', 집결: '장소', 급여: '급여', 복장: '복장', 준비물: '준비물' }
+function changeMarks(n: Notice, job: Job): Record<string, ChangeMark> {
+  const place = [job.location_name, job.address].filter(Boolean).join(' ')
+  const now: Record<string, string> = {
+    날짜: fmtDateRange(job.start_date, job.end_date),
+    시간: `${hhmm(job.start_time)}~${hhmm(job.end_time)}`,
+    장소: place,
+    집결: job.meeting_point ?? '',
+    급여: wageText(job),
+    복장: job.dress_code ?? '',
+    준비물: job.supplies ?? '',
+  }
+  const md = kstDate(n.created_at).slice(5).split('-').map(Number).join('/')
+  const out: Record<string, ChangeMark> = {}
+  for (const c of parseChanges(n.body)) {
+    if (!(c.label in now) || c.to.trim() !== (now[c.label].trim() || '없음')) continue
+    const key = c.label === '집결' && !place ? '집결' : CHANGE_ROW[c.label]
+    const label = key === '일정' ? c.label : c.label === '집결' && key === '장소' ? '모이는 곳' : ''
+    const m = (out[key] ??= { fresh: !n.read_at, md, olds: [] })
+    if (!m.olds.some((o) => o.label === label)) m.olds.push({ label, from: c.from })
+  }
+  return out
 }
 
 // ✏️ 정기 개선 2026-12-09 21:35: 일정 칸 아래 '하루 시간 띠' (새로 더함 · 예전엔 글자 '09:00 ~ 18:00'만)
@@ -279,6 +359,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
       : null,
   ])
   const lastChange = jobNotes.change
+  // ✏️ 정기 개선 2026-12-10 18:35: 맨 위 '일정이 바뀌었어요' 알림과 같은 조건일 때만 아래 칸에 '바뀜' 표시 (새 줄 · 예전: 없음)
+  const marks =
+    lastChange && app && ['approved', 'applied'].includes(app.status) && job.status !== 'cancelled' && job.end_date >= kstDate() ? changeMarks(lastChange, job) : {}
   const otherCounts = countApps(others, 'approved')
   const approved = counts[job.id] ?? 0
   const pendingIds = myDocs.filter((d) => d.status === 'pending').map((d) => d.id)
@@ -601,6 +684,13 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           </p>
         )}
         <div data-wage-box className="mt-4 animate-pop rounded-[20px] bg-brand-50 p-4 [animation-delay:120ms]">
+          {/* ✏️ 정기 개선 2026-12-10 18:35: 일정 변경 알림에서 급여가 바뀌었으면 상자 맨 위에 '급여 바뀜 · 예전 ~~…~~' (새 줄 · 예전: 없음) */}
+          {marks['급여'] && (
+            <p className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5" data-changed-row={marks['급여'].fresh ? 'new' : 'read'} data-changed-wage>
+              <ChangedTag mark={marks['급여']} what="급여" inline />
+              {marks['급여'].fresh && <OldLine olds={marks['급여'].olds} className="inline" />}
+            </p>
+          )}
           {shows(job, 'estimate') ? (
             <>
               <p className="text-sm text-sub">
@@ -643,8 +733,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             </details>
           )}
         </div>
+        {/* ✏️ 정기 개선 2026-12-10 18:35: 일정·장소·집결·복장·준비물 Row에 mark={marks[…]} 더함 — 일정 변경 알림에서 바뀐 칸에 '바뀜' (예전: mark 없음) */}
         <dl className="mt-3 divide-y divide-line">
-          <Row k="일정">
+          <Row k="일정" mark={marks['일정']}>
             {fmtDateRange(job.start_date, job.end_date)}
             {'\n'}
             {scheduleText(job)}
@@ -652,7 +743,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             <DayBar start={job.start_time} end={job.end_time} />
           </Row>
           {(job.location_name || job.address) && (
-            <Row k="장소">
+            <Row k="장소" mark={marks['장소']}>
               {[job.location_name, job.address].filter(Boolean).join('\n')}
               {/* 지도는 설명 아래 멀리 있어서: 장소 옆에서 바로 내려가기 */}
               {' '}
@@ -661,13 +752,21 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               </a>
               {/* 모이는 곳은 장소 아래 작은 글씨로 (따로 한 줄을 차지하지 않게) */}
               {job.meeting_point && (
-                <span className="mt-1 block rounded-lg bg-bg px-2.5 py-1.5 text-[13px] text-sub" data-meeting-point>
+                // ✏️ 정기 개선 2026-12-10 18:35: 모이는 곳이 바뀌었고 아직 확인 전이면 노란 바탕·테두리 (예전: 늘 bg-bg)
+                <span
+                  className={`mt-1 block rounded-lg px-2.5 py-1.5 text-[13px] text-sub ${marks['장소']?.fresh && marks['장소'].olds.some((o) => o.label === '모이는 곳') ? 'bg-amber-50 ring-1 ring-amber-200' : 'bg-bg'}`}
+                  data-meeting-point
+                >
                   <b className="font-semibold text-ink">모이는 곳</b> · {job.meeting_point}
                 </span>
               )}
             </Row>
           )}
-          {!(job.location_name || job.address) && job.meeting_point && <Row k="집결">{job.meeting_point}</Row>}
+          {!(job.location_name || job.address) && job.meeting_point && (
+            <Row k="집결" mark={marks['집결']}>
+              {job.meeting_point}
+            </Row>
+          )}
           {shows(job, 'headcount') && headcountTbd(job) && (
             // 인원 미정: 숫자(최대 인원)는 보이지 않음 · 확정된 사람이 있으면 그 수만
             <Row k="인원">
@@ -682,8 +781,16 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             </Row>
           )}
           {job.task && <Row k="업무">{job.task}</Row>}
-          {job.dress_code && <Row k="복장">{job.dress_code}</Row>}
-          {job.supplies && <Row k="준비물">{job.supplies}</Row>}
+          {job.dress_code && (
+            <Row k="복장" mark={marks['복장']}>
+              {job.dress_code}
+            </Row>
+          )}
+          {job.supplies && (
+            <Row k="준비물" mark={marks['준비물']}>
+              {job.supplies}
+            </Row>
+          )}
           {job.conditions.map((c, i) => (
             <Row key={i} k={c.label}>
               {c.value}
