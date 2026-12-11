@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import LiveNumber from '@/components/LiveNumber'
+import DayChipLabel, { isWeekend } from '@/components/DayChipLabel' // ✏️ 정기 개선 2026-12-12 05:35: 요일 색 · 주말 판별 (예전: 없음)
 
 /** 한마디 칩 '모든 날짜 가능해요' (MessageChips와 같은 말) */
 const ALL_DAYS = '모든 날짜 가능해요'
@@ -88,16 +89,47 @@ export default function ApplyDays({
   const fixedOn = fixed.filter((d) => picked.includes(d.value))
   const fixedOff = fixed.filter((d) => !picked.includes(d.value))
   const applied = open.filter((d) => d.busy === 'applied')
+  // ✏️ 정기 개선 2026-12-12 05:35: '주말만 · 평일만' 빠르게 고르기 (남은 날이 3일 이상이고 주말·평일이 섞였을 때만) · 예전: 없음
+  // 확정된 다른 근무와 겹치는 날은 처음처럼 빼고 고름 → 아래 '확정된 근무가 있어 뺐어요' 줄이 그대로 알려 줌
+  const free = open.filter((d) => d.busy !== 'approved')
+  const ends = free.filter((d) => isWeekend(d.value)).map((d) => d.value)
+  const weeks = free.filter((d) => !isWeekend(d.value)).map((d) => d.value)
+  const quick = open.length >= 3 && ends.length > 0 && weeks.length > 0
+  const same = (xs: string[]) => xs.length === picked.length && xs.every((x) => picked.includes(x))
+  const quickBtn = (key: 'weekend' | 'weekday', label: string, xs: string[]) => {
+    const on = same(xs)
+    return (
+      <button
+        type="button"
+        onClick={() => setPicked(xs)}
+        aria-pressed={on}
+        className={`tap shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition duration-150 active:scale-95 ${on ? 'bg-brand-600 text-white' : 'bg-line/50 text-sub'}`}
+        data-days-quick={key}
+      >
+        {on && (
+          <span aria-hidden className="mr-0.5 inline-block animate-pop [animation-duration:200ms] motion-reduce:animate-none">
+            ✓
+          </span>
+        )}
+        {label}
+      </button>
+    )
+  }
   return (
     <div>
       <input type="hidden" name="date_choice" value="1" />
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <p className="label mb-0">근무 가능한 날짜</p>
-        {open.length > 1 && (
-          <button type="button" onClick={() => setPicked(all ? [] : open.map((d) => d.value))} className="tap text-sm font-semibold text-brand-600 transition active:scale-95" data-days-all>
-            {all ? '모두 해제' : '모두 선택'}
-          </button>
-        )}
+        {/* ✏️ 정기 개선 2026-12-12 05:35: '모두 선택' 앞에 주말만·평일만 (한 줄 · 예전: '모두 선택/해제'만) */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {quick && quickBtn('weekend', '주말만', ends)}
+          {quick && quickBtn('weekday', '평일만', weeks)}
+          {open.length > 1 && (
+            <button type="button" onClick={() => setPicked(all ? [] : open.map((d) => d.value))} className="tap text-sm font-semibold text-brand-600 transition active:scale-95" data-days-all>
+              {all ? '모두 해제' : '모두 선택'}
+            </button>
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap gap-2">
         {days.map((d) => {
@@ -124,7 +156,8 @@ export default function ApplyDays({
                     ✓
                   </span>
                 )}
-                {d.label}
+                {/* ✏️ 정기 개선 2026-12-12 05:35: 요일만 색 (토 파랑 · 일 빨강) · 예전: {d.label} */}
+                <DayChipLabel value={d.value} label={d.label} />
                 {d.past && ' (지남)'}
               </span>
               {d.busy && !d.past && (

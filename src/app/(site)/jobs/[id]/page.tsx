@@ -15,7 +15,7 @@ import JobCard, { APP_STATUS, wageBadge } from '@/components/JobCard'
 import StickyApply from '@/components/StickyApply'
 import PhotoDoneNote from '@/components/PhotoDoneNote'
 import { PHOTO_DONE_KEY } from '@/lib/photoDone'
-import { ConfirmSubmit, ShareButton, SubmitButton } from '@/components/ui'
+import { ConfirmSubmit, ShareButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-12 05:35: SubmitButton은 DateChange로 옮겨 뺌 (예전: ConfirmSubmit, ShareButton, SubmitButton)
 import VenueMap from '@/components/VenueMap'
 import { approvedCounts, countApps, docsAutoAt, docsDue, getJob, getSettings, JOB_WITH_APP_STATUS, replyMinutes, replySpan, type JobWithAppStatus } from '@/lib/data'
 import { db, must } from '@/lib/db'
@@ -34,6 +34,7 @@ import { isUuid } from '@/lib/validate'
 import JobViewBeacon from '@/components/JobViewBeacon'
 import ApplySteps from '@/components/ApplySteps'
 import ApplyDays from '@/components/ApplyDays'
+import DateChange from '@/components/DateChange' // ✏️ 정기 개선 2026-12-12 05:35: 근무 가능한 날 바꾸기 폼 (예전: 없음)
 import { canApplyTo, contractNameOf, specialtyMatch } from '@/lib/members'
 import ProMode from '@/components/ProMode'
 import PhotoPrompt from '@/components/PhotoPrompt'
@@ -1265,31 +1266,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 <summary className="cursor-pointer py-1 font-semibold text-sub">
                   📅 {app.status === 'approved' ? '이날은 못 가요 · 근무일 빼기' : '근무 가능한 날 바꾸기'}
                 </summary>
-                <form action={changeDates.bind(null, app.id)} className="mt-2 space-y-3 rounded-xl bg-bg p-3">
-                  <p className="text-sub">
-                    {app.status === 'approved'
-                      ? '못 오는 날의 체크를 풀고 저장하면 담당자에게 바로 알림이 가요. 확정된 뒤에는 날을 더할 수 없어요.'
-                      : '확정되기 전에는 자유롭게 바꿀 수 있어요.'}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {dates.map((d) => {
-                      const mine = (app.available_dates ?? dates).includes(d)
-                      const locked = d < kstDate() || (app.status === 'approved' && !mine)
-                      return (
-                        <label key={d} className={locked ? 'opacity-40' : 'cursor-pointer'}>
-                          <input type="checkbox" name="dates" value={d} defaultChecked={mine} disabled={locked} className="peer sr-only" />
-                          <span className="inline-block rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-mute transition duration-150 select-none active:scale-95 peer-checked:border-brand-500 peer-checked:bg-brand-50 peer-checked:text-brand-700">
-                            {fmtDate(d)}
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </div>
-                  {app.status === 'approved' && <input name="reason" maxLength={100} className="input bg-white text-sm" placeholder="사유 (선택) 예: 둘째 날 학교 일정" />}
-                  <SubmitButton className="btn-primary w-full" pendingText="저장 중…">
-                    바꾼 날로 저장
-                  </SubmitButton>
-                </form>
+                {/* ✏️ 정기 개선 2026-12-12 05:35: 폼을 DateChange로 옮김 — 누르는 대로 빼는 날·더하는 날·남는 날을 보여 주고, 바뀐 게 없거나 남는 날이 없으면 보내지 않음 (같은 안내 글·같은 칸 이름, 서버 확인 그대로)
+                    예전: <form action={changeDates…}> 안에 안내 글 + 체크 칩(defaultChecked) + 사유 칸 + '바꾼 날로 저장' (누른 뒤에야 서버가 거절) */}
+                <DateChange action={changeDates.bind(null, app.id)} dates={dates} mine={app.available_dates ?? dates} today={kstDate()} approved={app.status === 'approved'} />
               </details>
             )}
             {/* 확정된 근무 취소: 담당자에게 바로 알림이 가고, 사유를 고를 수 있음 */}
