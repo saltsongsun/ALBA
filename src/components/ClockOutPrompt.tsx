@@ -27,6 +27,27 @@ export default function ClockOutPrompt({
   const path = usePathname()
   // 처음엔 숨겨 두고 (저장값을 읽은 뒤 보여서 깜빡이지 않게)
   const [later, setLater] = useState(true)
+  // ✏️ 정기 개선 2026-12-11 21:35: '나중에' 뒤의 짧은 한 줄 (보임 → 접히는 중 → 없음)
+  const [note, setNote] = useState<false | 'show' | 'leaving'>(false)
+  useEffect(() => {
+    if (note !== 'show') return
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const t1 = setTimeout(() => (reduce ? setNote(false) : setNote('leaving')), 2600)
+    return () => clearTimeout(t1)
+  }, [note])
+  useEffect(() => {
+    if (note !== 'leaving') return
+    const t2 = setTimeout(() => setNote(false), 250)
+    return () => clearTimeout(t2)
+  }, [note])
+  // 되돌리기: 숨김 기록을 지우고 안내를 다시 보여 줌
+  const undo = () => {
+    try {
+      sessionStorage.removeItem(LATER)
+    } catch {}
+    setNote(false)
+    setLater(false)
+  }
   useEffect(() => {
     try {
       const at = Number(sessionStorage.getItem(LATER) ?? 0)
@@ -36,12 +57,18 @@ export default function ClockOutPrompt({
       setLater(false)
     }
   }, [askedIso])
-  if (later || path === '/me') return null
+  // ✏️ 정기 개선 2026-12-11 21:35: '나중에'를 누르면 그 자리에 짧은 한 줄 '20분 뒤에 다시 알려 드려요 · 되돌리기' (2.6초 뒤 접히며 사라짐)
+  //   잘못 눌러 숨겼을 때 바로 되돌릴 수 있게 · 언제 다시 뜨는지 알게 (숨기는 규칙·시간은 그대로)
+  //   예전: if (later || path === '/me') return null
+  if (path === '/me') return null
+  if (later) return note ? <LaterNote leaving={note === 'leaving'} onUndo={undo} /> : null
   const hide = () => {
     try {
       sessionStorage.setItem(LATER, String(Date.now()))
     } catch {}
     setLater(true)
+    // ✏️ 정기 개선 2026-12-11 21:35: 숨긴 뒤 한 줄 (새로 추가)
+    setNote('show')
   }
   return (
     // 화면 맨 위 (내용을 가리지 않게 — 아래에 띄우면 화면 아래쪽 버튼을 덮었음)
@@ -64,6 +91,33 @@ export default function ClockOutPrompt({
         <button type="button" onClick={hide} className="btn-sm btn shrink-0 bg-white text-sub ring-1 ring-rose-200">
           나중에
         </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-11 21:35: '나중에'를 누른 뒤 안내 자리에 남는 한 줄 (새 부품)
+ * 0.2초 톡 나타났다가 2.6초 뒤 0.25초 동안 접히며 사라짐 · 움직임 줄이기면 그냥 나타났다 사라짐
+ * '되돌리기'를 누르면 안내가 바로 다시 보임 (잘못 눌렀을 때)
+ */
+function LaterNote({ leaving, onUndo }: { leaving: boolean; onUndo: () => void }) {
+  return (
+    <div
+      className={`no-print grid transition-[grid-template-rows,opacity,margin] duration-[250ms] ease-out motion-reduce:transition-none ${leaving ? 'mb-0 grid-rows-[0fr] opacity-0' : 'mb-4 grid-rows-[1fr] opacity-100'}`}
+      data-clockout-later-note={leaving ? 'leaving' : ''}
+    >
+      {/* 접힐 때 넘친 부분 숨김 — 테두리는 안쪽(ring-inset)이라 안 잘림 */}
+      <div className="min-h-0 overflow-hidden">
+        <p
+          role="status"
+          className="flex w-fit max-w-full animate-pop items-center gap-2 rounded-full bg-rose-50 py-1 pr-1 pl-3 text-[13px] font-semibold text-rose-700 ring-1 ring-rose-200 ring-inset [animation-duration:200ms] motion-reduce:animate-none"
+        >
+          <span className="truncate">⏰ 20분 뒤에 다시 알려 드려요</span>
+          <button type="button" onClick={onUndo} className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-rose-600 ring-1 ring-rose-200 transition active:scale-95" data-clockout-undo>
+            되돌리기
+          </button>
+        </p>
       </div>
     </div>
   )

@@ -40,6 +40,7 @@ import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 
 import ChipInView from '@/components/ChipInView' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩
 import PendingCount from '@/components/PendingCount' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩 (누른 뒤 불러오는 동안)
 import PaydayLine from '@/components/PaydayLine'
+import OwedSummary, { type OwedRow } from '@/components/OwedSummary' // ✏️ 정기 개선 2026-12-11 21:35: 입금 대기 요약
 import { workerPaydays } from '@/lib/worker-payday'
 import ApplySteps from '@/components/ApplySteps'
 import { dateList, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstTime, minutesText } from '@/lib/time'
@@ -552,6 +553,48 @@ export default async function MePage(props: PageProps<'/me'>) {
       return { job, rows, s, live, liveOver, paid: rows.every((r) => r.paid) }
     })
     .filter((x) => x !== null)
+  // ✏️ 정기 개선 2026-12-11 21:35: 입금 대기 요약 (회사별) — 아래 근무 카드는 최근 3개뿐이라 예전 공고의 '정산일 지남'이 안 보이던 것
+  //   두 건 이상이거나, 카드에 안 보이는 공고가 입금 전일 때만 (한 건이 카드에 이미 보이면 같은 말 반복 안 함)
+  //   금액·정산일은 카드·지난 근무와 같은 값(s.net · pd)을 더하고 고르기만 함 · 내 기록만
+  const owedJobs = history.filter((h) => !h.paid && h.s.net > 0)
+  const shownJobs = new Set(history.slice(0, 3).map((h) => h.job.id))
+  const owedRows: OwedRow[] =
+    owedJobs.length >= 2 || owedJobs.some((h) => !shownJobs.has(h.job.id))
+      ? [
+          ...owedJobs
+            .reduce((m, h) => {
+              const id = h.job.company_id ?? ''
+              const g = m.get(id) ?? { id, name: h.job.company?.company_name ?? '회사', jobs: [] as typeof owedJobs }
+              g.jobs.push(h)
+              m.set(id, g)
+              return m
+            }, new Map<string, { id: string; name: string; jobs: typeof owedJobs }>())
+            .values(),
+        ]
+          .map((g) => {
+            // 가장 급한 공고: 정산일이 지난 것(오래된 순) → 다가오는 것(빠른 순) → 날짜 모름
+            const rank = (h: (typeof owedJobs)[number]) => {
+              const d = pd?.due(h.job) ?? null
+              return d ? (d < today ? `0${d}` : `1${d}`) : '2'
+            }
+            const top = [...g.jobs].sort((a, b) => rank(a).localeCompare(rank(b)))[0]
+            const due = pd?.due(top.job) ?? null
+            return {
+              companyId: g.id,
+              name: g.name,
+              net: g.jobs.reduce((s, h) => s + h.s.net, 0),
+              n: g.jobs.length,
+              state: (due ? (due < today ? 'late' : 'soon') : 'none') as OwedRow['state'],
+              jobId: top.job.id,
+              label: pd?.label(top.job) ?? null,
+              due,
+              asked: pd?.asked(top.job) ?? false,
+            }
+          })
+          .sort((a, b) => ({ late: 0, soon: 1, none: 2 })[a.state] - ({ late: 0, soon: 1, none: 2 })[b.state] || (a.due ?? '').localeCompare(b.due ?? '') || b.net - a.net)
+      : []
+  // 지난 근무에서 회사로 골라 볼 수 있는지 (일한 회사가 두 곳 이상일 때만 그 화면에 회사 칩이 있음)
+  const owedFilterable = new Set(history.map((h) => h.job.company_id)).size > 1
 
   // 계좌·사진 등록 안내 (근무 날에는 오늘의 근무 아래에) — 둘 다면 한 카드에 두 줄로 (위아래로 덜 길게)
   // 계좌를 요청한 회사가 있으면 누가 기다리는지 (확정 전이어도 보임 · 작은 깜빡임 점)
@@ -1760,6 +1803,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               지난 근무 전체 →
             </Link>
           </div>
+          {/* ✏️ 정기 개선 2026-12-11 21:35: 입금 대기 요약 (회사별 · 정산일 지남 먼저) — 새로 추가 */}
+          <OwedSummary rows={owedRows} today={today} filterable={owedFilterable} />
           <div className="stagger space-y-2">
             {history.slice(0, 3).map(({ job, s, live, liveOver, paid }) => {
               // 첫날 근무 중: 오른쪽에 '오늘 근무 중 / 끝나면 계산돼요' 한 번만 (왼쪽에 같은 말 반복 안 함)
