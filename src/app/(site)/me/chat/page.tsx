@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ASK_CONFIRM, ASK_DOCS, ASK_INVOICE, ASK_MISSED, ASK_NOEND, ASK_PAYDUE, ASK_PAYLATE, invoiceTag } from '@/lib/signals'
-import { partnerCompanies, partnerPayments } from '@/lib/partners'
+import { partnerCompanyIds, partnerPayments } from '@/lib/partners' // ✏️ 정기 개선 2026-12-11 12:35: partnerCompanyIds (회사 번호로 견줌) · 예전: import { partnerCompanies, partnerPayments } from '@/lib/partners'
 import { won } from '@/lib/format'
 import { sendInquiry } from '@/app/actions/chat'
 import AutoRefresh from '@/components/AutoRefresh'
@@ -149,7 +149,9 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
     : []
   const threads = [...recentMsgs, ...lostLast].sort((a, b) => b.created_at.localeCompare(a.created_at))
   // 나를 외주사로 등록한 회사 (대화가 아직 없어도 그 회사 문의함을 열 수 있게 — 계산서 알리기 · 고른 회사일 때만 읽음)
-  const partnerCo = wantCo && payId && !threads.some((t) => t.company_id === wantCo) && !apps.some((a) => a.company_id === wantCo) ? ((await partnerCompanies(user.id)).includes(wantCo) ? wantCo : null) : null
+  // ✏️ 정기 개선 2026-12-11 12:35: 회사 이름 목록이 아니라 회사 번호 목록과 견줌 (예전엔 늘 아니라서, 대화가 없던 거래 회사의 '계산서 알리기'가 다른 회사 문의함으로 열림)
+  //   예전: …? ((await partnerCompanies(user.id)).includes(wantCo) ? wantCo : null) : null — 여전히 나를 외주사로 등록한 회사일 때만
+  const partnerCo = wantCo && payId && !threads.some((t) => t.company_id === wantCo) && !apps.some((a) => a.company_id === wantCo) ? ((await partnerCompanyIds(user.id)).includes(wantCo) ? wantCo : null) : null
   const related = [...new Set([...threads.map((t) => t.company_id), ...apps.map((a) => a.company_id), ...(partnerCo ? [partnerCo] : [])])]
   const companyId = job?.company_id ?? (wantCo && related.includes(wantCo) ? wantCo : null) ?? threads[0]?.company_id ?? related[0] ?? platformId
   const ids = [...new Set([...related, ...(companyId ? [companyId] : [])])]

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
+import Link from 'next/link' // ✏️ 정기 개선 2026-12-11 12:35: 발행했으면 알리기 (문의함)
 import { notFound } from 'next/navigation'
+import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-11 12:35: '🧾 발행 정보'로 오면 카드로 내려와 테두리
 import Logo from '@/components/Logo'
 import { InvoiceInfo, QuoteSubmitForm } from '@/components/vendor' // ✏️ 정기 개선 2026-12-11 09:35: InvoiceInfo (세금계산서 발행 정보) · 예전: import { QuoteSubmitForm } from '@/components/vendor'
 import { getJob, getSettings } from '@/lib/data'
@@ -8,6 +10,8 @@ import { scheduleText } from '@/lib/docs'
 import { phoneFmt, won } from '@/lib/format'
 import { bizNoFmt } from '@/lib/members' // ✏️ 정기 개선 2026-12-11 09:35: 사업자번호 000-00-00000
 import { fmtDate, fmtDateRange, kstDate, kstDateTime } from '@/lib/time'
+import { getUser } from '@/lib/session' // ✏️ 정기 개선 2026-12-11 12:35: 이 업체 계정으로 열었는지만 봄 (로그인 없어도 화면은 예전 그대로)
+import { ASK_INVOICE, invoiceTag } from '@/lib/signals' // ✏️ 정기 개선 2026-12-11 12:35: 이미 알렸는지 (업체 '견적·대금'과 같은 기준)
 import type { Quote, QuoteRequest } from '@/lib/types'
 
 export const metadata: Metadata = { title: '견적 요청', robots: { index: false, follow: false } }
@@ -42,13 +46,13 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
     q.status === 'selected'
       ? db()
           .from('vendor_payments')
-          .select('amount, due_date, paid_at, invoice_at') // ✏️ 정기 개선 2026-12-11 09:35: 계산서 받았는지 · 예전: .select('amount, due_date, paid_at')
+          .select('id, title, amount, due_date, paid_at, invoice_at') // ✏️ 정기 개선 2026-12-11 09:35: 계산서 받았는지 · 2026-12-11 12:35: id·title (알리기 링크·이미 알렸는지) · 예전: .select('amount, due_date, paid_at')
           .eq('quote_id', q.id)
           .eq('vendor_id', q.vendor_id)
           .eq('company_id', req.company_id)
           .order('created_at')
           .limit(1)
-          .then((r) => ((r.data ?? []) as { amount: number; due_date: string | null; paid_at: string | null; invoice_at?: string | null }[])[0] ?? null, () => null) // ✏️ 정기 개선 2026-12-11 09:35: invoice_at 추가
+          .then((r) => ((r.data ?? []) as { id: string; title: string; amount: number; due_date: string | null; paid_at: string | null; invoice_at?: string | null }[])[0] ?? null, () => null) // ✏️ 정기 개선 2026-12-11 09:35: invoice_at 추가 · 12:35: id·title 추가
       : null,
   ])
   const company = settings.company_name || '해피워크'
@@ -68,6 +72,37 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
           { label: '사업장 주소', value: settings.company_address ?? '' },
         ].filter((r) => r.value.trim())
       : []
+  // ✏️ 정기 개선 2026-12-11 12:35: 발행 정보 카드가 보일 때, 이 견적의 업체와 이어진 계정으로 로그인해 열었으면 카드 맨 아래 '발행했으면 담당자에게 알리기'
+  //   → 그 회사 문의함에 '세금계산서를 보냈어요. 제목 · 금액' 빠른 답장이 준비됨 (업체 '견적·대금'의 '알리기'와 같은 곳 · 회사 화면엔 '계산서 받음')
+  //   이미 알렸으면 '✓ 담당자에게 알렸어요 · 확인 전' · 로그인 안 했거나 다른 계정이면 예전 그대로 (안내 글만) · 로그인 확인이 안 되면 없는 것으로
+  const viewer = invoiceRows.length > 0 && pay ? await getUser().catch(() => null) : null
+  const mine = viewer
+    ? await db()
+        .from('vendors')
+        .select('id')
+        .eq('id', q.vendor_id)
+        .eq('user_id', viewer.id)
+        .maybeSingle()
+        .then((r) => !!r.data, () => false)
+    : false
+  const told =
+    mine && viewer && pay
+      ? await db()
+          .from('messages')
+          .select('body, from_admin')
+          .eq('thread_user_id', viewer.id)
+          .eq('company_id', req.company_id)
+          .eq('from_admin', false)
+          .order('created_at', { ascending: false })
+          .limit(100)
+          .then(
+            (r) =>
+              ((r.data ?? []) as { body: string; from_admin: boolean }[]).some(
+                (m) => !m.from_admin && m.body.startsWith(ASK_INVOICE) && m.body.slice(ASK_INVOICE.length).trim() === invoiceTag(pay.title, won(pay.amount)),
+              ),
+            () => false,
+          )
+      : false
 
   return (
     <div className="mx-auto max-w-xl space-y-4 px-4 pt-6 pb-16">
@@ -182,14 +217,47 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
       )}
       {/* ✏️ 정기 개선 2026-12-11 09:35: 세금계산서 발행 정보 (줄을 누르면 복사) — 사업자번호가 없으면 담당자에게 받으라고 안내 */}
       {invoiceRows.length > 0 && (
-        <InvoiceInfo
-          rows={invoiceRows}
-          ask={
-            settings.business_no
-              ? '발행한 뒤 담당자에게 알려 주시면 빨리 확인할 수 있어요.'
-              : `사업자등록번호는 ${settings.contact_name ?? company} 담당자에게 받아 주세요.`
-          }
-        />
+        <>
+          <HashFocus prefix="invoice-info" />
+          <InvoiceInfo
+            rows={invoiceRows}
+            // ✏️ 정기 개선 2026-12-11 12:35: 이 업체 계정이면 '알려 주시면' 글 대신 아래 알리기 버튼 (사업자번호 없을 때 글은 그대로)
+            //   예전: ask={settings.business_no ? '발행한 뒤 담당자에게 알려 주시면 빨리 확인할 수 있어요.' : `사업자등록번호는 … 담당자에게 받아 주세요.`}
+            ask={
+              settings.business_no
+                ? mine
+                  ? undefined
+                  : '발행한 뒤 담당자에게 알려 주시면 빨리 확인할 수 있어요.'
+                : `사업자등록번호는 ${settings.contact_name ?? company} 담당자에게 받아 주세요.`
+            }
+            notify={
+              mine && pay ? (
+                told ? (
+                  <Link
+                    href={`/me/chat?co=${req.company_id}`}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-bg px-3.5 py-2.5 text-sm active:opacity-60"
+                    data-invoice-notify="told"
+                  >
+                    <span className="min-w-0 truncate font-semibold text-sub">✓ 담당자에게 알렸어요 · 확인 전</span>
+                    <span className="shrink-0 text-xs whitespace-nowrap text-mute">문의함 ›</span>
+                  </Link>
+                ) : (
+                  // 누르면 0.15초 살짝 눌림 (움직임 줄이기면 없음)
+                  <Link
+                    href={`/me/chat?co=${req.company_id}&ask=invoice&pay=${pay.id}`}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm font-semibold text-brand-700 transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
+                    data-invoice-notify="new"
+                  >
+                    <span className="min-w-0 truncate">📨 발행했으면 담당자에게 알리기</span>
+                    <span aria-hidden className="shrink-0">
+                      ›
+                    </span>
+                  </Link>
+                )
+              ) : undefined
+            }
+          />
+        </>
       )}
       {settings.contact_phone && (
         <p className="text-center text-sm text-sub">

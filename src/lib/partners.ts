@@ -63,6 +63,8 @@ export type PartnerPayment = {
   paid_at: string | null
   company: string
   company_id: string
+  // ✏️ 정기 개선 2026-12-11 12:35: 이 대금을 만든 견적 (견적 링크의 '세금계산서 발행 정보'로 바로 가려고 · 견적 없이 만든 대금은 없음)
+  quote_id?: string | null
 }
 
 /** 내 계정과 이어진 외주사들 (여러 회사가 각자 등록) */
@@ -75,6 +77,13 @@ async function companyNames(ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map()
   const { data } = await db().from('companies').select('id, company_name').in('id', [...new Set(ids)])
   return new Map(((data ?? []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name]))
+}
+
+/** ✏️ 정기 개선 2026-12-11 12:35: 이 계정을 외주사로 등록해 둔 회사 번호(id) (쓰는 중인 외주사만)
+ *  문의함에서 '대화가 아직 없는 거래 회사'를 고를 때 씀 — 예전엔 아래 이름 목록과 회사 번호를 견줘서 늘 아니라고 나왔음 */
+export async function partnerCompanyIds(userId: string): Promise<string[]> {
+  const { data } = await db().from('vendors').select('company_id, active').eq('user_id', userId)
+  return [...new Set(((data ?? []) as { company_id: string; active: boolean }[]).filter((v) => v.active !== false).map((v) => v.company_id))]
 }
 
 /** 이 계정을 외주사로 등록해 둔 회사 이름 (같은 휴대폰 번호로 이어진 곳 · 쓰는 중인 외주사만) */
@@ -116,7 +125,7 @@ export async function partnerPayments(userId: string): Promise<PartnerPayment[]>
   if (!vids.length) return []
   const { data } = await db()
     .from('vendor_payments')
-    .select('id, title, amount, vat_included, due_date, invoice_at, paid_at, company_id, created_at')
+    .select('id, title, amount, vat_included, due_date, invoice_at, paid_at, company_id, created_at, quote_id') // ✏️ 정기 개선 2026-12-11 12:35: quote_id 추가 · 예전: …, company_id, created_at')
     .in('vendor_id', vids)
     .limit(200)
   const rows = (data ?? []) as (Omit<PartnerPayment, 'company'> & { created_at: string })[]

@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useRef, useState } from 'react' // ✏️ 정기 개선 2026-11-28 07:36: useRef
+import type { ReactNode } from 'react' // ✏️ 정기 개선 2026-12-11 12:35: InvoiceInfo notify
 import { createQuoteRequest, recordQuote, remindQuoteVendors, savePayment, saveVendor, submitQuote } from '@/app/actions/vendor' // ✏️ 정기 개선 2026-11-28 13:36: remindQuoteVendors
 import { wonReadable } from '@/lib/format'
 import { BANKS } from '@/lib/privacy'
@@ -514,7 +515,10 @@ export function QuoteSubmitForm({ token, amount, vat = true, note }: { token: st
  * 업체가 상호·사업자번호를 따로 묻지 않고 바로 발행하게: 줄을 누르면 그 값만 복사 (사업자번호는 숫자만)
  * 복사한 줄은 0.2초 초록 바탕 + '✓ 복사' 톡 (움직임 줄이기면 바탕만) · '전체 복사'로 한 번에
  */
-export function InvoiceInfo({ rows, ask }: { rows: { label: string; value: string; copy?: string }[]; ask?: string }) {
+// ✏️ 정기 개선 2026-12-11 12:35: notify — 이 업체 계정으로 로그인해 열었을 때 맨 아래 '발행했으면 담당자에게 알리기' (서버에서 만들어 넘김)
+//   id='invoice-info' — 업체 '견적·대금'의 '🧾 발행 정보'로 오면 이 카드로 내려와 테두리가 한 번 (HashFocus · 0.3초 · 움직임 줄이기면 없음)
+//   예전: export function InvoiceInfo({ rows, ask }: { rows: { label: string; value: string; copy?: string }[]; ask?: string }) {
+export function InvoiceInfo({ rows, ask, notify }: { rows: { label: string; value: string; copy?: string }[]; ask?: string; notify?: ReactNode }) {
   const [hit, setHit] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const copy = async (key: string, text: string) => {
@@ -534,7 +538,12 @@ export function InvoiceInfo({ rows, ask }: { rows: { label: string; value: strin
     timer.current = setTimeout(() => setHit(null), 1600)
   }
   return (
-    <section className="card animate-[rise_0.25s_var(--ease-spring)_both] space-y-2.5 motion-reduce:animate-none" data-invoice-info>
+    <section
+      id="invoice-info"
+      className="card scroll-mt-4 animate-[rise_0.25s_var(--ease-spring)_both] space-y-2.5 motion-reduce:animate-none data-[hash-focus]:animate-[flash-ring_0.3s_ease-out_0.3s_1] motion-reduce:data-[hash-focus]:animate-none"
+      data-invoice-info
+    >
+      {/* ✏️ 정기 개선 2026-12-11 12:35: id·scroll-mt·data-[hash-focus] 테두리 추가 · 예전: <section className="card animate-[rise_0.25s_var(--ease-spring)_both] space-y-2.5 motion-reduce:animate-none" data-invoice-info> */}
       <div className="flex items-center gap-2">
         <h2 className="min-w-0 flex-1 truncate font-bold">🧾 세금계산서 발행 정보</h2>
         <CopyButton text={rows.map((r) => `${r.label} ${r.value}`).join('\n')} label="전체 복사" className="chip shrink-0" />
@@ -570,6 +579,7 @@ export function InvoiceInfo({ rows, ask }: { rows: { label: string; value: strin
         })}
       </ul>
       {ask && <p className="text-xs text-mute">{ask}</p>}
+      {notify /* ✏️ 정기 개선 2026-12-11 12:35 */}
     </section>
   )
 }

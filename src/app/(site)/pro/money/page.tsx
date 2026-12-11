@@ -76,6 +76,9 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
   const sum = (list: typeof pays) => list.reduce((n, p) => n + p.amount, 0)
   // 지급일이 지났는데 아직 못 받은 대금 (받을 대금 칸에 한 줄로)
   const late = unpaid.filter((p) => payDue(p.due_date, p.paid_at, today).tone === 'late')
+  // ✏️ 정기 개선 2026-12-11 12:35: 대금을 만든 견적의 링크 (내 견적 중 선정된 것만) — 계산서를 아직 안 보낸 줄에서 '🧾 발행 정보'로
+  //   그 회사의 상호·사업자등록번호·대표자·주소가 있는 견적 링크 카드로 바로 (여러 회사 계산서를 회사마다 따로 묻지 않게)
+  const quoteToken = new Map(allQuotes.filter((q) => q.status === 'selected').map((q) => [q.id, q.token]))
   // 견적·대금이 하나도 없으면: 나를 외주사로 등록해 둔 회사가 있는지 (없으면 회사에 알려 줄 번호를 보여 줌)
   const linked = allQuotes.length === 0 && allPays.length === 0 ? await partnerCompanies(user.id) : []
   return (
@@ -287,6 +290,18 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
                     <span className={`badge tabular-nums ${DUE_TONE[due.tone]}`} data-pay-due={due.tone}>
                       {due.label}
                     </span>
+                    {/* ✏️ 정기 개선 2026-12-11 12:35: 계산서를 아직 안 보낸 대금(왼쪽 '세금계산서 발행 필요 · 알리기'와 같은 기준)만 — 그 견적 링크의 발행 정보 카드로
+                        0.2초 톡 (움직임 줄이기면 없음) · 견적 없이 만든 대금·선정 안 된 견적이면 안 보임 */}
+                    {!p.invoice_at && !sent.has(`invoice|${p.company_id}|${invoiceTag(p.title, won(p.amount))}`) && p.quote_id && quoteToken.get(p.quote_id) && (
+                      <Link
+                        href={`/quote/${quoteToken.get(p.quote_id)}#invoice-info`}
+                        // 누르는 곳은 위아래로만 넓힘 (오른쪽 끝이라 옆으로 넓히면 줄 밖으로 삐져나와서 · tap 대신)
+                        className="relative animate-[pop_0.2s_var(--ease-spring)_both] rounded-full bg-brand-50 px-2 text-[11px] leading-5 font-semibold whitespace-nowrap text-brand-700 after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-[''] active:opacity-60 motion-reduce:animate-none"
+                        data-invoice-info-link={p.title}
+                      >
+                        🧾 발행 정보
+                      </Link>
+                    )}
                   </span>
                 </div>
               )
