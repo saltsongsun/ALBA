@@ -282,6 +282,55 @@ function SameAsLast({ name, formRef, onPick }: { name: string; formRef: React.Re
   )
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-11 18:35: 회사 설정이 '상시 5인 이상'인데 이 공고(시급제)의 연장·야간 가산수당을 끄면 한 줄 + '다시 켜기' (새로 추가)
+ * - 끈 채로 저장해도 막지 않음 (공고마다 사정이 있을 수 있어서) · 켜져 있거나 회사가 5인 미만이면 안 보임
+ * - 다시 켜면 '✓ 다시 켰어요' (0.25초 톡) · 직접 켜도 사라지고, 다시 끄면 다시 보임 · 줄은 0.2초 톡 · 움직임 줄이기면 없음
+ * - 급여·가산수당 계산 규칙은 그대로 (체크만 켬)
+ */
+function PremiumOff({ formRef, onPick }: { formRef: React.RefObject<HTMLFormElement | null>; onPick: (el: HTMLInputElement) => void }) {
+  const [st, setSt] = useState<'off' | 'back' | 'hide'>('hide')
+  useEffect(() => {
+    const el = formRef.current?.elements.namedItem('premium_enabled')
+    if (!(el instanceof HTMLInputElement)) return
+    const sync = () => setSt((s) => (!el.checked ? 'off' : s === 'back' ? 'back' : 'hide'))
+    sync()
+    el.addEventListener('change', sync)
+    return () => el.removeEventListener('change', sync)
+  }, [formRef])
+  if (st === 'hide') return null
+  if (st === 'back')
+    return (
+      <p className="-mt-1.5 ml-[30px] animate-pop text-xs font-semibold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-premium-back>
+        ✓ 다시 켰어요
+      </p>
+    )
+  return (
+    <div
+      className="-mt-1.5 ml-[30px] flex animate-pop flex-wrap items-center gap-x-2 gap-y-1 [animation-duration:200ms] motion-reduce:animate-none"
+      data-premium-off
+    >
+      <p className="min-w-0 text-xs font-semibold break-keep text-amber-700">
+        회사 설정은 ‘5인 이상’이에요 · <span className="whitespace-nowrap">끄면 연장·야간 50%가 빠져요</span>
+      </p>
+      <button
+        type="button"
+        className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-300 transition duration-150 active:scale-95 motion-reduce:transition-none"
+        onClick={() => {
+          const el = formRef.current?.elements.namedItem('premium_enabled')
+          if (!(el instanceof HTMLInputElement) || el.checked) return
+          setSt('back')
+          el.click() // 진짜 클릭처럼 (하루 금액·저장 바가 함께 따라옴)
+          onPick(el)
+        }}
+        data-premium-on
+      >
+        다시 켜기
+      </button>
+    </div>
+  )
+}
+
 /** '최근 값' 칩: 이 회사가 지난 공고에 쓴 값을 눌러서 넣음 (고른 칩은 ✓ · 값이 없으면 줄 자체가 없음) */
 function RecentChips({ name, label, items, onPick, className = '' }: { name: string; label: string; items: { key: string; text: string }[]; onPick: (i: number) => void; className?: string }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -892,6 +941,8 @@ export default function JobForm({
           defaultChecked={job ? job.premium_enabled : defaults.premium}
           hint="하루 8시간을 넘긴 시간과 22시~06시 근무시간에 시급의 50%를 더 줍니다. 시급제에만 적용됩니다."
         />
+        {/* ✏️ 정기 개선 2026-12-11 18:35: 회사가 '상시 5인 이상'인데 시급제 공고에서 끄면 한 줄 + '다시 켜기' (새로 추가) */}
+        {defaults.premium && payType === 'hourly' && <PremiumOff formRef={formRef} onPick={flash} />}
         {est && (
           <div className="rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-700">
             공고 시간대로 일하면 하루{' '}
