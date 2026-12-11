@@ -1639,6 +1639,18 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                       {headcountTbd(j) ? '확정 0명' : `${gap}명 부족`}
                     </span>
                   </div>
+                  {/* ✏️ 정기 개선 2026-12-11 06:35: 정원만큼 칸 막대 — 확정(진한 칸) · 대기(연한 칸, 확정하면 찰 자리) · 빈 칸이 한눈에
+                      대기가 있으면 오른쪽에 '대기로 다 채워요'(초록) / '대기 다 확정해도 n명 부족' · 인원 미정 공고는 막대 없음 */}
+                  {!headcountTbd(j) && (
+                    <div className="flex items-center gap-2" data-short-bar>
+                      <SlotBar value={counts[j.id] ?? 0} max={j.headcount} pending={wait} className="min-w-0 flex-1" />
+                      {wait > 0 && (
+                        <span className={`shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap text-[11px] font-semibold motion-reduce:animate-none ${wait >= gap ? 'text-emerald-700' : 'text-sub'}`} data-short-cover={wait >= gap ? 'full' : gap - wait}>
+                          {wait >= gap ? '✓ 대기로 다 채워요' : `대기 다 확정해도 ${gap - wait}명 부족`}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <p className="text-xs text-sub">
                     {when} {hhmm(j.start_time)} 시작 · {headcountTbd(j) ? '인원 미정' : `확정 ${counts[j.id] ?? 0}/${j.headcount}명`} · 대기 {wait}명
                   </p>
