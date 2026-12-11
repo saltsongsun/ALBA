@@ -32,6 +32,8 @@ import { SwipeHint } from '@/components/SwipeHint'
 // ✏️ 정기 개선 2026-12-04 19:36: 최근 계좌를 넣거나 바꾼 사람 '새 계좌' 칩
 import AccountPeek from '@/components/AccountPeek'
 import { newAccountDate } from '@/lib/newAccount'
+// ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행이 엇갈려 보이는 사람 '⚠ 은행 확인' 칩
+import BankCheck from '@/components/BankCheck'
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
@@ -497,6 +499,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                     ) : (
                       <span className="text-rose-500">미등록</span>
                     )}
+                    {/* ✏️ 정기 개선 2026-12-12 01:35: 계좌번호 모양과 고른 은행이 엇갈려 보이면 계좌 아래 줄에 '⚠ 은행 확인' (보내기 전에 되묻게 · 번호는 가린 그대로 · 계좌 칸 폭은 그대로) · 예전: 없음 */}
+                    {r.user?.bank_account_enc && <BankCheck account={decrypt(r.user.bank_account_enc)} bank={r.user.bank_name} className="mt-0.5 block w-fit" />}
                   </td>
                   <td>
                     <form action={setPaid.bind(null, job.id, r.uid, !r.paid)}>

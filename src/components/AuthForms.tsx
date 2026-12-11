@@ -1,6 +1,7 @@
 'use client'
 
 import AccountDigits from './AccountDigits'
+import BankGuess from './BankGuess' // ✏️ 정기 개선 2026-12-12 01:35
 import HolderHint from './HolderHint'
 import BizNoField from './BizNoField'
 import PinDots from './PinDots'
@@ -805,7 +806,7 @@ export function SignupForm({ next, type }: { next: string; type: MemberType }) {
             <label className="label" htmlFor="bank_name">
               은행
             </label>
-            <select id="bank_name" name="bank_name" className="input" defaultValue="">
+            <select id="bank_name" name="bank_name" className="input" defaultValue="" data-placeholder /* ✏️ 정기 개선 2026-12-12 01:35: 고르기 전엔 흐린 글자 (globals.css) · 예전: 없음 */>
               <option value="">은행 선택</option>
               {BANKS.map((b) => (
                 <option key={b}>{b}</option>
@@ -821,6 +822,8 @@ export function SignupForm({ next, type }: { next: string; type: MemberType }) {
         </div>
         <div className="-mt-2">
           <AccountDigits value={acct} fallback="계좌번호는 숫자 10~16자리예요" />
+          {/* ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행 칸이 엇갈려 보이면 '○○ 계좌 같아요 · ○○로 고르기' (막지는 않음) · 예전: 자리 수 줄만 */}
+          <BankGuess />
         </div>
         <div>
           <label className="label" htmlFor="account_holder">

@@ -1146,3 +1146,17 @@ html[data-text='lg'] [data-lg-wrap-row] {
     opacity: 0;
   }
 }
+
+/* ✏️ 정기 개선 2026-12-12 01:35: 아직 안 고른 선택 칸(예: '은행 선택')은 입력칸 안내 글자처럼 흐리게 → 고르면 진한 글자로 (.input 기본 전환 0.15초 · 움직임 줄이기면 바로)
+   data-placeholder를 붙인 칸만 (은행 칸 3곳) · 펼친 목록 글자는 늘 진하게. 예전: 고르기 전에도 진한 글자라 고른 것처럼 보였음 */
+select[data-placeholder]:has(> option[value='']:checked) {
+  color: color-mix(in oklab, var(--color-mute) 75%, transparent);
+}
+select[data-placeholder] option {
+  color: var(--color-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  select[data-placeholder] {
+    transition: none;
+  }
+}

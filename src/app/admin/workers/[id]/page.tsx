@@ -37,6 +37,7 @@ import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
 import { monthLabel } from '@/lib/docList'
 // ✏️ 정기 개선 2026-12-06 11:35: 내가 함께 맡은 다른 회사에서 일한 날 칩 (예전: 없음)
 import OtherCompanyWork, { OtherCompanyWorkList, type OtherWork } from '@/components/OtherCompanyWork'
+import BankCheck from '@/components/BankCheck' // ✏️ 정기 개선 2026-12-12 01:35
 
 export const metadata: Metadata = { title: '근무자 정보' }
 
@@ -394,6 +395,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
               {account && u.account_holder && u.account_holder.replace(/\s/g, '') !== u.name.replace(/\s/g, '') && (
                 <span className="badge ml-1 bg-rose-50 text-rose-600">예금주 다름</span>
               )}
+              {/* ✏️ 정기 개선 2026-12-12 01:35: 계좌번호 모양과 고른 은행이 엇갈려 보이면 '⚠ 은행 확인 · ○○?' (번호는 가린 그대로) · 예전: 없음 */}
+              <BankCheck account={account} bank={u.bank_name} className="ml-1 inline-block" />
             </dd>
             <dt className="text-mute">비상연락처</dt>
             <dd>{u.emergency_phone ? <RevealInfo userId={u.id} field="emergency" masked={maskPhone(u.emergency_phone)} call /> : '-'}</dd>

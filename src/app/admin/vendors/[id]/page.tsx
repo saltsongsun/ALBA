@@ -16,6 +16,7 @@ import { fmtDate, kstDate } from '@/lib/time'
 import type { Quote, QuoteRequest, Vendor, VendorPayment } from '@/lib/types'
 import { isUuid } from '@/lib/validate'
 import { payState, QUOTE_STATUS } from '@/lib/vendors'
+import BankCheck from '@/components/BankCheck' // ✏️ 정기 개선 2026-12-12 01:35
 
 export const metadata: Metadata = { title: '외주사 정보' }
 
@@ -81,6 +82,8 @@ export default async function VendorPage(props: PageProps<'/admin/vendors/[id]'>
         {v.phone && <ContactButtons phone={v.phone} name={v.name} />}
         <p className="text-sm">
           계좌: {account ? `${v.bank_name ?? ''} ${maskAccount(account)} (예금주 ${v.account_holder ?? v.name})` : <span className="text-rose-600">미등록</span>}
+          {/* ✏️ 정기 개선 2026-12-12 01:35: 계좌번호 모양과 고른 은행이 엇갈려 보이면 '⚠ 은행 확인 · ○○?' · 예전: 없음 */}
+          <BankCheck account={account} bank={v.bank_name} />
           {/* ✏️ 정기 개선 2026-11-28 09:36: 계좌가 없으면 바로 넣으러 가기 (아래 '정보 수정'을 펼치고 테두리 한 번 · 다른 회사에서 가져온 업체는 계좌가 비어 있음) */}
           {!account && (
             <Link href={`/admin/vendors/${v.id}?edit=bank#vendor-edit`} scroll data-vendor-bank-link className="tap ml-1.5 font-semibold whitespace-nowrap text-brand-700">

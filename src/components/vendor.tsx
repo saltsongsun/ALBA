@@ -7,6 +7,7 @@ import { wonReadable } from '@/lib/format'
 import { BANKS } from '@/lib/privacy'
 import { VENDOR_CATEGORIES, vatTotal } from '@/lib/vendors'
 import { onAccountPaste } from './accountPaste'
+import BankGuess from './BankGuess' // ✏️ 정기 개선 2026-12-12 01:35
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import BizNoField from './BizNoField'
 import { CopyButton, FormMessage, haptic, keepInputs, SubmitButton } from './ui' // ✏️ 정기 개선 2026-12-11 09:35: CopyButton·haptic (계산서 발행 정보 복사) · 예전: import { FormMessage, keepInputs, SubmitButton } from './ui'
@@ -195,13 +196,17 @@ export function VendorForm({
           </p>
         )}
         <div className="grid grid-cols-[1fr_1.3fr] gap-2">
-          <select name="bank_name" className="input" defaultValue={initial?.bank_name ?? ''}>
+          <select name="bank_name" className="input" defaultValue={initial?.bank_name ?? ''} data-placeholder /* ✏️ 정기 개선 2026-12-12 01:35: 고르기 전엔 흐린 글자 (globals.css) · 예전: 없음 */>
             <option value="">은행 선택</option>
             {BANKS.map((b) => (
               <option key={b}>{b}</option>
             ))}
           </select>
           <input name="bank_account" className="input" inputMode="numeric" placeholder="계좌번호" autoComplete="off" onPaste={onAccountPaste} />
+        </div>
+        {/* ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행 칸이 엇갈려 보이면 '○○ 계좌 같아요 · ○○로 바꾸기' (막지는 않음) · 예전: 없음 */}
+        <div className="-mt-2">
+          <BankGuess />
         </div>
         <input name="account_holder" className="input" maxLength={40} defaultValue={initial?.account_holder ?? ''} placeholder="예금주" />
         {initial?.account_masked && (
