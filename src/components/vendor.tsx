@@ -8,7 +8,7 @@ import { VENDOR_CATEGORIES, vatTotal } from '@/lib/vendors'
 import { onAccountPaste } from './accountPaste'
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import BizNoField from './BizNoField'
-import { FormMessage, keepInputs, SubmitButton } from './ui'
+import { CopyButton, FormMessage, haptic, keepInputs, SubmitButton } from './ui' // ✏️ 정기 개선 2026-12-11 09:35: CopyButton·haptic (계산서 발행 정보 복사) · 예전: import { FormMessage, keepInputs, SubmitButton } from './ui'
 import Link from 'next/link'
 
 type Opt = { id: string; label: string }
@@ -505,5 +505,71 @@ export function QuoteSubmitForm({ token, amount, vat = true, note }: { token: st
         {amount != null ? '견적 다시 보내기' : '견적 보내기'}
       </SubmitButton>
     </form>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-11 09:35: 견적 링크(업체 화면) — 세금계산서 발행 정보
+ * 선정된 견적의 대금 건이 있고 회사가 아직 계산서를 못 받았을 때만 (견적을 요청한 회사의 정보만 · 다른 회사 것은 없음)
+ * 업체가 상호·사업자번호를 따로 묻지 않고 바로 발행하게: 줄을 누르면 그 값만 복사 (사업자번호는 숫자만)
+ * 복사한 줄은 0.2초 초록 바탕 + '✓ 복사' 톡 (움직임 줄이기면 바탕만) · '전체 복사'로 한 번에
+ */
+export function InvoiceInfo({ rows, ask }: { rows: { label: string; value: string; copy?: string }[]; ask?: string }) {
+  const [hit, setHit] = useState<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const copy = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      ta.remove()
+    }
+    haptic(10)
+    setHit(key)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setHit(null), 1600)
+  }
+  return (
+    <section className="card animate-[rise_0.25s_var(--ease-spring)_both] space-y-2.5 motion-reduce:animate-none" data-invoice-info>
+      <div className="flex items-center gap-2">
+        <h2 className="min-w-0 flex-1 truncate font-bold">🧾 세금계산서 발행 정보</h2>
+        <CopyButton text={rows.map((r) => `${r.label} ${r.value}`).join('\n')} label="전체 복사" className="chip shrink-0" />
+      </div>
+      <ul className="divide-y divide-line overflow-hidden rounded-xl ring-1 ring-line">
+        {rows.map((r) => {
+          const on = hit === r.label
+          return (
+            <li key={r.label}>
+              <button
+                type="button"
+                onClick={() => copy(r.label, r.copy ?? r.value)}
+                className={`flex w-full items-center gap-3 px-3.5 py-2 text-left transition-colors duration-200 active:bg-bg motion-reduce:transition-none ${on ? 'bg-emerald-50' : 'bg-white'}`}
+                data-invoice-row={r.label}
+                data-copied={on || undefined}
+                aria-label={`${r.label} ${r.value} 복사`}
+              >
+                {/* 이름은 위 작은 글씨 · 값은 아래 굵게 (360px에서 '사업자등록번호'가 두 줄로 안 갈라지게) */}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs text-mute">{r.label}</span>
+                  <span className="block text-[15px] font-semibold break-keep tabular-nums">{r.value}</span>
+                </span>
+                {on ? (
+                  <span className="shrink-0 animate-[pop_0.2s_var(--ease-spring)_both] text-xs font-semibold text-emerald-700 motion-reduce:animate-none">✓ 복사</span>
+                ) : (
+                  <span aria-hidden className="shrink-0 text-xs text-mute">
+                    복사
+                  </span>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      {ask && <p className="text-xs text-mute">{ask}</p>}
+    </section>
   )
 }

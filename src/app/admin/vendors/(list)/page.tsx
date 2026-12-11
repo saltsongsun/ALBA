@@ -172,7 +172,11 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
   const openRequests = requests.filter((r) => r.status === 'open')
   // 세금계산서를 아직 안 보낸 업체 (연락처 있는 곳만) → 대금 지급 탭에서 한 번에 문자로 요청 · 발행에 필요한 우리 사업자번호를 넣어 보냄
   const invoiceVendors = [...new Set(noInvoice.map((p) => p.vendor_id))].map((id) => vendorOf.get(id)).filter((v): v is Vendor => !!v?.phone)
-  const bizNo = tab === 'pay' && invoiceVendors.length > 0 ? ((await getSettings(admin.companyId)).business_no ?? '') : ''
+  // ✏️ 정기 개선 2026-12-11 09:35: 같은 설정에서 대표자·사업장 주소도 꺼내 문자에 함께 (업체가 따로 묻지 않고 바로 발행) — 우리 회사(admin.companyId) 설정만
+  // 예전: const bizNo = tab === 'pay' && invoiceVendors.length > 0 ? ((await getSettings(admin.companyId)).business_no ?? '') : ''
+  const invoiceSet = tab === 'pay' && invoiceVendors.length > 0 ? await getSettings(admin.companyId) : null
+  const bizNo = invoiceSet?.business_no ?? ''
+  const invoiceExtra = [invoiceSet?.ceo_name && `대표 ${invoiceSet.ceo_name}`, invoiceSet?.company_address && `주소 ${invoiceSet.company_address}`].filter(Boolean).join('\n')
   const nothing = openRequests.length === 0 && unpaid.length === 0 && noInvoice.length === 0
 
   return (
@@ -337,7 +341,8 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
                 className="chip-primary shrink-0 whitespace-nowrap"
                 phones={invoiceVendors.map((v) => v.phone)}
                 label="문자로 계산서 요청"
-                body={`[${admin.companyName}] 대금 건 세금계산서 발행을 부탁드려요.${bizNo ? `\n사업자등록번호 ${bizNo}` : ''}`}
+                // ✏️ 정기 개선 2026-12-11 09:35: 대표·주소 줄 추가 · 예전: body={`[${admin.companyName}] 대금 건 세금계산서 발행을 부탁드려요.${bizNo ? `\n사업자등록번호 ${bizNo}` : ''}`}
+                body={`[${admin.companyName}] 대금 건 세금계산서 발행을 부탁드려요.${bizNo ? `\n사업자등록번호 ${bizNo}` : ''}${invoiceExtra ? `\n${invoiceExtra}` : ''}`}
               />
             </div>
           )}

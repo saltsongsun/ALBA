@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import Logo from '@/components/Logo'
-import { QuoteSubmitForm } from '@/components/vendor'
+import { InvoiceInfo, QuoteSubmitForm } from '@/components/vendor' // ✏️ 정기 개선 2026-12-11 09:35: InvoiceInfo (세금계산서 발행 정보) · 예전: import { QuoteSubmitForm } from '@/components/vendor'
 import { getJob, getSettings } from '@/lib/data'
 import { db } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { phoneFmt, won } from '@/lib/format'
+import { bizNoFmt } from '@/lib/members' // ✏️ 정기 개선 2026-12-11 09:35: 사업자번호 000-00-00000
 import { fmtDate, fmtDateRange, kstDate, kstDateTime } from '@/lib/time'
 import type { Quote, QuoteRequest } from '@/lib/types'
 
@@ -41,13 +42,13 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
     q.status === 'selected'
       ? db()
           .from('vendor_payments')
-          .select('amount, due_date, paid_at')
+          .select('amount, due_date, paid_at, invoice_at') // ✏️ 정기 개선 2026-12-11 09:35: 계산서 받았는지 · 예전: .select('amount, due_date, paid_at')
           .eq('quote_id', q.id)
           .eq('vendor_id', q.vendor_id)
           .eq('company_id', req.company_id)
           .order('created_at')
           .limit(1)
-          .then((r) => ((r.data ?? []) as { amount: number; due_date: string | null; paid_at: string | null }[])[0] ?? null, () => null)
+          .then((r) => ((r.data ?? []) as { amount: number; due_date: string | null; paid_at: string | null; invoice_at?: string | null }[])[0] ?? null, () => null) // ✏️ 정기 개선 2026-12-11 09:35: invoice_at 추가
       : null,
   ])
   const company = settings.company_name || '해피워크'
@@ -56,6 +57,17 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
   const late = open && req.due_date && req.due_date < today
   // 마감까지 남은 날 (받는 중일 때만): 오늘·내일이면 눈에 띄게
   const daysLeft = open && req.due_date && !late ? Math.round((Date.parse(req.due_date) - Date.parse(today)) / 86_400_000) : null
+  // ✏️ 정기 개선 2026-12-11 09:35: 세금계산서 발행 정보 — 선정된 견적의 대금 건이 있고 아직 계산서를 못 받았을 때만
+  // 견적을 요청한 회사(req.company_id)의 설정만 씀 · 있는 값만 줄로 · 사업자번호는 복사할 때 숫자만
+  const invoiceRows =
+    q.status === 'selected' && pay && !pay.invoice_at
+      ? [
+          { label: '상호', value: settings.company_name ?? '' },
+          { label: '사업자등록번호', value: bizNoFmt(settings.business_no), copy: (settings.business_no ?? '').replace(/\D/g, '') },
+          { label: '대표자', value: settings.ceo_name ?? '' },
+          { label: '사업장 주소', value: settings.company_address ?? '' },
+        ].filter((r) => r.value.trim())
+      : []
 
   return (
     <div className="mx-auto max-w-xl space-y-4 px-4 pt-6 pb-16">
@@ -121,7 +133,10 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
             🎉
           </p>
           <p className="mt-2 font-bold">견적이 선정됐어요</p>
-          <p className="mt-1 text-sm text-sub">{company} 담당자가 곧 연락드릴게요.</p>
+          {/* ✏️ 정기 개선 2026-12-11 09:35: 대금을 이미 보냈으면 '곧 연락' 대신 입금 확인 안내 · 예전: <p className="mt-1 text-sm text-sub">{company} 담당자가 곧 연락드릴게요.</p> */}
+          <p className="mt-1 text-sm text-sub" data-quote-sub={pay?.paid_at ? 'paid' : undefined}>
+            {pay?.paid_at ? '대금을 보냈어요. 입금을 확인해 주세요.' : `${company} 담당자가 곧 연락드릴게요.`}
+          </p>
           {/* ✏️ 정기 개선 2026-11-30 03:36: 대금 한 줄 — 지급 완료 · 지급 예정일 · 아직 날짜 전 (톡 0.25초 · 움직임 줄이기면 없음) */}
           {pay && (
             <p
@@ -141,6 +156,12 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
               )}
             </p>
           )}
+          {/* ✏️ 정기 개선 2026-12-11 09:35: 계산서를 이미 받았으면 한 줄로만 (발행 정보 카드는 안 보여요) */}
+          {pay?.invoice_at && (
+            <p className="mt-2 text-xs font-semibold text-emerald-700" data-quote-invoice-done>
+              ✓ 세금계산서 받았어요 · {fmtDate(pay.invoice_at)}
+            </p>
+          )}
         </section>
       ) : q.status === 'rejected' ? (
         <section className="card py-8 text-center">
@@ -158,6 +179,17 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
           <QuoteSubmitForm token={token} amount={q.amount} vat={q.vat_included} note={q.note} />
           <p className="hint">보낸 견적은 {company}만 볼 수 있어요. 마감 전까지는 다시 보내서 고칠 수 있어요.</p>
         </section>
+      )}
+      {/* ✏️ 정기 개선 2026-12-11 09:35: 세금계산서 발행 정보 (줄을 누르면 복사) — 사업자번호가 없으면 담당자에게 받으라고 안내 */}
+      {invoiceRows.length > 0 && (
+        <InvoiceInfo
+          rows={invoiceRows}
+          ask={
+            settings.business_no
+              ? '발행한 뒤 담당자에게 알려 주시면 빨리 확인할 수 있어요.'
+              : `사업자등록번호는 ${settings.contact_name ?? company} 담당자에게 받아 주세요.`
+          }
+        />
       )}
       {settings.contact_phone && (
         <p className="text-center text-sm text-sub">
