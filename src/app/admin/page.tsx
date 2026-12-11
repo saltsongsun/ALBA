@@ -2124,7 +2124,9 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                   </span>
                 )}
               </p>
-              {!headcountTbd(j) && <SlotBar value={counts[j.id] ?? 0} max={j.headcount} className="mt-2" color={full ? 'bg-emerald-500' : undefined} />}
+              {/* ✏️ 정기 개선 2026-12-11 15:35: pending 추가 — 대기 지원자를 연한 칸으로 (위 '인원이 모자라요' 막대와 같은 모양)
+                  예전: <SlotBar value={counts[j.id] ?? 0} max={j.headcount} className="mt-2" color={…} /> */}
+              {!headcountTbd(j) && <SlotBar value={counts[j.id] ?? 0} max={j.headcount} pending={waitingBy[j.id] ?? 0} className="mt-2" color={full ? 'bg-emerald-500' : undefined} />}
             </Link>
             )
           })}

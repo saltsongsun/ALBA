@@ -51,6 +51,24 @@ const STATUS: Record<Job['status'], [string, string]> = {
 const statusOf = (j: Pick<Job, 'status' | 'start_time' | 'end_time' | 'end_date'>): [string, string] =>
   j.status === 'open' && workOver(j, j.end_date) ? ['근무 끝', 'bg-gray-100 text-sub'] : STATUS[j.status]
 
+/** ✏️ 정기 개선 2026-12-11 15:35: 공고마다 서명 안 한 사람 수 (서명 대기 서류가 있는 사람 · 이 회사 서류만 · 한 사람 여러 장은 1명) — 새로 추가 */
+async function unsignedByJob(companyId: string, ids: string[]): Promise<Record<string, number>> {
+  if (!ids.length) return {}
+  const r = await db().from('signed_docs').select('job_id, user_id, status, company_id').eq('company_id', companyId).eq('status', 'pending').in('job_id', ids).limit(5000)
+  if (r.error) return {}
+  const seen = new Set<string>()
+  const out: Record<string, number> = {}
+  for (const d of (r.data ?? []) as { job_id: string; user_id: string; status: string; company_id: string }[]) {
+    // 한 번 더 거름 (다른 회사 서류·다른 공고·서명 끝난 서류는 세지 않음)
+    if (d.company_id !== companyId || d.status !== 'pending' || !ids.includes(d.job_id)) continue
+    const k = `${d.job_id}|${d.user_id}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    out[d.job_id] = (out[d.job_id] ?? 0) + 1
+  }
+  return out
+}
+
 export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
   const admin = await requireAdmin()
   const sp = await props.searchParams
@@ -102,6 +120,12 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
       : 1,
   ])
   const firstTime = everCount === 0
+  // ✏️ 정기 개선 2026-12-11 15:35: 진행·예정 공고마다 서류를 받고 아직 서명 안 한 사람 수 (앱으로 서명받는 공고만 · 이 회사 서류만 · 같은 사람 서류 여러 장은 1명)
+  // → 카드·표에 '서명 안 함 n명' (오늘·내일 근무면 빨강) — 행사 전에 계약서가 빠진 공고를 목록에서 바로 찾게 (새로 추가 · 못 읽으면 배지 없음)
+  const unsignedBy = await unsignedByJob(
+    admin.companyId,
+    tab === 'active' ? jobs.filter((j) => j.status !== 'cancelled' && j.contract_method !== 'paper' && j.contract_method !== 'external').map((j) => j.id) : [],
+  )
   // 공고 모음 링크를 열면 근무자에게 지금 보이는 '지원받는' 공고 수 (홈 '모집 중 n개'와 같은 기준:
   // 모집 중 · 근무자 공고 · 오늘이 마지막 날이고 근무까지 끝난 공고는 빼고) → 빈 링크를 올리는 일이 없게
   const linkCount = all.filter((j) => j.status === 'open' && j.audience === 'worker' && !(j.end_date === today && workOver(j, j.end_date))).length
@@ -167,6 +191,16 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                     집결 없음
                   </span>
                 )}
+                {/* ✏️ 정기 개선 2026-12-11 15:35: 서류를 받고 아직 서명 안 한 사람이 있으면 '서명 안 함 n명' (오늘·내일 근무면 빨강 · 그 밖엔 회색 · 0.25초 톡 · 움직임 줄이기면 끔) — 새로 추가 */}
+                {(unsignedBy[j.id] ?? 0) > 0 && (
+                  <span
+                    className={`badge animate-pop [animation-duration:250ms] motion-reduce:animate-none ${dayTag(j) ? 'bg-rose-50 text-rose-600' : 'bg-gray-100 text-sub'}`}
+                    title="서류를 보냈는데 아직 서명하지 않은 사람 · 공고의 서류 탭에서 다시 알릴 수 있어요"
+                    data-job-unsigned={unsignedBy[j.id]}
+                  >
+                    서명 안 함 {unsignedBy[j.id]}명
+                  </span>
+                )}
                 {unpaidOf(j.id) > 0 && <span className="badge bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
                 {j.event_name && (
                   <span className="text-xs font-semibold text-mute">
@@ -201,7 +235,9 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                   </span>
                 ) : (
                   <>
-                    <SlotBar value={approved} max={j.headcount} height="h-1.5" className="min-w-0 flex-1" color={fullAhead(j) ? 'bg-emerald-500' : undefined} />
+                    {/* ✏️ 정기 개선 2026-12-11 15:35: pending 추가 — 대기 지원자를 연한 칸으로 (확정하면 찰 자리 · 관리자 홈 '인원이 모자라요'와 같은 막대)
+                        예전: <SlotBar value={approved} max={j.headcount} height="h-1.5" className="min-w-0 flex-1" color={…} /> */}
+                    <SlotBar value={approved} max={j.headcount} pending={waitingBy[j.id] ?? 0} height="h-1.5" className="min-w-0 flex-1" color={fullAhead(j) ? 'bg-emerald-500' : undefined} />
                     <span className="shrink-0 tabular-nums">
                       확정 <b className="text-ink">{approved}</b>/{j.headcount}명
                     </span>
@@ -294,6 +330,12 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                 <td>
                   <span className={`badge ${statusOf(j)[1]}`} data-job-status>{statusOf(j)[0]}</span>
                   {unpaidOf(j.id) > 0 && <span className="badge ml-1 bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
+                  {/* ✏️ 정기 개선 2026-12-11 15:35: 넓은 화면 표에도 '서명 안 함 n명' (카드와 같은 기준·색) — 새로 추가 */}
+                  {(unsignedBy[j.id] ?? 0) > 0 && (
+                    <span className={`badge ml-1 whitespace-nowrap ${dayTag(j) ? 'bg-rose-50 text-rose-600' : 'bg-gray-100 text-sub'}`} title="서류를 보냈는데 아직 서명하지 않은 사람" data-job-unsigned={unsignedBy[j.id]}>
+                      서명 안 함 {unsignedBy[j.id]}명
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}
