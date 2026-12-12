@@ -189,7 +189,13 @@ export function ClockPanel({
   startAt,
   paidFrom,
   outAskedAt = null,
+  changeAskTo = null,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 오늘 근무시간을 바꿔 답을 기다리는 중이면 바뀌는 시간 ('18:30까지로')
+   * 종료 시각이 지난 상자에 '근무 종료를 눌러 주세요' 대신 '변경 동의를 기다려요 · … 위에서 답해 주세요' (누르면 위 변경 카드로)
+   */
+  changeAskTo?: string | null
   /**
    * ✏️ 정기 개선 2026-11-29 02:36: 종료 시각이 지난 뒤 담당자가 이 공고로 '🏁 근무 종료 확인'을 보냈으면 그 시각 (HH:MM · 오늘 출근한 뒤에 온 것만)
    * 근무 종료 안내 상자에 '담당자가 근무 종료를 기다려요 · HH:MM' — 알림을 놓쳐도 화면에서 바로 보이게
@@ -492,8 +498,22 @@ export function ClockPanel({
             <b className="block font-semibold">
               {endText} 종료 · {elapsedText(endAt, now)} 지났어요
             </b>
-            <span className="block text-xs">끝났으면 근무 종료를 눌러 주세요</span>
-            <span className="block text-xs text-amber-800/80">넘은 시간은 확인 뒤 급여에 들어가요</span>
+            {/* ✏️ 정기 개선 2026-12-12 21:35: 담당자가 근무시간을 바꿔 답을 기다리면 → 근무 종료 대신 변경에 답하라고 (위 카드로 · 0.25초 톡 · 움직임 줄이기면 없음)
+                예전: 늘 '끝났으면 근무 종료를 눌러 주세요' + '넘은 시간은 확인 뒤 급여에 들어가요' */}
+            {/* 담당자가 근무 종료 버튼을 따로 보냈으면 그 말이 먼저 (예전 안내 그대로) */}
+            {changeAskTo && !outAskedAt ? (
+              <>
+                <a href="#shift-ask" className="mt-0.5 block animate-pop text-xs font-bold text-amber-900 underline decoration-amber-300 underline-offset-2 [animation-duration:250ms] motion-reduce:animate-none" data-end-over-ask>
+                  변경 동의를 기다려요 · {changeAskTo} 바꿀지 위에서 답해 주세요 <span aria-hidden>↑</span>
+                </a>
+                <span className="block text-xs text-amber-800/80">동의하면 바뀐 시간까지 급여에 들어가요</span>
+              </>
+            ) : (
+              <>
+                <span className="block text-xs">끝났으면 근무 종료를 눌러 주세요</span>
+                <span className="block text-xs text-amber-800/80">넘은 시간은 확인 뒤 급여에 들어가요</span>
+              </>
+            )}
             {/* ✏️ 정기 개선 2026-11-29 02:36: 담당자가 근무 종료 버튼을 보냈으면 그 시각 (0.25초 톡 · 움직임 줄이기면 없음) */}
             {outAskedAt && (
               <span className="mt-1 block animate-pop text-xs font-bold text-rose-700 [animation-duration:250ms] motion-reduce:animate-none" data-out-asked>

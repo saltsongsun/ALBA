@@ -45,3 +45,11 @@ export function waitingAsk<T extends Pick<Ask, 'job_id' | 'user_id' | 'work_date
     .sort((x, y) => y.created_at.localeCompare(x.created_at))[0]
   return hit && !workOver({ start_time: hit.start_time, end_time: hit.end_time }, day, now) ? hit : undefined
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 바뀌는 근무시간을 짧게 — 시작이 같으면 '18:30까지로', 다르면 '10:00~18:30으로'
+ * 내 근무의 '바꿀지 답해 주세요' 칩 · 근무 종료 안내 상자 · 어느 화면에서나 뜨는 맨 위 안내가 같은 말을 씀
+ */
+export function askToText(c: { prev_start: string; start_time: string; end_time: string }): string {
+  return hm(c.start_time) === hm(c.prev_start) ? `${hm(c.end_time)}까지로` : `${hm(c.start_time)}~${hm(c.end_time)}으로`
+}

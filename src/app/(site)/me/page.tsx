@@ -17,7 +17,7 @@ import PushNudge from '@/components/PushNudge'
 import PushToggle from '@/components/PushToggle'
 import { APP_STATUS } from '@/components/JobCard'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
-import { latestAsks } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 한 장만
+import { askToText, latestAsks, waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 한 장만 · ✏️ 정기 개선 2026-12-12 21:35: askToText·waitingAsk 추가 (예전: latestAsks만)
 import { ClockPanel, FixRequest, ForgotClockOut, FullTimeRequest, LateNotice, StartCountdown, UndoClockOut, type Seen } from '@/components/worker' // ✏️ 사용자 요청 2026-12-12: UndoClockOut 추가 (예전: UndoClockOut 없음)
 import { UNDO_OUT_MIN } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12
 import { isDeleted } from '@/lib/deleted' // ✏️
@@ -528,6 +528,21 @@ export default async function MePage(props: PageProps<'/me'>) {
     const j = jobsById.get(jid)
     return !!j && j.start_date === j.end_date
   })
+  // ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 근무시간 변경 요청이 오늘 이 근무에 해당하는지 (날짜를 정한 요청은 그날 · 전체 일정 요청은 공고 기간 안이면)
+  const askCoversToday = (c: ShiftChange) => {
+    const j = jobsById.get(c.job_id)
+    return c.work_date ? c.work_date === today : !!j && j.start_date <= today && today <= j.end_date
+  }
+  // ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 지금 근무 중인데 담당자가 끝나는 시간을 늦춰 답을 기다리면 — 원래 끝나는 시각이 지났는지 / 한 시간 안인지
+  //   (답하기 전엔 출퇴근 기록이 예전 시각으로 묶여 그 뒤 시간이 급여에 안 들어감 · 표시만 하고 계산 규칙은 그대로)
+  const askDue = (c: ShiftChange) => {
+    if (!askCoversToday(c) || openAtt?.job_id !== c.job_id || openAtt.work_date !== today) return null
+    const prevEnd = scheduledEnd({ start_time: c.prev_start, end_time: c.prev_end }, today).getTime()
+    if (scheduledEnd({ start_time: c.start_time, end_time: c.end_time }, today).getTime() <= prevEnd) return null
+    const left = Math.ceil((prevEnd - Date.now()) / 60_000)
+    if (left <= 0) return { over: true as const, end: hhmm(c.prev_end), left: 0 }
+    return left <= 60 ? { over: false as const, end: hhmm(c.prev_end), left } : null
+  }
   // 서류 목록 아랫줄: 어느 회사 · 어느 공고 서류인지 (여러 회사 근로계약서가 같은 이름이어도 구분되게)
   const docJobLine = (jobId: string) => {
     const j = jobsById.get(jobId)
@@ -950,6 +965,26 @@ export default async function MePage(props: PageProps<'/me'>) {
                   {ext && <span className="badge bg-brand-600 text-white">연장</span>}
                 </p>
                 {c.reason && <p className="text-sub">사유: {c.reason}</p>}
+                {/* ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 지금 근무 중이면 원래 끝나는 시각 기준으로 얼마나 급한지
+                    지남 → 노란 상자 '원래 종료 시각(15:00)이 지났어요 · 답하기 전엔 15:00까지만 급여에 들어가요' / 한 시간 안 → 한 줄 'n분 남았어요' (0.25초 톡 · 움직임 줄이기면 없음) */}
+                {(() => {
+                  const due = askDue(c)
+                  if (!due) return null
+                  return due.over ? (
+                    <div className="animate-pop space-y-0.5 rounded-lg bg-amber-50 px-3 py-2 ring-1 ring-amber-200 [animation-duration:250ms] motion-reduce:animate-none" data-shift-ask-due="over">
+                      <p className="flex items-center gap-1.5 font-bold text-amber-800">
+                        <Icon name="clock" className="size-4 shrink-0" />
+                        원래 종료 시각({due.end})이 지났어요
+                      </p>
+                      <p className="text-xs text-amber-800">답하기 전엔 {due.end}까지만 급여에 들어가요</p>
+                    </div>
+                  ) : (
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-700" data-shift-ask-due="soon">
+                      <Icon name="clock" className="size-3.5 shrink-0" />
+                      원래 종료 시각({due.end})까지 {due.left}분 남았어요
+                    </p>
+                  )
+                })()}
                 <p className="font-bold">계속하시겠습니까?</p>
                 {/* ✏️ 정기 개선 2026-11-28 01:35: 360px에서 '아니요, 어려워요'가 두 줄로 꺾이지 않게 두 버튼 옆 여백·글자를 조금 줄임 (글은 그대로) */}
                 <div className="grid grid-cols-2 gap-2" data-shift-answer-btns>
@@ -1349,9 +1384,23 @@ export default async function MePage(props: PageProps<'/me'>) {
                       {(() => {
                         // 오늘 바뀐 시간에 동의했으면 그 시간으로
                         const t = todayShift(job, todayAtt)
-                        return hhmm(t.start_time) !== hhmm(job.start_time) || hhmm(t.end_time) !== hhmm(job.end_time) ? (
-                          <b className="text-brand-700">
+                        // ✏️ 정기 개선 2026-12-12 21:35: 이 근무의 시간 변경에 아직 답하지 않았으면 '(변경 동의)'를 붙이지 않음
+                        //    (공고 시간을 바꾸면 답 안 한 사람의 기록은 예전 시간으로 묶여 공고 시간과 달라져서 '변경 동의'로 잘못 보였음 → 지금 적용되는 시간만, 아래 '답해 주세요' 칩)
+                        //    공고 시간과 같아도 동의한 변경이 있으면 '(변경 동의)' · 방금(10분 안) 동의했으면 ✓ 톡 (0.25초 · 움직임 줄이기면 없음)
+                        //    예전: 공고 시간과 다르면 늘 '(변경 동의)', 같으면 공고 시간 그대로
+                        const asked = askShifts.find((c) => c.job_id === job.id && askCoversToday(c))
+                        const agreed = shifts.find((c) => c.job_id === job.id && c.status === 'agreed' && askCoversToday(c) && hhmm(c.start_time) === hhmm(t.start_time) && hhmm(c.end_time) === hhmm(t.end_time))
+                        const differs = hhmm(t.start_time) !== hhmm(job.start_time) || hhmm(t.end_time) !== hhmm(job.end_time)
+                        if (asked) return differs ? `${hhmm(t.start_time)} ~ ${hhmm(t.end_time)}` : scheduleText(job)
+                        const fresh = !!agreed?.answered_at && Date.now() - Date.parse(agreed.answered_at) < 10 * 60_000
+                        return differs || agreed ? (
+                          <b className={`text-brand-700 ${fresh ? 'rounded bg-emerald-50 px-1' : ''}`}>
                             {hhmm(t.start_time)} ~ {hhmm(t.end_time)} (변경 동의)
+                            {fresh && (
+                              <span aria-hidden className="ml-0.5 inline-block animate-pop text-emerald-600 [animation-duration:250ms] motion-reduce:animate-none" data-today-shift-agreed>
+                                ✓
+                              </span>
+                            )}
                           </b>
                         ) : (
                           scheduleText(job)
@@ -1359,6 +1408,26 @@ export default async function MePage(props: PageProps<'/me'>) {
                       })()}
                       {job.location_name && ` · ${job.location_name}`}
                     </p>
+                    {/* ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 오늘 근무시간을 바꿔 답을 기다리면 → 위 '근무시간이 바뀌었어요' 카드로 (테두리 한 번)
+                        누르면 살짝 눌림 0.15초 · 나타날 때 0.25초 톡 (움직임 줄이기면 없음) */}
+                    {(() => {
+                      const asked = askShifts.find((c) => c.job_id === job.id && askCoversToday(c))
+                      if (!asked) return null
+                      const due = askDue(asked)
+                      const to = askToText(asked)
+                      // 같은 화면 안 이동이라 <a> (Link는 주소만 바꿔 테두리(:target)가 안 생김)
+                      return (
+                        <a
+                          href="#shift-ask"
+                          className={`mt-1.5 inline-flex animate-pop items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ring-1 transition-transform duration-150 [animation-duration:250ms] active:scale-95 motion-reduce:animate-none motion-reduce:transition-none ${due?.over ? 'bg-amber-100 text-amber-900 ring-amber-300' : 'bg-amber-50 text-amber-800 ring-amber-200'}`}
+                          data-today-shift-ask={due?.over ? 'over' : ''}
+                        >
+                          <Icon name="clock" className="size-3.5" />
+                          {to} 바꿀지 답해 주세요
+                          <span aria-hidden>↑</span>
+                        </a>
+                      )
+                    })()}
                     {/* 출근 전에 챙길 것: 집결 장소·복장·준비물 + 현장에서 자주 묻는 휴게·식사 (담당자가 공고에 적은 그대로) */}
                     {(() => {
                       const { brk, meal } = siteConditions(job.conditions)
@@ -1490,6 +1559,12 @@ export default async function MePage(props: PageProps<'/me'>) {
                         outAskedAt={(() => {
                           const m = adminJobMsgs.find((x) => x.job_id === job.id && x.body.startsWith(OUT_ASK_HEAD) && x.created_at > open.clock_in)
                           return m ? kstTime(m.created_at) : null
+                        })()}
+                        // ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 이 근무시간을 바꿔 답을 기다리면 (바뀐 시간이 아직 안 끝났을 때 · 관리자 화면 '변경 동의 기다림'과 같은 기준)
+                        //   종료 시각이 지났다는 상자에 '근무 종료를 눌러 주세요' 대신 '변경 동의를 기다려요 · 18:30까지로 바꿀지 위에서 답해 주세요'
+                        changeAskTo={(() => {
+                          const c = waitingAsk(askShifts, job.id, user.id, open.work_date)
+                          return c ? askToText(c) : null
                         })()}
                       />
                       {docsLeft > 0 && (

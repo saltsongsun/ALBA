@@ -11,7 +11,7 @@ import { isQuietNotice, needsReply, OUT_ASK_HEAD, paidAfterAsk, parsePayday, SIG
 import { paydayDate, paydayGuess } from './payday'
 import { lastNudge } from './nudge' // ✏️ 정기 개선 2026-12-11 00:35: 다른 회사 칩 '일정 변경' (changeUnreadSoon)
 import type { Application, Attendance, CompanySettings, Job, Settings, ShiftChange } from './types' // ✏️ 2026-12-12: ShiftChange 추가
-import { latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈 · waitingAsk(변경 동의 기다리는 사람은 종료 안 누름에서 뺌)
+import { askToText, latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈 · waitingAsk(변경 동의 기다리는 사람은 종료 안 누름에서 뺌) · ✏️ 정기 개선 2026-12-12 21:35: askToText 추가
 
 const COMPANY_COLS =
   'company_name, ceo_name, business_no, company_address, company_phone, contact_name, contact_phone, default_hourly_wage, workplace_5plus'
@@ -760,7 +760,7 @@ export async function wageTotals(companyId: string, jobs: Job[]): Promise<Record
  * 예정 종료 시각이 지났는데 아직 '근무 중'인 내 기록 (어느 화면에서든 근무 종료를 누르라고 알려 주려고).
  * 없으면 null · 머리글·아래쪽 안내가 같은 요청에서 한 번만 읽도록 cache
  */
-export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: string; title: string; askedAt?: string | null; askedIso?: string | null } | null> => {
+export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: string; title: string; askedAt?: string | null; askedIso?: string | null; changeAsk?: string | null } | null> => { // ✏️ 정기 개선 2026-12-12 21:35: changeAsk 추가
   const { data } = await db()
     .from('attendance')
     // ✏️ 정기 개선 2026-11-29 08:36: job_id·clock_in도 (담당자가 그 공고로 '근무 종료 버튼'을 보냈는지 찾으려고)
@@ -793,7 +793,25 @@ export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: 
         )
         .catch(() => undefined)
     : undefined
-  return { endText: shift.end_time.slice(0, 5), title: a.job.title, askedAt: asked ? kstTime(asked.created_at) : null, askedIso: asked?.created_at ?? null }
+  // ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 이 근무시간을 바꿔 내 답을 기다리는 중이면 바뀌는 시간 ('18:30까지로')
+  //   바뀐 시간이 아직 안 끝났을 때만 (관리자 화면 '변경 동의 기다림'과 같은 기준 waitingAsk) · 내 요청만 · 못 읽으면 예전 안내 그대로
+  const ask = a.job_id
+    ? await Promise.resolve(
+        db()
+          .from('shift_changes')
+          .select('job_id, user_id, work_date, start_time, end_time, prev_start, created_at, status')
+          .eq('user_id', userId)
+          .eq('job_id', a.job_id)
+          .eq('status', 'pending')
+          .limit(20),
+      )
+        .then((r) => {
+          const rows = ((r.data ?? []) as Pick<ShiftChange, 'job_id' | 'user_id' | 'work_date' | 'start_time' | 'end_time' | 'prev_start' | 'created_at' | 'status'>[]).filter((c) => c.status === 'pending' && c.user_id === userId)
+          return waitingAsk(rows, a.job_id, userId, a.work_date)
+        })
+        .catch(() => undefined)
+    : undefined
+  return { endText: shift.end_time.slice(0, 5), title: a.job.title, askedAt: asked ? kstTime(asked.created_at) : null, askedIso: asked?.created_at ?? null, changeAsk: ask ? askToText(ask) : null }
 })
 
 /**

@@ -16,7 +16,13 @@ export default function ClockOutPrompt({
   title,
   askedAt = null,
   askedIso = null,
+  changeAsk = null,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 이 근무시간을 바꿔 내 답을 기다리면 바뀌는 시간 ('18:30까지로')
+   * '근무 종료를 눌러 주세요' 대신 '변경 동의를 기다려요' + 버튼 '변경 답하러 가기' (내 근무의 변경 카드로) · 색은 주황 (재촉이 아니라 답할 일)
+   */
+  changeAsk?: string | null
   endText: string
   title: string
   /** ✏️ 정기 개선 2026-11-29 08:36: 담당자가 '근무 종료 버튼'을 보낸 시각 (HH:MM · 출근한 뒤 이 공고 안내만) */
@@ -73,6 +79,24 @@ export default function ClockOutPrompt({
   return (
     // 화면 맨 위 (내용을 가리지 않게 — 아래에 띄우면 화면 아래쪽 버튼을 덮었음)
     // ✏️ 정기 개선 2026-11-29 08:36: 담당자가 기다리면 테두리를 조금 더 진하게 (색 바뀜 0.2초)
+    // ✏️ 정기 개선 2026-12-12 21:35: 변경 답을 기다리면 주황 상자 + 다른 말 (예전: 늘 빨간 상자 '종료 시각이 지났어요 · 일이 끝났으면 근무 종료를 눌러 주세요')
+    // 담당자가 근무 종료 버튼을 따로 보냈으면(askedAt) 그 말이 먼저라 예전 빨간 안내 그대로
+    changeAsk && !askedAt ? (
+      <div data-clockout-prompt data-clockout-change className="no-print animate-slide-up mb-4 space-y-2 rounded-2xl bg-amber-50 p-3 pl-4 ring-1 ring-amber-200">
+        <div className="min-w-0">
+          <p className="text-[14px] font-bold text-amber-900">⏰ 원래 종료 시각({endText})이 지났어요</p>
+          <p className="truncate text-[13px] text-amber-900/80">변경 동의를 기다려요 · {changeAsk} 바꿀지 답해 주세요 · {title}</p>
+        </div>
+        <div className="flex gap-2">
+          <Link href="/me#shift-ask" data-track="변경 답하러 가기" className="btn-sm btn flex-1 bg-amber-500 text-white hover:bg-amber-600">
+            변경 답하러 가기
+          </Link>
+          <button type="button" onClick={hide} className="btn-sm btn shrink-0 bg-white text-sub ring-1 ring-amber-200">
+            나중에
+          </button>
+        </div>
+      </div>
+    ) : (
     <div data-clockout-prompt className={`no-print animate-slide-up mb-4 space-y-2 rounded-2xl bg-rose-50 p-3 pl-4 ring-1 transition-shadow duration-200 ${askedAt ? 'ring-rose-300' : 'ring-rose-200'}`}>
       <div className="min-w-0">
         <p className="text-[14px] font-bold text-rose-700">⏰ 종료 시각({endText})이 지났어요</p>
@@ -93,6 +117,7 @@ export default function ClockOutPrompt({
         </button>
       </div>
     </div>
+    )
   )
 }
 
