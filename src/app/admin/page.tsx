@@ -573,10 +573,11 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     // 근무시간 변경에 아직 답하지 않은 근무자
     db()
       .from('shift_changes')
-      .select('job_id, work_date, status').eq('company_id', admin.companyId)
+      // ✏️ 사용자 요청 2026-12-12: user_id도 읽어 사람 수로 셈 (예전: 'job_id, work_date, status' · 요청 수로 세어 두 번 보낸 사람이 2명으로)
+      .select('job_id, user_id, work_date, status').eq('company_id', admin.companyId)
       .eq('status', 'pending')
       .limit(500)
-      .then((r) => (must(r) as { job_id: string; work_date: string | null; status: string }[]).filter((c) => c.status === 'pending')),
+      .then((r) => (must(r) as { job_id: string; user_id: string; work_date: string | null; status: string }[]).filter((c) => c.status === 'pending')),
     // 지난 날짜인데 근무 종료를 안 누른 기록
     db()
       .from('attendance')
@@ -956,7 +957,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         key: `shift-${g[0].job_id}`,
         icon: 'clock' as const,
         text: `근무시간 변경 답 기다림 · ${titleOf.get(g[0].job_id) ?? '공고'}`,
-        n: g.length,
+        // ✏️ 사용자 요청 2026-12-12 "실질적으로 3명인데 두번하니까 6명으로 떠": 요청 수가 아니라 사람 수 (예전: g.length)
+        n: new Set(g.map((c) => c.user_id)).size,
         // ✏️ 정기 개선 2026-11-27 23:35: '근무시간 변경' 칸을 열어 둔 채로 (답 대기 이름 · 다시 알리기가 바로 보이게)
         href: `/admin/jobs/${g[0].job_id}?tab=att${date ? `&date=${date}` : ''}&shift=1#shift`,
         tone: 'text-brand-700',

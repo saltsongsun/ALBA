@@ -115,7 +115,9 @@ const workerLite = { id: WK, name: '근무자', phone: '01033334444', birth_date
   await shot(wd, '4-overlap', 'text=같은 시간에 잡힌 근무가 있어요')
   await rest(MD, 'applications', 'POST', { id: '11111111-0000-4000-8000-0000000000a2', job_id: J2, user_id: WK, status: 'applied', available_dates: null, position: null, message: null, admin_memo: null, decided_at: null, created_at: new Date().toISOString(), job: { ...job, id: J2 }, user: workerLite })
   await ad.goto(`${D}/admin/jobs/${J2}?tab=apps`)
-  ok('S4 관리자 지원자 목록: 다른 근무와 겹침', await see(ad, /다른 근무와 겹침/))
+  // ✏️ 사용자 요청 2026-12-12: 같은 시간에 확정된 근무가 있으면 빨간 줄 '⛔ 같은 시간 확정 · …' + 확정 막힘 (지원만 겹치면 예전 '다른 근무와 겹침') · 예전: /다른 근무와 겹침/ 만
+  ok('S4 관리자 지원자 목록: 다른 근무와 겹침', await see(ad, /다른 근무와 겹침|같은 시간 확정/))
+  if ((await ad.locator('[data-app-busy]').count()) > 0) ok('S4 관리자: 같은 시간 확정이면 확정 버튼 막힘', (await ad.locator('[data-approve-blocked]').count()) > 0) // ✏️ 사용자 요청 2026-12-12 (겹침이 이미 지난 저녁엔 예전 줄)
 
   // S10 인원 부족 알림
   await ad.goto(`${D}/admin`)

@@ -15,7 +15,7 @@ import { remindOthersToClockOut } from '@/lib/remind'
 import { parseCareers } from '@/lib/careers'
 import { EMERGENCY_MEMO, joinOk } from '@/lib/emergency'
 import { note, overLimit, recent } from '@/lib/ratelimit'
-import { agreedShiftFor, applyAgreedShift, changeWord, span } from '@/lib/shift'
+import { agreedShiftFor, applyAgreedShift, changeWord, span, supersedeLinked } from '@/lib/shift' // ✏️ 2026-12-12: supersedeLinked 추가
 import { comingBody, FIX_DAYS, fixDayTag, FULL_TIME_MARK, fixTime, isComing, isFullTimeAsk, pendingFix, SIGNAL, signalOf } from '@/lib/signals'
 import { adminCompanies, clientInfo, createSession, destroySession, requireUser } from '@/lib/session'
 import { ageOn, dateList, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstTime, minutesText } from '@/lib/time'
@@ -28,6 +28,8 @@ import { linkVendorAccount } from '@/lib/partners'
 import { accountAskers, askersText, unpaidCompanies } from '@/lib/accountAsk' // ✏️ 정기 개선 2026-12-04 22:36: unpaidCompanies 추가 (예전: accountAskers, askersText)
 import type { FormState } from './auth'
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 02:35: 다음 서류 회사 이름 (법인 표시 빼고)
+import { UNDO_OUT_MIN, UNDO_OUT_NOTE } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12: 잘못 누른 근무 종료 되돌리기
+import { approvedClashes, attendanceClashes, clashText } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정 근무가 있으면 다른 근무에 투입 막기 (내 자료만)
 
 function back(path: string, msg: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`)
@@ -122,6 +124,8 @@ export async function applyJob(jobId: string, form: FormData) {
     const counts = await approvedCounts([jobId])
     if ((counts[jobId] ?? 0) < job.headcount) status = 'approved'
   }
+  // ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록": 같은 시간에 내가 확정된 근무가 있으면 자동 확정하지 않고 대기로 (지원은 그대로 받음)
+  if (status === 'approved' && (await approvedClashes(job, [{ userId: user.id, dates: multiDay && dates.length ? dates : null }], null)).size) status = 'applied'
   const row = {
     company_id: job.company_id,
     job_id: jobId,
@@ -412,6 +416,52 @@ export async function clockOut(attendanceId: string, lat: number | null, lng: nu
   revalidatePath('/me')
   revalidatePath('/me/chat')
   return { ok: '근무를 종료했어요. 수고하셨습니다!' }
+}
+
+/**
+ * ✏️ 새 기능 (사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게"): 근무 종료를 잘못 눌렀으면 근무자가 직접 '다시 근무 중'으로.
+ * 내 기록만 · 누른 지 UNDO_OUT_MIN(10)분 안 · 지급 전 · 담당자가 퇴근 시각을 고치지 않았음 · 공고가 아직 진행 중(모집 중·마감)일 때만.
+ * 퇴근 시각·위치를 비우고 메모에 '종료 취소 (HH:MM 종료)'를 남김 (담당자 출퇴근 탭에 '종료 취소함'으로 보임) · 지금 다른 근무 중이면 안 됨.
+ * 10분이 지났거나 행사가 끝났으면 담당자에게 (담당자는 출퇴근 탭 '다시 근무 중으로') · 급여 규칙은 그대로 (다시 퇴근하면 그 시각으로 계산)
+ */
+export async function undoClockOut(attendanceId: string): Promise<ClockResult> {
+  const user = await requireUser()
+  if (!isUuid(attendanceId)) return { error: '잘못된 요청입니다.' }
+  const { data } = await db()
+    .from('attendance')
+    .select('id, user_id, job_id, work_date, clock_out, adj_out, paid, note, company_id, job:jobs(status)')
+    .eq('id', attendanceId)
+    .maybeSingle()
+  const att = data as (Pick<Attendance, 'id' | 'user_id' | 'job_id' | 'work_date' | 'clock_out' | 'adj_out' | 'paid' | 'note' | 'company_id'> & { job: { status: Job['status'] } | null }) | null
+  if (!att || att.user_id !== user.id) return { error: '근무 기록을 찾을 수 없습니다.' }
+  if (!att.clock_out) return { error: '이미 근무 중이에요.' }
+  const ask = '담당자에게 알려 주세요.'
+  if (att.paid) return { error: `급여가 지급된 기록이에요. ${ask}` }
+  // ✏️ 사용자 요청 2026-12-12 "출근도 안 눌렀는데 근무 종료로 떠요": 담당자가 미리 넣은 앞으로의 퇴근 시각은 근무자가 누른 게 아님 → 담당자에게
+  if (Date.parse(att.clock_out) > Date.now() + 60_000) return { error: `담당자가 미리 넣은 퇴근 시각이에요. ${ask}` }
+  if (Date.now() - Date.parse(att.clock_out) > UNDO_OUT_MIN * 60_000) return { error: `누른 지 ${UNDO_OUT_MIN}분이 지나 직접 되돌릴 수 없어요. ${ask}` }
+  if (att.adj_out) return { error: `담당자가 퇴근 시각을 고친 기록이에요. ${ask}` }
+  if (!att.job || !['open', 'closed'].includes(att.job.status)) return { error: `행사가 끝난 것으로 바뀌었어요. ${ask}` }
+  const { data: busy } = await db().from('attendance').select('id').eq('user_id', user.id).is('clock_out', null).limit(1)
+  if (busy?.length) return { error: '이미 다른 근무를 시작했어요.' }
+  // 종료한 뒤 다른 근무 기록이 생겼으면 (되돌리면 두 기록이 겹침)
+  if ((await attendanceClashes(att.job_id, [{ userId: user.id, from: new Date(att.clock_out), to: null }], null)).size) return { error: `종료한 뒤 다른 근무 기록이 있어요. ${ask}` }
+  const was = kstTime(att.clock_out)
+  const memo = [att.note, `${UNDO_OUT_NOTE} (${was} 종료)`].filter(Boolean).join(' · ').slice(0, 300)
+  const { data: done } = await db()
+    .from('attendance')
+    .update({ clock_out: null, out_lat: null, out_lng: null, out_distance_m: null, confirmed: false, note: memo })
+    .eq('id', att.id)
+    .eq('user_id', user.id)
+    .eq('paid', false)
+    .eq('clock_out', att.clock_out)
+    .is('adj_out', null)
+    .select('id')
+  if (!(done as { id: string }[] | null)?.length) return { error: '되돌리지 못했어요. 화면을 새로 고쳐 주세요.' }
+  await audit(user.id, 'attendance.undo_out', user.id, `${att.work_date} ${was} 종료 취소`, att.company_id)
+  revalidatePath('/me')
+  revalidatePath('/me/chat')
+  return { ok: '다시 근무 중이에요. 일이 끝나면 ‘근무 종료’를 눌러 주세요.' }
 }
 
 /** 정정 요청을 받는 가장 이른 근무 날 (오늘 포함 FIX_DAYS일) */
@@ -809,6 +859,8 @@ export async function answerShift(changeId: string, choice: 'agree' | 'decline')
       .eq('id', changeId)
       .eq('status', 'pending'),
   )
+  // ✏️ 사용자 요청 2026-12-12 "연동 되게해줘": 같은 날을 다루는 예전 답 기다림 요청도 정리 (한 번만 답하면 됨)
+  await supersedeLinked(c)
   const job = await getJob(c.job_id)
   const title = job?.title ?? ''
   const when = c.work_date ? fmtDate(c.work_date) : '전체 일정'
@@ -1073,6 +1125,10 @@ export async function joinNow(jobId: string, code: string) {
   const now = new Date().toISOString()
   const { data: existing } = await db().from('applications').select('id, status').eq('job_id', jobId).eq('user_id', user.id).maybeSingle()
   if ((existing as { status: string } | null)?.status !== 'approved') {
+    // ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록": 같은 시간에 확정된 내 근무가 있으면 QR로 합류하지 않음
+    // (예전: '겹쳐도 합류하려면 한 번 더'로 합류할 수 있었음) · 내 자료라 모든 회사 확정을 봄
+    const busy = (await approvedClashes(job, [{ userId: user.id, dates: null }], null)).get(user.id)
+    if (busy) back(`/join/${jobId}?c=${encodeURIComponent(code)}`, `같은 시간 ${clashText(busy)}에 확정돼 있어 합류할 수 없어요. 담당자에게 알려 주세요.`)
     const row = { status: 'approved', decided_at: now, admin_memo: EMERGENCY_MEMO, available_dates: null }
     if (existing) must(await db().from('applications').update(row).eq('id', (existing as { id: string }).id))
     else must(await db().from('applications').insert({ company_id: job.company_id, job_id: jobId, user_id: user.id, ...row }))

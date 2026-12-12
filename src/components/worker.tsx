@@ -14,10 +14,12 @@ import {
   requestFix,
   requestFullTime,
   signDocument,
+  undoClockOut, // ✏️ 사용자 요청 2026-12-12: 잘못 누른 근무 종료 되돌리기
   updateProfile,
   withdraw,
   type ClockResult,
 } from '@/app/actions/worker'
+import { UNDO_OUT_MIN } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12
 import { BANKS } from '@/lib/privacy'
 import { fixTime } from '@/lib/signals'
 import { kstDate, kstTime, minutesText } from '@/lib/time'
@@ -674,6 +676,95 @@ export function ForgotClockOut({
       <FormMessage state={state} />
       <p className="text-xs text-amber-800">입력하면 담당자에게도 알려져요.</p>
     </form>
+  )
+}
+
+/**
+ * ✏️ 새 기능 (사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게"): 근무 완료 카드 아래 '잘못 눌렀어요 · 다시 근무 중으로'.
+ * 근무 종료를 누르고 UNDO_OUT_MIN(10)분 안에만 보임 (남은 시간 막대 · 시간이 지나면 사라짐 → 아래 '기록 정정 요청'으로) ·
+ * 두 번 눌러야 되돌림 (4초 · 버튼 아래 줄어드는 막대) · 되돌리면 화면이 다시 '근무 중'으로 (서버가 다시 그림).
+ * 나타날 때 0.25초 톡 · 움직임 줄이기면 막대·톡 없음
+ */
+export function UndoClockOut({ attendanceId, outAt, serverNow }: { attendanceId: string; outAt: string; serverNow: number }) {
+  const total = UNDO_OUT_MIN * 60_000
+  const [now, setNow] = useState(serverNow)
+  const [armed, setArmed] = useState(0)
+  const [pending, start] = useTransition()
+  const [res, setRes] = useState<ClockResult | null>(null)
+  useEffect(() => {
+    setNow(Date.now())
+    const t = setInterval(() => setNow(Date.now()), 10_000)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(0), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
+  const left = Date.parse(outAt) + total - now
+  if (!(left > 0) && !res?.error) return null
+  const press = () => {
+    if (!armed) {
+      haptic(10)
+      setArmed(Date.now())
+      return
+    }
+    setArmed(0)
+    start(async () => {
+      setRes(null)
+      try {
+        const r = await undoClockOut(attendanceId)
+        setRes(r)
+        if (r.ok) haptic(15)
+      } catch {
+        setRes({ error: '인터넷 연결이 약해요. 신호가 잡히는 곳에서 다시 눌러 주세요.' })
+      }
+    })
+  }
+  const mins = Math.max(1, Math.ceil(left / 60_000))
+  return (
+    <div className="animate-pop space-y-1.5 [animation-duration:250ms] motion-reduce:animate-none" data-undo-out>
+      {left > 0 && (
+        <>
+          <button
+            type="button"
+            onClick={press}
+            disabled={pending}
+            data-undo-out-btn={armed ? 'armed' : 'idle'}
+            className={`relative flex w-full items-center justify-center gap-1.5 overflow-hidden rounded-xl py-3 text-sm font-bold transition active:scale-[0.98] disabled:opacity-60 ${
+              armed ? 'bg-amber-500 text-white' : 'bg-white text-brand-700 ring-1 ring-line'
+            }`}
+          >
+            <span aria-hidden>↩</span>
+            {pending ? '되돌리는 중…' : armed ? '한 번 더 누르면 다시 근무 중' : '잘못 눌렀어요 · 다시 근무 중으로'}
+            {armed > 0 && !pending && (
+              <span
+                key={armed}
+                aria-hidden
+                className="absolute inset-x-0 bottom-0 h-1 origin-left animate-grow bg-white/70 [animation-delay:0ms] [animation-direction:reverse] [animation-duration:4000ms] [animation-timing-function:linear] motion-reduce:hidden"
+              />
+            )}
+          </button>
+          <p className="flex items-center gap-2 px-1 text-xs text-mute">
+            <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-line" aria-hidden>
+              <span
+                className="block h-full rounded-full bg-brand-300 transition-[width] duration-300 motion-reduce:transition-none"
+                style={{ width: `${Math.min(100, Math.max(0, (left / total) * 100)).toFixed(1)}%` }}
+                data-undo-out-bar
+              />
+            </span>
+            <span className="shrink-0 tabular-nums" data-undo-out-left>
+              {mins}분 안에만 되돌릴 수 있어요
+            </span>
+          </p>
+        </>
+      )}
+      {res?.error && (
+        <p className="animate-pop px-1 text-sm text-rose-600 [animation-duration:250ms] motion-reduce:animate-none" role="alert" data-undo-out-error>
+          {res.error}
+        </p>
+      )}
+    </div>
   )
 }
 

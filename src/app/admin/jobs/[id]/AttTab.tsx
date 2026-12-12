@@ -1,6 +1,7 @@
 import Icon from '@/components/Icon'
 import Link from 'next/link'
-import { addAttendance, answerShiftByAdmin, approveArrival, bulkAdjustTimes, bulkClockIn, bulkClockOut, bulkClockOutPicked, dismissWorker, confirmDay, decideFix, decideFullTimeAll, decideOvertime, deleteAttendance, nudgeWorkers, rateQuick, saveAttendance } from '@/app/actions/admin'
+// ✏️ 사용자 요청 2026-12-12: reopenAttendance 더함 (잘못 누른 근무 종료 → 다시 근무 중) · 예전: reopenAttendance 없음
+import { addAttendance, answerShiftByAdmin, approveArrival, bulkAdjustTimes, bulkClockIn, bulkClockOut, bulkClockOutPicked, dismissWorker, confirmDay, decideFix, decideFullTimeAll, decideOvertime, deleteAttendance, nudgeWorkers, rateQuick, reopenAttendance, saveAttendance } from '@/app/actions/admin'
 import { PositionInput, QuickRate } from '@/components/admin'
 import AutoRefresh from '@/components/AutoRefresh'
 import BulkAdjust from '@/components/BulkAdjust'
@@ -28,6 +29,8 @@ import KeepChipInView from '@/components/KeepChipInView'
 import EarlyFix from '@/components/EarlyFix'
 import TellPreview from '@/components/TellPreview' // ✏️ 정기 개선 2026-11-27 07:35
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 이름 칩 → 그 사람 줄로
+import { wasUndone } from '@/lib/undoOut'
+import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
 export default async function AttTab({
   job,
@@ -48,6 +51,7 @@ export default async function AttTab({
   bulk = null,
   bulkIn = null,
   company = '',
+  reopened = null,
 }: {
   job: Job
   apps: AppRow[]
@@ -77,6 +81,8 @@ export default async function AttTab({
   bulkIn?: string | null
   /** 문자 머리에 회사 이름 */
   company?: string
+  /** ✏️ 사용자 요청 2026-12-12: 방금 '다시 근무 중으로' 되돌린 사람 (그 줄이 잠깐 초록 테두리 · 접힌 줄이면 펼침) */
+  reopened?: string | null
 }) {
   // 근무시간 변경 요청 · 그날 주고받은 메시지(현장 알림·기록 정정)를 한 번에 읽음 (예전: 세 번을 차례로)
   const [changeRows, dayMsgs, unsignedRows] = await Promise.all([
@@ -166,6 +172,21 @@ export default async function AttTab({
   const absent = roster.filter((u) => !byUser.has(u))
   const nudgeable = absent.filter((u) => !lateOf.has(u) && !arriveOf.has(u)).length
   const today = kstDate()
+  // ✏️ 사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게": '다시 근무 중으로' 되돌릴 수 있는 기록 (서버 reopenAttendance와 같은 기준 —
+  // 지급 전 · 오늘 또는 어제(밤샘) · 퇴근한 지 12시간 안 · 취소·임시 저장 공고 아님)
+  // 눈에 띄는 줄(likelyMistake)은 예정 종료 전에 끝났거나 끝난 지 30분 안일 때만 · 그 밖엔 '기록 보기 · 수정' 안에 작은 버튼
+  const yesterday = kstDate(new Date(Date.now() - 86_400_000))
+  const canReopen = (a: Attendance) =>
+    !!a.clock_out &&
+    !a.paid &&
+    (a.work_date === today || a.work_date === yesterday) &&
+    Date.now() - Date.parse(a.clock_out) <= 12 * 3_600_000 &&
+    job.status !== 'cancelled' &&
+    job.status !== 'draft'
+  const likelyMistake = (a: Attendance) =>
+    !!a.clock_out && (Date.parse(a.clock_out) < scheduledEnd(shiftOf(job, a), a.work_date).getTime() - 60_000 || Date.now() - Date.parse(a.clock_out) < 30 * 60_000)
+  // ✏️ 사용자 요청 2026-12-12 "출근도 안 눌렀는데 근무 종료로 떠요": 퇴근 시각이 아직 오지 않은 기록 (예전 '수기 등록'에 미리 채워진 종료 시각이 들어감)
+  const aheadOut = (a: Attendance) => !!a.clock_out && Date.parse(a.clock_out) > Date.now() + 60_000
   // 이날 근무 시작 시각이 지났는지 (미출근자 비상연락처를 눈에 띄게)
   const started = date < today || (date === today && Date.now() >= kstAt(date, dayShift.start).getTime())
   // 이날 근무 시간까지 다 지났는지 (지난 날 · 오늘 종료 시각 뒤): 미출근자에게 '도착하면 근무 시작'은 늦었으니 '근무했다면 알려 주세요'로
@@ -213,6 +234,19 @@ export default async function AttTab({
   // 출석 체크는 오늘(진행 중인 공고)만
   const canCheck = date === today && !['cancelled', 'draft'].includes(job.status)
   const view: 'list' | 'faces' | 'check' = check && canCheck ? 'check' : faces ? 'faces' : 'list'
+  // ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록":
+  // overlapOf — 이날 기록이 이 회사 다른 공고 기록과 시간이 겹치는 사람 (줄에 빨간 '⚠ 겹침 · 공고' → 그 공고 출퇴근 탭 · 지울 기록 고르기 쉽게)
+  // busyNow — 출석 체크(오늘)에서 미출근인데 지금 이 회사 다른 공고에서 근무 중인 사람 (카드를 못 고름 · 서버 bulkClockIn도 건너뜀)
+  const [overlapOf, busyNow] = await Promise.all([
+    attendanceClashes(
+      job.id,
+      dayAtts.map((a) => ({ userId: a.user_id, from: new Date(a.adj_in ?? a.clock_in), to: a.adj_out ?? a.clock_out ? new Date((a.adj_out ?? a.clock_out)!) : null })),
+      job.company_id,
+    ).catch(() => new Map<string, AttClash>()),
+    view === 'check' && date === today
+      ? attendanceClashes(job.id, absent.map((u) => ({ userId: u, from: new Date(), to: null })), job.company_id).catch(() => new Map<string, AttClash>())
+      : Promise.resolve(new Map<string, AttClash>()),
+  ])
   // ✏️ 정기 개선 2026-12-10 00:35: 이날 명단 중 만 18세 미만 (그날 생년월일 기준 · 이 공고 명단에 있는 사람만)
   //   이날 실제 근무 시간(동의받은 변경·퇴근 연장 포함 = dayShift)으로 밤 10시~아침 6시가 들어가는지 · 하루 7시간 넘는지 (근로기준법 제69·70조 · 지원자 탭 '연소자' 칩과 같은 기준)
   //   오늘(밤샘이면 어제 날짜) 밤 9시 30분~아침 6시에 아직 근무 중인 사람이 있으면 빨간 줄로 한 번 더
@@ -670,6 +704,7 @@ export default async function AttTab({
               pos: posOf(uid),
               state: !a ? 'absent' : !a.clock_out ? 'working' : 'done',
               hint: a ? undefined : arriveOf.has(uid) ? '출근 요청' : late ? `${minutesText(late.minutes)} 늦음` : undefined,
+              busy: a ? undefined : busyNow.get(uid)?.title, // ✏️ 사용자 요청 2026-12-12: 다른 공고 근무 중
             }
           })}
           start={bulkClockIn.bind(null, job.id, date)}
@@ -751,7 +786,9 @@ export default async function AttTab({
               id={`att-${uid}`}
               data-att-row={uid}
               // ✏️ 정기 개선 2026-12-10 00:35: 위 '만 18세 미만' 이름 칩으로 내려오면 이 줄 테두리 (has-[data-hash-focus] · 0.2초) — 예전: 없음
-              className={`card scroll-mt-24 transition-shadow duration-200 has-[[data-hash-focus]]:ring-2 has-[[data-hash-focus]]:ring-rose-300 ${compact ? 'p-3' : 'p-4'} ${fix === uid ? 'animate-pop ring-2 ring-amber-300' : ''}`}
+              // ✏️ 사용자 요청 2026-12-12: 방금 '다시 근무 중으로' 되돌린 줄은 초록 테두리 + 0.32초 톡 (움직임 줄이기면 톡 없음) — 예전: fix만
+              className={`card scroll-mt-24 transition-shadow duration-200 has-[[data-hash-focus]]:ring-2 has-[[data-hash-focus]]:ring-rose-300 ${compact ? 'p-3' : 'p-4'} ${fix === uid ? 'animate-pop ring-2 ring-amber-300' : reopened === uid ? 'animate-pop ring-2 ring-emerald-300 motion-reduce:animate-none' : ''}`}
+              data-att-reopened={reopened === uid ? '' : undefined}
             >
               {(() => {
                 const head = (
@@ -883,7 +920,56 @@ export default async function AttTab({
                       {(far(a.in_distance_m) || far(a.out_distance_m)) && <span className="badge bg-rose-50 text-rose-600">위치 벗어남</span>}
                       {a.paid && <span className="badge bg-emerald-50 text-emerald-700">지급</span>}
                       {a.note?.startsWith(DISMISS_NOTE) && <span className="badge bg-rose-600 text-white">{a.note.split(' · ')[0]}</span>}
+                      {/* ✏️ 사용자 요청 2026-12-12: 근무 종료를 되돌린 적이 있는 기록 (담당자 '다시 근무 중으로' 또는 근무자 10분 안 되돌리기 · 메모에 남은 말로) — 예전: 없음 */}
+                      {wasUndone(a.note) && (
+                        <span className="badge bg-gray-100 text-sub" title={a.note ?? ''} data-att-undone>
+                          ↩ 종료 취소함
+                        </span>
+                      )}
+                      {/* ✏️ 사용자 요청 2026-12-12: 같은 시간 이 회사 다른 공고에도 기록이 있으면 빨간 배지 (누르면 그 공고 출퇴근 탭 그 사람 줄) — 예전: 없음 */}
+                      {overlapOf.get(uid) &&
+                        (() => {
+                          const o = overlapOf.get(uid)!
+                          return (
+                            <Link
+                              href={`/admin/jobs/${o.jobId}?tab=att&date=${kstDate(new Date(o.start))}#att-${uid}`}
+                              className="badge max-w-full animate-[pop_0.25s_var(--ease-spring)_both] bg-rose-50 text-rose-700 ring-1 ring-rose-200 motion-reduce:animate-none"
+                              title={`같은 시간 「${o.title}」에도 근무 기록이 있어요 · 한쪽 기록을 확인해 주세요`}
+                              data-att-overlap={o.jobId}
+                            >
+                              <span className="min-w-0 truncate">
+                                ⚠ 겹침 · {o.title} {kstTime(new Date(o.start))}~{o.end ? kstTime(new Date(o.end)) : '근무 중'}
+                              </span>
+                            </Link>
+                          )
+                        })()}
                     </div>
+                  )}
+
+                  {/* ✏️ 사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게": 근무 종료가 잘못 눌린 것 같으면 (예정 종료 전에 끝남 · 끝난 지 30분 안)
+                      'HH:MM 종료 · 잘못 눌렀나요?' + '다시 근무 중으로' (두 번 눌러야 · 근무자에게 알림 · 공고가 '행사 종료'였으면 다시 진행 중으로) — 예전: 퇴근 시각만 고칠 수 있었음 */}
+                  {a && canReopen(a) && likelyMistake(a) && (
+                    <form
+                      action={reopenAttendance.bind(null, job.id, date)}
+                      // ✏️ 사용자 요청 2026-12-12: 퇴근이 미리 적힌 기록은 호박색 줄 + '퇴근 미리 적힘' (예전: 늘 bg-bg · 'HH:MM 종료 · 잘못 눌렀나요?')
+                      className={`mt-2.5 flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${aheadOut(a) ? 'animate-[pop_0.25s_var(--ease-spring)_both] bg-amber-50 ring-1 ring-amber-200 motion-reduce:animate-none' : 'bg-bg'}`}
+                      data-att-reopen={uid}
+                      data-att-reopen-ahead={aheadOut(a) ? 'true' : undefined}
+                    >
+                      <input type="hidden" name="att_ids" value={a.id} />
+                      {aheadOut(a) ? (
+                        <span className="min-w-0 flex-1 truncate text-amber-900">
+                          퇴근 <b className="font-semibold tabular-nums">{kstTime(a.clock_out!)}</b>이 미리 적혀 있어요
+                        </span>
+                      ) : (
+                        <span className="min-w-0 flex-1 truncate text-sub">
+                          <b className="font-semibold text-ink tabular-nums">{kstTime(a.clock_out!)}</b> 종료 · 잘못 눌렀나요?
+                        </span>
+                      )}
+                      <ConfirmSubmit className="chip h-8 shrink-0 px-3 text-xs" confirmText="한 번 더 누르면 근무 중" track="종료 취소">
+                        {aheadOut(a) ? '↩ 근무 중으로' : '↩ 다시 근무 중으로'}
+                      </ConfirmSubmit>
+                    </form>
                   )}
 
                   {/* 근무자의 기록 정정 요청: 요청대로 한 번에 고치거나 그대로 두기 */}
@@ -1086,6 +1172,15 @@ export default async function AttTab({
                           <SubmitButton className="btn-primary btn-sm">저장</SubmitButton>
                         </div>
                       </form>
+                      {/* ✏️ 사용자 요청 2026-12-12: 위 줄이 안 보이는 기록(예정 종료 뒤 끝나고 30분 지남)도 여기서 '다시 근무 중으로' (같은 기준 · 두 번 눌러야) — 예전: 없음 */}
+                      {canReopen(a) && !likelyMistake(a) && (
+                        <form action={reopenAttendance.bind(null, job.id, date)} className="mt-2 text-right" data-att-reopen-fold={uid}>
+                          <input type="hidden" name="att_ids" value={a.id} />
+                          <ConfirmSubmit className="btn-gray btn-sm" confirmText="한 번 더 누르면 근무 중" track="종료 취소">
+                            ↩ 종료 취소 · 다시 근무 중으로
+                          </ConfirmSubmit>
+                        </form>
+                      )}
                       <form action={deleteAttendance.bind(null, a.id)} className="mt-2 text-right">
                         <ConfirmSubmit className="btn-danger btn-sm" confirmText="기록을 삭제할까요?">
                           기록 삭제
@@ -1110,10 +1205,17 @@ export default async function AttTab({
                         </label>
                         <label>
                           <span className="label">퇴근</span>
-                          <input type="time" name="out" className="input py-2 text-sm" defaultValue={job.end_time.slice(0, 5)} />
+                          {/* ✏️ 사용자 요청 2026-12-12 "출근도 안 눌렀는데 근무 종료로 떠요": 이날 근무가 아직 안 끝났으면 퇴근 칸을 비워 둠 (비우면 '근무 중')
+                              예전: 늘 공고 종료 시각(18:00)이 미리 채워져 아침에 넣어도 바로 '근무 종료'가 됐음 */}
+                          <input type="time" name="out" className="input py-2 text-sm" defaultValue={dayOver ? job.end_time.slice(0, 5) : undefined} data-att-add-out />
                         </label>
                         <input name="note" className="input w-48 py-2 text-sm" placeholder="사유 (휴대폰 방전 등)" />
                         <SubmitButton className="btn-gray btn-sm">등록</SubmitButton>
+                        {!dayOver && (
+                          <p className="w-full text-xs text-mute" data-att-add-hint>
+                            퇴근은 비워 두면 <b className="font-semibold text-sub">근무 중</b>으로 기록돼요
+                          </p>
+                        )}
                       </form>
                     </details>
                   )}
@@ -1131,6 +1233,8 @@ export default async function AttTab({
                 const needs =
                   !!ask ||
                   fix === uid ||
+                  reopened === uid || // ✏️ 사용자 요청 2026-12-12: 방금 되돌린 사람 줄은 펼침
+                  overlapOf.has(uid) || // ✏️ 사용자 요청 2026-12-12: 다른 공고 기록과 겹치는 사람 줄도 펼침
                   (!!a?.clock_out && fixOf.has(uid)) ||
                   (!!a && !a.clock_out && date < today) ||
                   changeOf.get(uid)?.status === 'declined' ||

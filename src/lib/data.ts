@@ -10,7 +10,8 @@ import { fmtDate, kstAt, kstDate, kstTime } from './time'
 import { isQuietNotice, needsReply, OUT_ASK_HEAD, paidAfterAsk, parsePayday, SIGNAL } from './signals'
 import { paydayDate, paydayGuess } from './payday'
 import { lastNudge } from './nudge' // ✏️ 정기 개선 2026-12-11 00:35: 다른 회사 칩 '일정 변경' (changeUnreadSoon)
-import type { Application, Attendance, CompanySettings, Job, Settings } from './types'
+import type { Application, Attendance, CompanySettings, Job, Settings, ShiftChange } from './types' // ✏️ 2026-12-12: ShiftChange 추가
+import { latestAsks } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈
 
 const COMPANY_COLS =
   'company_name, ceo_name, business_no, company_address, company_phone, contact_name, contact_phone, default_hourly_wage, workplace_5plus'
@@ -201,7 +202,18 @@ export async function audit(
 export const todoForWorker = cache(async (userId: string): Promise<number> => {
   const [docs, shifts, ot] = await Promise.all([
     db().from('signed_docs').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('status', 'pending'),
-    db().from('shift_changes').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('status', 'pending'),
+    // ✏️ 사용자 요청 2026-12-12: 같은 날을 다루는 예전 요청은 빼고 셈 (예전: pending 줄 수를 그대로 · 두 번 보내면 2)
+    db()
+      .from('shift_changes')
+      .select('id, job_id, user_id, work_date, start_time, end_time, created_at, job:jobs(start_date, end_date)')
+      .eq('user_id', userId)
+      .eq('status', 'pending')
+      .limit(50)
+      .then((r) => {
+        const rows = (r.data ?? []) as unknown as (Pick<ShiftChange, 'id' | 'job_id' | 'user_id' | 'work_date' | 'start_time' | 'end_time' | 'created_at'> & { job: { start_date: string; end_date: string } | null })[]
+        const one = new Map(rows.map((x) => [x.job_id, !!x.job && x.job.start_date === x.job.end_date]))
+        return { count: latestAsks(rows, (jid) => one.get(jid) ?? false).length }
+      }),
     db().from('attendance').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('ot_status', 'pending').eq('ot_by', 'admin'),
   ])
   return (docs.count ?? 0) + (shifts.count ?? 0) + (ot.count ?? 0)

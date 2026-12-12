@@ -2,6 +2,8 @@
 // 기능 · 현장 QR '바로 합류하기' 전에 시간이 겹치는 내 다른 근무를 한 줄로 (확정 → 빨강 · 지원만 → 주황 · 다른 회사면 부르는 이름만)
 //   내 지원만 (남의 근무·취소된 공고 빼고) · 합류하면 남은 날 모두 확정되므로 오늘~마지막 날까지 봄 · 오늘이 아닌 날이면 날짜 · 여러 건이면 '외 n건'
 //   확정된 근무와 겹치면 두 번 눌러야 합류 ('겹쳐도 합류하려면 한 번 더') · 지원만이면 예전처럼 한 번에 · 겹침 없으면 줄 없음
+//   ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록": 확정된 근무와 겹치면 버튼 대신 '합류할 수 없어요' 안내 · 억지로 보내도 막힘
+//      (예전: 두 번 눌러 합류) · 두 번 누르는 버튼 막대는 관리자 '행사 종료하기'로 확인
 //   여러 날 행사면 '오늘부터 M/D까지 n일 모두 확정돼요'
 // 디자인 · 두 번 눌러야 하는 버튼(ConfirmSubmit): 한 번 누르면 버튼 아래 얇은 막대가 4초 동안 줄어듦 → 끝나면 처음 글자로 (움직임 줄이기면 막대 없음)
 // node scripts/qa/batch517.cjs <default 앱> <default 가짜> <shots>
@@ -22,6 +24,18 @@ let fails = 0
 const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${x ? '  ' + x : ''}`) }
 const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json().catch(() => null))
 const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1)
+// ✏️ 2026-12-12: 서버 동작 직접 부르기 (합류 막힘 확인용 · batch480과 같은 방식)
+const path = require('node:path')
+const MAN = JSON.parse(fs.readFileSync(path.join(__dirname, '../../.next/server/server-reference-manifest.json'), 'utf8')).node
+const idOf = (file, name) => Object.entries(MAN).find(([, v]) => v.filename === `src/app/actions/${file}.ts` && v.exportedName === name)?.[0]
+const call = (p, file, name, args) =>
+  p.evaluate(
+    async ({ id, args }) => {
+      const r = await fetch(location.pathname + location.search, { method: 'POST', headers: { 'Next-Action': id, Accept: 'text/x-component', 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(args) })
+      return { status: r.status, redirect: decodeURIComponent(r.headers.get('x-action-redirect') || ''), text: await r.text() }
+    },
+    { id: idOf(file, name), args },
+  )
 const kday = (n = 0) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOString().slice(0, 10)
 const fmt = (d) => { const [, m, dd] = d.split('-').map(Number); return `${m}/${dd}(${'일월화수목금토'[new Date(`${d}T12:00:00Z`).getUTCDay()]})` }
 
@@ -124,20 +138,20 @@ const fmt = (d) => { const [, m, dd] = d.split('-').map(Number); return `${m}/${
       await p.waitForTimeout(300)
       await p.screenshot({ path: `${SHOTS}/517-join-clash.png` })
     }
-    const b1 = btn(p)
-    ok("버튼은 처음엔 '바로 합류하기'", (await b1.textContent())?.trim() === '바로 합류하기', await b1.textContent())
-    await b1.click()
-    await p.waitForTimeout(250)
-    ok("한 번 누르면 '겹쳐도 합류하려면 한 번 더' (아직 합류 안 됨)", (await b1.textContent())?.trim() === '겹쳐도 합류하려면 한 번 더' && p.url().includes('/join/'), `${await b1.textContent()} ${p.url()}`)
-    const dr1 = await drain(p)
-    ok('버튼 아래 얇은 막대가 4초 동안 줄어듦 (거꾸로 자람 · 일정한 속도)', dr1.length === 1 && dr1[0].name === 'grow' && dr1[0].dur === '4s' && dr1[0].dir === 'reverse' && dr1[0].fn === 'linear' && dr1[0].h === 3 && dr1[0].bottom === 0 && dr1[0].pos === 'relative' && dr1[0].ov === 'hidden', JSON.stringify(dr1))
-    if (SHOTS) await p.screenshot({ path: `${SHOTS}/517-join-confirm.png` })
-    const apps0 = await rest(`applications?job_id=eq.${JA}&user_id=eq.${P}`)
-    ok('첫 누름으로는 합류되지 않음', (apps0 ?? []).length === 0, JSON.stringify(apps0))
-    await Promise.all([p.waitForURL(/\/me/, { timeout: 20000 }).catch(() => {}), b1.click()])
-    await p.waitForTimeout(300)
+    // ✏️ 2026-12-12 (예전: 한 번 누르면 '겹쳐도 합류하려면 한 번 더' → 두 번째 누름으로 합류) → 버튼 대신 안내 · 서버도 막음
+    const blk = await p.locator('[data-join-blocked]').evaluate((e) => ({ t: e.querySelector('[data-join-blocked-text]')?.textContent.replace(/\s+/g, ' ').trim(), me: e.querySelector('[data-join-blocked-me]')?.getAttribute('href') })).catch(() => null)
+    ok("합류 버튼 대신 '같은 시간에 확정된 근무가 있어 합류할 수 없어요' + '내 근무 보기' (/me)", blk?.t === '같은 시간에 확정된 근무가 있어 합류할 수 없어요. 그 근무를 먼저 취소하거나 담당자에게 알려 주세요.' && blk?.me === '/me', JSON.stringify(blk))
+    ok("'바로 합류하기' 버튼 없음", (await btn(p).count()) === 0)
+    ok('360px: 안내도 옆으로 밀리지 않음', await noSide(p))
+    if (SHOTS) {
+      await p.locator('[data-join-blocked]').scrollIntoViewIfNeeded()
+      await p.waitForTimeout(300)
+      await p.screenshot({ path: `${SHOTS}/517-join-blocked.png` })
+    }
+    const r1 = await call(p, 'worker', 'joinNow', [JA, joinCode(JA, today)])
+    await p.waitForTimeout(200)
     const apps1 = await rest(`applications?job_id=eq.${JA}&user_id=eq.${P}`)
-    ok('두 번째 누름으로 합류 → 내 근무로 · 확정됨', p.url().includes('/me') && apps1?.[0]?.status === 'approved', `${p.url()} ${JSON.stringify(apps1?.map((a) => a.status))}`)
+    ok('억지로 합류를 보내도 막힘 · 지원 안 생김 · 안내 글', (apps1 ?? []).length === 0 && r1.redirect.includes('확정돼 있어 합류할 수 없어요') && r1.redirect.includes('둘째 오늘517'), `${JSON.stringify(apps1?.map((a) => a.status))} ${r1.redirect.slice(0, 120)}`)
     for (const a of apps1 ?? []) apps.push(a.id)
     await p.context().close()
 
@@ -197,6 +211,8 @@ const fmt = (d) => { const [, m, dd] = d.split('-').map(Number); return `${m}/${
       await a.waitForTimeout(250)
       const dr5 = await drain(a)
       ok("'행사 종료하기' 첫 누름: 막대 (아직 종료 안 됨)", dr5.length === 1 && dr5[0].dur === '4s' && (await end.getAttribute('data-confirm')) === 'armed', JSON.stringify(dr5))
+      // ✏️ 2026-12-12: 합류 버튼에서 보던 막대 모양 확인을 여기로 옮김 (합류는 이제 막힘)
+      ok('버튼 아래 얇은 막대가 4초 동안 줄어듦 (거꾸로 자람 · 일정한 속도)', dr5[0]?.name === 'grow' && dr5[0]?.dir === 'reverse' && dr5[0]?.fn === 'linear' && dr5[0]?.h === 3 && dr5[0]?.bottom === 0 && dr5[0]?.pos === 'relative' && dr5[0]?.ov === 'hidden', JSON.stringify(dr5))
       if (SHOTS) await a.screenshot({ path: `${SHOTS}/517-admin-confirm.png` })
     } else ok("'행사 종료하기' 버튼이 있음", false)
     await a.context().close()
@@ -206,12 +222,21 @@ const fmt = (d) => { const [, m, dd] = d.split('-').map(Number); return `${m}/${
     const xr = (await line(rm))[0]
     // Q: 내일 셋째 회사 확정과 겹침 (언제 돌려도 앞으로의 겹침)
     ok('움직임 줄이기: 겹침 줄은 바로 (톡 없음)', !!xr && xr.anim === 'none', JSON.stringify(xr))
-    const bm = btn(rm)
-    await bm.click()
-    await rm.waitForTimeout(250)
-    const drr = await drain(rm)
-    ok('움직임 줄이기: 두 번 누르는 글자는 그대로 · 막대는 안 보임', (await bm.textContent())?.trim() === '겹쳐도 합류하려면 한 번 더' && drr.every((x) => x.display === 'none'), JSON.stringify(drr))
+    // ✏️ 2026-12-12 (예전: 두 번 누르는 글자 확인) → Q도 내일 확정과 겹쳐 버튼 대신 안내 (움직임 없이 바로)
+    const bmb = await rm.locator('[data-join-blocked]').count()
+    ok('움직임 줄이기: 확정과 겹치면 버튼 대신 안내 · 버튼 없음', bmb === 1 && (await btn(rm).count()) === 0, String(bmb))
     await rm.context().close()
+    // ✏️ 2026-12-12: 움직임 줄이기 막대 확인도 관리자 '행사 종료하기'로
+    const ra = await mk(A, { reducedMotion: 'reduce' })
+    await ra.goto(`${D}/admin/jobs/${JE}?tab=att`, { waitUntil: 'networkidle' })
+    const re = await ra.locator('button[data-confirm]').filter({ hasText: '행사 종료하기' }).first().elementHandle({ timeout: 5000 }).catch(() => null)
+    if (re) {
+      await re.click()
+      await ra.waitForTimeout(250)
+      const drr = await drain(ra)
+      ok('움직임 줄이기: 두 번 누르는 버튼은 그대로 · 막대는 안 보임', (await re.getAttribute('data-confirm')) === 'armed' && drr.every((x) => x.display === 'none'), JSON.stringify(drr))
+    } else ok("움직임 줄이기: '행사 종료하기' 버튼이 있음", false)
+    await ra.context().close()
 
     ok('페이지 오류 없음', errs.length === 0, errs.join(' | '))
   } finally {

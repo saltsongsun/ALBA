@@ -64,6 +64,7 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
   // ✏️ 정기 개선 2026-12-08 23:35: 바로 합류하기 전에 시간이 겹치는 내 다른 근무 (확정·지원 · 다른 회사 것도 · 취소된 공고·이미 지난 겹침은 빼고)
   //   합류하면 남은 날 모두 확정되므로(available_dates 없음) 오늘부터 마지막 날까지로 봄 · 확정된 근무가 먼저, 그다음 먼저 겹치는 순 · 내 지원만 (user_id = 나)
   //   확정된 근무와 겹치면 '바로 합류하기'를 두 번 눌러야 (지원 칸과 같은 방식) · 합류는 막지 않음 (예전: 겹쳐도 안내 없이 바로 확정)
+  //   ✏️ 사용자 요청 2026-12-12: 진행 중인 공고에 확정된 근무와 겹치면 이제 합류를 막음 (아래 버튼 자리 · 서버 joinNow도)
   const leftDays = dateList(today, job.end_date)
   const clashes =
     ok && user && app?.status !== 'approved'
@@ -253,8 +254,18 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
                 </div>
               )
             })()}
-          {/* ✏️ 정기 개선 2026-12-08 23:35: 확정된 근무와 겹치면 두 번 눌러야 합류 ('겹쳐도 합류하려면 한 번 더') — 그 밖엔 예전 그대로 한 번에 */}
-          {clash?.m.status === 'approved' ? (
+          {/* ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록": 확정된 근무(진행 중인 공고)와 겹치면 합류 버튼 대신 안내 + 내 근무 보기
+              (예전 2026-12-08 23:35: 두 번 눌러 합류 — '겹쳐도 합류하려면 한 번 더') · 서버(joinNow)도 같은 규칙으로 막음 · 지원만 한 근무와 겹치면 예전 그대로 한 번에 */}
+          {clash?.m.status === 'approved' && ['open', 'closed'].includes(clash.m.job!.status) ? (
+            <div className="space-y-2" data-join-blocked>
+              <p className="rounded-xl bg-bg px-3.5 py-2.5 text-left text-sm break-keep text-sub" data-join-blocked-text>
+                같은 시간에 확정된 근무가 있어 <b className="text-ink">합류할 수 없어요.</b> 그 근무를 먼저 취소하거나 담당자에게 알려 주세요.
+              </p>
+              <Link href="/me" className="btn-gray w-full py-3.5 text-base" data-join-blocked-me>
+                내 근무 보기
+              </Link>
+            </div>
+          ) : clash?.m.status === 'approved' ? (
             <ConfirmSubmit className="btn-primary w-full py-3.5 text-base" confirmText="겹쳐도 합류하려면 한 번 더" track="바로 합류하기">
               바로 합류하기
             </ConfirmSubmit>

@@ -28,10 +28,11 @@ import { scoresByUser, StarAvg } from '@/components/Stars'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { allByIds, byIds, db, must } from '@/lib/db'
 import { overlapDay } from '@/lib/overlap'
+import { firstClash, type Clash as BusyClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정 근무가 있으면 확정 막기 (서버와 같은 규칙)
 import { reliabilityFor, type Reliability } from '@/lib/reliability'
 import { estimateDay, startedTodayOnly, workOver } from '@/lib/pay'
 import { staffByDay, fullDays } from '@/lib/staffing'
-import { ageOn, dateList, fmtDate, hhmm, kstDate, kstDateTime } from '@/lib/time'
+import { ageOn, dateList, fmtDate, hhmm, kstDate, kstDateTime, kstTime } from '@/lib/time' // ✏️ 사용자 요청 2026-12-12: kstTime 추가 (겹침 줄 시각)
 import type { Job } from '@/lib/types'
 import type { AppRow } from './page'
 import { MEMBER_TYPES, specialtyMatch } from '@/lib/members'
@@ -44,13 +45,24 @@ import { WAIT_HEAD } from '@/lib/signals'
 
 /** 지원 상태 바꾸기 버튼 (휴대폰 카드는 넓게, 표는 작게) */
 /** full: 모집 인원이 다 찼으면 확정할 때 한 번 더 물어봄 (초과 확정 실수 막기) */
-function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?' }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string }) {
+// ✏️ 사용자 요청 2026-12-12: blocked(같은 시간 이 회사 다른 공고에 확정됨)이면 확정 버튼 대신 누를 수 없는 '겹쳐서 확정 못 해요' · 예전: blocked 없음
+function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean }) {
   const btn = (primary: boolean) => `${primary ? 'btn-primary' : 'btn-gray'} ${wide ? 'w-full' : 'btn-sm'}`
   // 휴대폰 카드: 확인 문구가 뜬 버튼이 넓어져서(짧게 늘어나는 움직임) 문구가 두 줄로 꺾이지 않게
   const form = wide ? 'flex-1 transition-[flex-grow] duration-200 has-[[data-confirm=armed]]:grow-[3]' : ''
   return (
     <div className={`flex ${wide ? 'gap-2' : 'gap-1'}`}>
-      {a.status !== 'approved' && a.status !== 'cancelled' && (
+      {a.status !== 'approved' && a.status !== 'cancelled' && blocked && (
+        <span
+          aria-disabled="true"
+          title="같은 시간에 다른 근무가 확정돼 있어요 · 그 근무를 먼저 취소하거나 대기로 바꿔 주세요"
+          className={`${btn(true)} ${wide ? 'flex-1' : ''} pointer-events-none cursor-not-allowed opacity-45`}
+          data-approve-blocked
+        >
+          {wide ? '겹쳐서 확정 못 해요' : '확정 불가'}
+        </span>
+      )}
+      {a.status !== 'approved' && a.status !== 'cancelled' && !blocked && (
         <form action={decideApplication.bind(null, a.id, 'approved')} className={form}>
           {full ? (
             <ConfirmSubmit className={btn(true)} confirmText={fullText}>
@@ -247,6 +259,14 @@ export default async function AppsTab({
       }
     }
   }
+  // ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록": 아직 확정 전인 사람 중 같은 시간에 이 회사 다른 공고(진행 중)에 확정된 사람
+  // (서버 decideApplication과 같은 규칙 · 이미 지난 겹침은 빼고) → 확정 버튼을 막고 빨간 줄로 어디에 확정돼 있는지
+  const blockOf = new Map<string, BusyClash>()
+  for (const a of apps) {
+    if (a.status !== 'applied' && a.status !== 'rejected') continue
+    const c = firstClash({ ...job, dates: a.available_dates }, others.filter((o) => o.user_id === a.user_id))
+    if (c) blockOf.set(a.user_id, c)
+  }
   const Memo = ({ uid }: { uid: string }) => {
     const m = notes.get(uid)
     if (!m) return null
@@ -257,6 +277,22 @@ export default async function AppsTab({
     )
   }
   const Clash = ({ uid }: { uid: string }) => {
+    // ✏️ 사용자 요청 2026-12-12: 확정을 막은 사람은 빨간 줄 '⛔ 같은 시간 확정 · 날짜 시간 · 공고' (누르면 그 공고 지원자 탭 — 거기서 취소·대기로) · 그 밖엔 예전 그대로
+    const b = blockOf.get(uid)
+    if (b)
+      return (
+        <Link
+          href={`/admin/jobs/${b.jobId}?tab=apps`}
+          className="mt-1 flex max-w-full animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-200 motion-reduce:animate-none"
+          title="이 사람은 같은 시간에 다른 근무가 확정돼 있어 여기서 확정할 수 없어요 · 누르면 그 공고"
+          data-app-busy={b.jobId}
+        >
+          <span aria-hidden>⛔</span>
+          <span className="min-w-0 truncate">
+            같은 시간 확정 · {fmtDate(kstDate(new Date(b.start)))} {kstTime(new Date(b.start))}~{kstTime(new Date(b.end))} {b.title}
+          </span>
+        </Link>
+      )
     const c = clashOf.get(uid)
     if (!c) return null
     return (
@@ -485,7 +521,7 @@ export default async function AppsTab({
         </div>
         <ContactButtons phone={a.user.phone} name={a.user.name} urgent={startedNow(a)} />
         {a.status === 'approved' && <PositionInput appId={a.id} value={a.position} listId={`pos-${job.id}`} />}
-        <Decide a={a} wide full={fullOf(a).full} fullText={fullOf(a).text} />
+        <Decide a={a} wide full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 */}
       </div>
     )
   }
@@ -834,7 +870,7 @@ export default async function AppsTab({
                           {isHeld(a) ? <span className="badge bg-violet-50 text-violet-700">보류</span> : <span className={`badge ${APP_STATUS[a.status].cls}`}>{adminLabel(a.status)}</span>}
                         </td>
                         <td className="whitespace-nowrap">
-                          <Decide a={a} full={fullOf(a).full} fullText={fullOf(a).text} />
+                          <Decide a={a} full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 */}
                         </td>
                       </tr>
                     )

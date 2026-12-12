@@ -17,7 +17,9 @@ import PushNudge from '@/components/PushNudge'
 import PushToggle from '@/components/PushToggle'
 import { APP_STATUS } from '@/components/JobCard'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
-import { ClockPanel, FixRequest, ForgotClockOut, FullTimeRequest, LateNotice, StartCountdown, type Seen } from '@/components/worker'
+import { latestAsks } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 한 장만
+import { ClockPanel, FixRequest, ForgotClockOut, FullTimeRequest, LateNotice, StartCountdown, UndoClockOut, type Seen } from '@/components/worker' // ✏️ 사용자 요청 2026-12-12: UndoClockOut 추가 (예전: UndoClockOut 없음)
+import { UNDO_OUT_MIN } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12
 import { isDeleted } from '@/lib/deleted' // ✏️
 import AutoRefresh from '@/components/AutoRefresh'
 import { db, must } from '@/lib/db'
@@ -521,6 +523,11 @@ export default async function MePage(props: PageProps<'/me'>) {
   // 위 카드가 없으면 바로 가기(/me#sign-docs)는 오늘의 근무 카드의 첫 '서명 ›' 줄로
   const signAnchorJob = topDocs.length === 0 ? pendingDocs.find((d) => signInToday.has(d.job_id))?.job_id : undefined
   const jobsById = new Map(apps.map((a) => [a.job_id, a.job]))
+  // ✏️ 사용자 요청 2026-12-12 "두번하니까 6명으로 떠 · 연동 되게": 같은 날을 다루는 예전 답 기다림 요청은 카드에서 뺌 (새 요청 하나만 · 답하면 예전 것도 정리됨)
+  const askShifts = latestAsks(pendingShifts, (jid) => {
+    const j = jobsById.get(jid)
+    return !!j && j.start_date === j.end_date
+  })
   // 서류 목록 아랫줄: 어느 회사 · 어느 공고 서류인지 (여러 회사 근로계약서가 같은 이름이어도 구분되게)
   const docJobLine = (jobId: string) => {
     const j = jobsById.get(jobId)
@@ -915,7 +922,7 @@ export default async function MePage(props: PageProps<'/me'>) {
             <h2 className="font-bold">🕒 근무시간이 바뀌었어요</h2>
             <p className="text-sm text-sub">바뀐 시간으로 계속 근무하실 수 있는지 알려 주세요. 동의하면 바뀐 시간까지 급여가 계산돼요.</p>
           </div>
-          {pendingShifts.map((c) => {
+          {askShifts.map((c) => { /* ✏️ 2026-12-12: pendingShifts → askShifts */
             const job = jobsById.get(c.job_id)
             const ext = hhmm(c.start_time) === hhmm(c.prev_start) && hhmm(c.end_time) > hhmm(c.prev_end)
             // ✏️ 정기 개선 2026-11-28 01:35: 이 요청 뒤에 담당자가 '다시 알리기'를 보냈으면 그 시각 (그 공고 회사가 보낸 글만 · 최근 30개 안)
@@ -1568,6 +1575,15 @@ export default async function MePage(props: PageProps<'/me'>) {
                           </p>
                         )}
                       </div>
+                      {/* ✏️ 사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게": 근무 종료를 누르고 10분 안이면 '잘못 눌렀어요 · 다시 근무 중으로'
+                          (지급 전 · 담당자가 퇴근 시각을 안 고침 · 행사가 아직 진행 중일 때만 · 시간이 지나면 사라지고 아래 '기록 정정 요청'으로) — 예전: 없음 */}
+                      {!todayAtt.paid &&
+                        !todayAtt.adj_out &&
+                        (job.status === 'open' || job.status === 'closed') &&
+                        Date.parse(todayAtt.clock_out) <= Date.now() + 60_000 && // ✏️ 사용자 요청 2026-12-12: 담당자가 미리 넣은 앞으로의 퇴근 시각이면 안 보임 (근무자가 누른 게 아님)
+                        Date.now() - Date.parse(todayAtt.clock_out) < UNDO_OUT_MIN * 60_000 && (
+                          <UndoClockOut attendanceId={todayAtt.id} outAt={todayAtt.clock_out} serverNow={Date.now()} />
+                        )}
                       {/* ✏️ 근무는 끝났는데 서명 안 한 서류가 남음: 완료 요약은 그대로 두고 바로 아래 한 줄 (근무 전 안내가 완료 화면을 가리지 않게 · 정기 개선 2026-11-26 21:35) */}
                       {docsLeft > 0 && (
                         <Link

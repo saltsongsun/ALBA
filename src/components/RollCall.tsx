@@ -14,6 +14,8 @@ export type RollPerson = {
   state: 'absent' | 'working' | 'done'
   /** 미출근인데 늦는다고 알렸거나 출근 확인을 요청한 경우 */
   hint?: string
+  /** ✏️ 사용자 요청 2026-12-12: 미출근인데 지금 이 회사 다른 공고에서 근무 중이면 그 공고 제목 (카드를 고를 수 없음 · 서버도 건너뜀) */
+  busy?: string
 }
 
 /**
@@ -83,7 +85,7 @@ export default function RollCall({
     const v = qRef.current?.value ?? q
     if (!v.trim()) return
     const hits = active.filter((p) => rollMatch(p, v))
-    if (hits.length !== 1) return
+    if (hits.length !== 1 || hits[0].busy) return // ✏️ 사용자 요청 2026-12-12: 다른 공고 근무 중인 사람은 엔터로도 체크 안 함 (예전: hits.length !== 1만)
     const p = hits[0]
     setLast((l) => ({ name: p.name, on: !picked.has(p.id), n: (l?.n ?? 0) + 1 }))
     toggle(p.id)
@@ -110,9 +112,10 @@ export default function RollCall({
       </div>
 
       <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
-        {absent.length > 0 && (
-          <button type="button" className="chip shrink-0" onClick={() => pickAll(absent)} data-pick="absent">
-            미출근 {absent.length}명 모두
+        {/* ✏️ 사용자 요청 2026-12-12: 다른 공고 근무 중인 사람은 '모두'에서 빼고 셈 (예전: absent 전체) */}
+        {absent.filter((p) => !p.busy).length > 0 && (
+          <button type="button" className="chip shrink-0" onClick={() => pickAll(absent.filter((p) => !p.busy))} data-pick="absent">
+            미출근 {absent.filter((p) => !p.busy).length}명 모두
           </button>
         )}
         {working.length > 0 && (
@@ -329,11 +332,12 @@ function Hl({ text, q }: { text: string; q: string }) {
 
 /** 작은 얼굴 카드 (사진 56px · 이름 · 배치 · 상태 점) — 눌러서 체크, 종료한 사람은 못 고름 */
 // ✏️ 정기 개선 2026-12-10 09:35: q(찾는 글자 노란 표시) · flash(엔터로 체크한 카드 테두리 한 번) 추가 · 예전: { p, on, onToggle }
+// ✏️ 사용자 요청 2026-12-12: p.busy(다른 공고 근무 중)면 종료한 사람처럼 못 고르고 주황 '다른 공고 근무 중' (예전: 종료한 사람만 못 고름)
 function Card({ p, on, onToggle, q = '', flash = false }: { p: RollPerson; on: boolean; onToggle: (id: string) => void; q?: string; flash?: boolean }) {
-  const done = p.state === 'done'
+  const done = p.state === 'done' || !!p.busy
   const tone =
-    p.state === 'absent' ? (p.hint ? 'text-amber-700' : 'text-rose-600') : p.state === 'working' ? 'text-emerald-700' : 'text-mute'
-  const dot = p.state === 'absent' ? (p.hint ? 'bg-amber-500' : 'bg-rose-500') : p.state === 'working' ? 'bg-emerald-500' : 'bg-gray-300'
+    p.busy ? 'text-amber-700' : p.state === 'absent' ? (p.hint ? 'text-amber-700' : 'text-rose-600') : p.state === 'working' ? 'text-emerald-700' : 'text-mute'
+  const dot = p.busy ? 'bg-amber-500' : p.state === 'absent' ? (p.hint ? 'bg-amber-500' : 'bg-rose-500') : p.state === 'working' ? 'bg-emerald-500' : 'bg-gray-300'
   return (
     <button
       type="button"
@@ -341,6 +345,8 @@ function Card({ p, on, onToggle, q = '', flash = false }: { p: RollPerson; on: b
       aria-pressed={on}
       data-roll={p.id}
       data-state={p.state}
+      data-roll-busy={p.busy ? 'true' : undefined}
+      title={p.busy ? `지금 「${p.busy}」에서 근무 중이에요 · 거기서 근무 종료한 뒤 체크할 수 있어요` : undefined}
       data-filled={flash || undefined}
       onClick={() => onToggle(p.id)}
       className={`card relative flex min-w-0 flex-col items-center px-1.5 py-2.5 text-center transition duration-150 active:scale-[0.96] disabled:opacity-60 ${
@@ -361,7 +367,7 @@ function Card({ p, on, onToggle, q = '', flash = false }: { p: RollPerson; on: b
       <p className="w-full truncate text-[11px] leading-tight font-semibold text-brand-700">{p.pos ? <Hl text={p.pos} q={q} /> : '\u00a0'}</p>
       <span className={`mt-1 inline-flex max-w-full items-center gap-1 text-[11px] font-bold ${tone}`}>
         <span className={`size-1.5 shrink-0 rounded-full ${dot}`} />
-        <span className="truncate">{p.state === 'absent' ? (p.hint ?? '미출근') : p.state === 'working' ? '근무 중' : '종료'}</span>
+        <span className="truncate">{p.busy ? '다른 공고 근무 중' : p.state === 'absent' ? (p.hint ?? '미출근') : p.state === 'working' ? '근무 중' : '종료'}</span>
       </span>
     </button>
   )
