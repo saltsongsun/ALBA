@@ -760,7 +760,7 @@ export async function wageTotals(companyId: string, jobs: Job[]): Promise<Record
  * 예정 종료 시각이 지났는데 아직 '근무 중'인 내 기록 (어느 화면에서든 근무 종료를 누르라고 알려 주려고).
  * 없으면 null · 머리글·아래쪽 안내가 같은 요청에서 한 번만 읽도록 cache
  */
-export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: string; title: string; askedAt?: string | null; askedIso?: string | null; changeAsk?: string | null } | null> => { // ✏️ 정기 개선 2026-12-12 21:35: changeAsk 추가
+export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: string; title: string; askedAt?: string | null; askedIso?: string | null; changeAsk?: string | null; jobId?: string | null } | null> => { // ✏️ 정기 개선 2026-12-12 21:35: changeAsk 추가 · ✏️ 정기 개선 2026-12-13 01:35: jobId 추가 (홈 오늘 카드가 같은 근무인지 보려고)
   const { data } = await db()
     .from('attendance')
     // ✏️ 정기 개선 2026-11-29 08:36: job_id·clock_in도 (담당자가 그 공고로 '근무 종료 버튼'을 보냈는지 찾으려고)
@@ -811,7 +811,8 @@ export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: 
         })
         .catch(() => undefined)
     : undefined
-  return { endText: shift.end_time.slice(0, 5), title: a.job.title, askedAt: asked ? kstTime(asked.created_at) : null, askedIso: asked?.created_at ?? null, changeAsk: ask ? askToText(ask) : null }
+  // ✏️ 정기 개선 2026-12-13 01:35: jobId 추가 (예전: endText·title·askedAt·askedIso·changeAsk)
+  return { endText: shift.end_time.slice(0, 5), title: a.job.title, askedAt: asked ? kstTime(asked.created_at) : null, askedIso: asked?.created_at ?? null, changeAsk: ask ? askToText(ask) : null, jobId: a.job_id ?? null }
 })
 
 /**

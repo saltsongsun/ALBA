@@ -937,13 +937,17 @@ export default async function MePage(props: PageProps<'/me'>) {
             <h2 className="font-bold">🕒 근무시간이 바뀌었어요</h2>
             <p className="text-sm text-sub">바뀐 시간으로 계속 근무하실 수 있는지 알려 주세요. 동의하면 바뀐 시간까지 급여가 계산돼요.</p>
           </div>
+          {/* ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 다른 화면(홈 오늘 카드 '답하기' · 맨 위 안내 · 문의 버튼)에서 /me#shift-ask로 오면 첫 요청 칸 둘레가 몇 번 번쩍임
+              (화면 이동으로 오면 주소의 #만 바뀌어 위 테두리(:target)가 안 생겼음 · 움직임 줄이기면 테두리만 — globals.css [data-flash]) */}
+          {askShifts.length > 0 && <HashFlash id="shift-ask" pick="[data-shift-ask-item]" />}
           {askShifts.map((c) => { /* ✏️ 2026-12-12: pendingShifts → askShifts */
             const job = jobsById.get(c.job_id)
             const ext = hhmm(c.start_time) === hhmm(c.prev_start) && hhmm(c.end_time) > hhmm(c.prev_end)
             // ✏️ 정기 개선 2026-11-28 01:35: 이 요청 뒤에 담당자가 '다시 알리기'를 보냈으면 그 시각 (그 공고 회사가 보낸 글만 · 최근 30개 안)
             const asked = adminJobMsgs.find((m) => m.job_id === c.job_id && m.body.startsWith(SHIFT_ASK_HEAD) && m.created_at > c.created_at)
             return (
-              <div key={c.id} className="space-y-2.5 rounded-xl bg-white p-3.5 text-sm">
+              // ✏️ 정기 개선 2026-12-13 01:35: data-shift-ask-item (바로 가기로 왔을 때 번쩍일 칸)
+              <div key={c.id} className="space-y-2.5 rounded-xl bg-white p-3.5 text-sm" data-shift-ask-item>
                 <p className="font-semibold">
                   {c.work_date ? fmtDate(c.work_date) : '전체 일정'} · {job?.title ?? '근무'}
                 </p>

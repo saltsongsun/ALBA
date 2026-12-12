@@ -4,13 +4,15 @@ import Icon from '@/components/Icon'
 import Empty from '@/components/Empty'
 import Flash from '@/components/Flash'
 import JobCard from '@/components/JobCard'
-import { countApps, JOB_WITH_APP_STATUS, type JobWithAppStatus } from '@/lib/data'
+import { countApps, JOB_WITH_APP_STATUS, overdueShiftFor, type JobWithAppStatus } from '@/lib/data' // ✏️ 정기 개선 2026-12-13 01:35: overdueShiftFor 추가
 import { db, must } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { getUser } from '@/lib/session'
 import { redirect } from 'next/navigation'
 import { isPro } from '@/lib/members'
-import { kstAt, kstDate } from '@/lib/time'
+import { hhmm, kstAt, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-13 01:35: hhmm 추가 (예전: kstAt, kstDate)
+import { waitingAsk } from '@/lib/shiftLink' // ✏️ 정기 개선 2026-12-13 01:35: 오늘 근무시간 변경 답 기다림
+import type { ShiftChange } from '@/lib/types' // ✏️ 정기 개선 2026-12-13 01:35
 import { scheduledEnd, shiftOf, workOver } from '@/lib/pay'
 import ShiftBar from '@/components/ShiftBar'
 import StartCountdown from '@/components/StartCountdown'
@@ -308,7 +310,8 @@ export default async function HomePage(props: PageProps<'/'>) {
       : []
   // 오늘 근무에 아직 서명 안 한 서류가 있으면 카드가 '서명'으로 바로 (현장에 가서야 근무 시작이 잠긴 걸 알지 않게)
   // 오늘 출퇴근 상태도 함께 (근무 중·마침이면 카드 문구를 지금 상태에 맞게 — '출퇴근 전'이라고 잘못 말하지 않게)
-  const [todaySignId, todayAtt] =
+  // ✏️ 정기 개선 2026-12-13 01:35: 세 번째로 오늘 이 근무의 근무시간 변경 요청 (답 기다림 · 동의함 — 내 것만 · 못 읽으면 없이) — 예전: [todaySignId, todayAtt]만
+  const [todaySignId, todayAtt, todayAsks] =
     todayJob && user
       ? await Promise.all([
           db()
@@ -334,20 +337,64 @@ export default async function HomePage(props: PageProps<'/'>) {
                 ).find((a) => a.job_id === todayJob.id && a.work_date === today) ?? null,
               () => null,
             ),
+          db()
+            .from('shift_changes')
+            .select('job_id, user_id, work_date, start_time, end_time, prev_start, created_at, status')
+            .eq('user_id', user.id)
+            .eq('job_id', todayJob.id)
+            .in('status', ['pending', 'agreed'])
+            .limit(20)
+            .then(
+              (r) =>
+                ((r.data ?? []) as Pick<ShiftChange, 'job_id' | 'user_id' | 'work_date' | 'start_time' | 'end_time' | 'prev_start' | 'created_at' | 'status'>[]).filter(
+                  (c) => c.user_id === user.id && c.job_id === todayJob.id,
+                ),
+              () => [],
+            ),
         ])
-      : [null, null]
+      : [null, null, []]
   const todayState: 'before' | 'working' | 'done' = todayAtt?.clock_out ? 'done' : todayAtt?.clock_in ? 'working' : 'before'
+  // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 오늘 나에게 적용되는 근무시간 — 내 근무의 오늘 카드와 같은 기준
+  //   (출퇴근 기록에 묶인 시간 → 오늘 동의한 변경 → 공고 시간). 담당자가 공고 시간을 바꿔 내 답을 기다리면 기록은 예전 시간이라,
+  //   예전엔 카드에 공고(바뀐) 시간이 보이고 시작까지 남은 시간·'시간 지남'도 공고 시간으로 셌음
+  const myShift = todayJob
+    ? todayAtt?.sched_start && todayAtt.sched_end
+      ? shiftOf(todayJob, todayAtt)
+      : (() => {
+          const c = todayAsks.filter((x) => x.status === 'agreed' && x.work_date === today).sort((x, y) => y.created_at.localeCompare(x.created_at))[0]
+          return c ? { start_time: c.start_time, end_time: c.end_time } : shiftOf(todayJob)
+        })()
+    : null
+  // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 담당자가 오늘 근무시간을 바꿔 내 답을 기다리면 (바뀐 시간이 아직 안 끝났을 때 · 관리자 화면 '변경 동의 기다림'과 같은 기준)
+  const todayAsk = todayJob && user ? waitingAsk(todayAsks.filter((c) => c.status === 'pending'), todayJob.id, user.id, today) : undefined
   // 출근 기록 없이 오늘 근무 시간이 다 지났으면 '근무가 있어요'가 아니라 '지났어요' (내 근무에서 담당자에게 알리기)
-  const shiftOver = !!todayJob && todayState === 'before' && workOver(todayJob, today)
+  // ✏️ 정기 개선 2026-12-13 01:35: 나에게 적용되는 시간으로 셈 (예전: workOver(todayJob, today))
+  const shiftOver = !!todayJob && !!myShift && todayState === 'before' && workOver(myShift, today)
   // 근무 중인데 예정 종료(바뀐 근무시간 포함)가 지났으면: '지금 근무 중'이 아니라 '근무 종료를 아직 안 눌렀어요' → 내 근무의 종료 버튼으로 바로
   const todayShift = todayJob && todayState === 'working' ? shiftOf(todayJob, todayAtt) : null
   const todayEnd = todayShift ? scheduledEnd(todayShift, today) : null
   const outLate = !!todayEnd && Date.now() >= todayEnd.getTime()
   // 출근 전: 시작까지 남은 시간 (시각이 지났는데 아직 근무 시작을 안 눌렀으면 '아직 안 눌렀어요' → 근무 시작 버튼으로)
-  const todayStart = todayJob && todayState === 'before' && !shiftOver ? kstAt(today, shiftOf(todayJob).start_time) : null
+  // ✏️ 정기 개선 2026-12-13 01:35: 나에게 적용되는 시작 시각으로 (예전: kstAt(today, shiftOf(todayJob).start_time) — 공고 시간)
+  const todayStart = todayJob && myShift && todayState === 'before' && !shiftOver ? kstAt(today, myShift.start_time) : null
   const inLate = !!todayStart && Date.now() >= todayStart.getTime()
   // 근무 중(종료 전)이면 카드 아래 얇은 막대로 근무 시간이 얼마나 지났는지
   const shiftSpan = todayShift && todayEnd && !outLate ? { from: kstAt(today, todayShift.start_time).toISOString(), to: todayEnd.toISOString() } : null
+  // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 카드가 '근무시간 변경에 답하기'로 (근무를 마쳤으면 없음)
+  //   근무 중 종료 시각이 지났는데 담당자가 '근무 종료 버튼'을 따로 보냈으면 예전 안내 그대로 (내 근무의 종료 상자·맨 위 안내와 같은 기준)
+  const outNudged =
+    outLate && todayAsk && todayJob && user ? await overdueShiftFor(user.id).then((o) => !!o && o.jobId === todayJob.id && !!o.askedAt, () => false) : false
+  const heroAsk = todayAsk && todayState !== 'done' && !outNudged ? todayAsk : undefined
+  // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 카드 시간 줄 뒤에 붙일 바뀌는 시간 ('22:30까지' · 시작도 바뀌면 '10:00~22:30')
+  //   지금 시간과 다를 때만 (출근 전이면 이미 공고의 바뀐 시간이 보여서 같을 수 있음) · 서명이 먼저면 없음
+  const timeAsk =
+    heroAsk && !todaySignId && (hhmm(heroAsk.start_time) !== hhmm(myShift?.start_time) || hhmm(heroAsk.end_time) !== hhmm(myShift?.end_time))
+      ? hhmm(heroAsk.start_time) === hhmm(myShift?.start_time)
+        ? `${hhmm(heroAsk.end_time)}까지`
+        : `${hhmm(heroAsk.start_time)}~${hhmm(heroAsk.end_time)}`
+      : null
+  // ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 변경이 있으면 서명 다음으로 그 안내 (종료 시각이 지났으면 '변경 동의를 기다려요' — 근무 종료 상자와 같은 말)
+  //   예전: 서명 → 근무 중/종료 안 누름 → 시간 지남 → 시작 안 누름 → 근무 있음 (변경 요청은 홈에서 보이지 않았음)
   const todayLabel = todaySignId
     ? todayState === 'before'
       ? '출퇴근 전 서명이 남았어요'
@@ -356,7 +403,11 @@ export default async function HomePage(props: PageProps<'/'>) {
           ? '서명·근무 종료가 남았어요'
           : '근무 중 · 서명이 남았어요'
         : '근무 끝 · 서명이 남았어요'
-    : todayState === 'working'
+    : heroAsk
+      ? outLate
+        ? '변경 동의를 기다려요'
+        : '근무시간이 바뀌었어요'
+      : todayState === 'working'
       ? outLate
         ? '근무 종료를 아직 안 눌렀어요'
         : '지금 근무 중이에요'
@@ -373,10 +424,13 @@ export default async function HomePage(props: PageProps<'/'>) {
   // ✏️ 정기 개선 2026-12-03 22:36: 인사 카드 한 줄 — 항목마다 작은 색 점 (초록 확정 · 주황 대기 · 회색 결과 · 오늘 근무는 상태 색, 근무 중이면 점이 살짝 깜빡임)
   //   오늘 근무 문구는 위 오늘 카드와 같은 때를 말하게: 종료 시각이 지났는데 근무 중이면 '근무 중'이 아니라 '근무 종료 전' · 출근 없이 시간이 지났으면 '시간 지남'
   //   예전: ['오늘 근무 중' | '오늘 근무 마침' | '오늘 근무 있음', '확정 n건', '확정 대기 n건'].join(' · ')
+  // ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 근무시간 변경이 있으면 '오늘 근무시간 바뀜' (주황 점 · 위 카드와 같은 때)
   const helloParts = (
     [
       todayJob &&
-        (todayState === 'working'
+        (heroAsk
+          ? { key: 'today', text: '오늘 근무시간 바뀜', dot: 'bg-amber-400' }
+          : todayState === 'working'
           ? outLate
             ? { key: 'today', text: '오늘 근무 종료 전', dot: 'bg-rose-500' }
             : { key: 'today', text: '오늘 근무 중', dot: 'bg-emerald-500', live: true }
@@ -436,13 +490,16 @@ export default async function HomePage(props: PageProps<'/'>) {
       ) : (
         todayJob && (
           // 오늘 근무: 초록→청록 그라데이션 카드 (할 일이 있을 때만 · 빛 번짐 없이)
+          // ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 근무시간 변경이 있으면 (서명 다음으로) 내 근무의 '근무시간이 바뀌었어요' 카드로 + data-today-ask
+          //   예전: href={todaySignId ? `/docs/${todaySignId}` : outLate || inLate ? '/me#clock' : '/me'}
           <Link
-            href={todaySignId ? `/docs/${todaySignId}` : outLate || inLate ? '/me#clock' : '/me'}
+            href={todaySignId ? `/docs/${todaySignId}` : heroAsk ? '/me#shift-ask' : outLate || inLate ? '/me#clock' : '/me'}
             data-today-hero
             data-today-state={todayState}
             data-today-sign={todaySignId ? '' : undefined}
             data-today-out-late={outLate ? '' : undefined}
             data-today-in-late={inLate && !todaySignId ? '' : undefined}
+            data-today-ask={heroAsk && !todaySignId ? (outLate ? 'over' : '') : undefined}
             className="relative mb-4 flex animate-pop items-center gap-3 overflow-hidden rounded-[24px] bg-[linear-gradient(135deg,#10b981_0%,#0d9488_100%)] p-4 text-white transition active:scale-[0.985]"
           >
             <span aria-hidden className="relative grid size-11 shrink-0 place-items-center rounded-2xl bg-white/20 ring-1 ring-white/35">
@@ -455,19 +512,36 @@ export default async function HomePage(props: PageProps<'/'>) {
               {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap — 글자 크게 보기에서는 '서명·근무 종료가 남…'처럼 잘리지 않고 두 줄까지 (보통 글자에서는 그대로 한 줄) */}
               <span className="block truncate text-sm font-semibold text-white/85" data-today-label data-lg-wrap>
                 {/* 출근 전: '오늘 근무가 있어요' 대신 시작까지 남은 시간 (서명이 남았으면 서명 안내가 먼저) */}
-                {todayStart && !inLate && !todaySignId ? <StartCountdown at={todayStart.toISOString()} serverNow={Date.now()} /> : todayLabel}
+                {/* ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 변경이 있으면 남은 시간 대신 변경 안내 — 앞에 주황 점이 0.25초 톡 (움직임 줄이기면 그대로)
+                    예전: {todayStart && !inLate && !todaySignId ? <StartCountdown … /> : todayLabel} */}
+                {heroAsk && !todaySignId && (
+                  <span aria-hidden className="mr-1.5 inline-block size-2 animate-pop rounded-full bg-amber-300 align-middle [animation-duration:250ms] motion-reduce:animate-none" />
+                )}
+                {todayStart && !inLate && !todaySignId && !heroAsk ? <StartCountdown at={todayStart.toISOString()} serverNow={Date.now()} /> : todayLabel}
               </span>
               <span className="block truncate font-bold" data-lg-wrap>{todayJob.title}</span>
-              <span className="block truncate text-sm text-white/80">
-                {scheduleText(todayJob)}
+              {/* ✏️ 정기 개선 2026-12-13 01:35: 공고 시간이 아니라 나에게 적용되는 시간 (내 근무 오늘 카드와 같게) + 답을 기다리는 변경이면 '→ 22:30까지' (굵게)
+                  예전: {scheduleText(todayJob)} — 담당자가 시간을 바꿔 답을 기다리는 동안 바뀐 공고 시간이 보였음 */}
+              {/* 바뀌는 시간이 붙으면 360px에서 '→ 02:2…'처럼 잘려서, 그때만 두 줄까지 ('→ 바뀌는 시간'은 통째로 다음 줄로) — 아니면 예전처럼 한 줄 */}
+              <span className={`block text-sm text-white/80 ${timeAsk ? 'line-clamp-2' : 'truncate'}`} data-today-time>
+                {scheduleText(myShift ? { ...todayJob, ...myShift } : todayJob)}
+                {timeAsk && (
+                  <>
+                    {' '}
+                    <b className="whitespace-nowrap font-bold text-white" data-today-time-ask>
+                      → {timeAsk}
+                    </b>
+                  </>
+                )}
                 {todayJob.location_name && ` · ${todayJob.location_name}`}
               </span>
             </span>
             {/* 서명이 먼저면 버튼이 한 번 톡 튀어 눈에 띄게 (움직임 줄이기면 그대로) */}
+            {/* ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 변경이면 '답하기 →' (주황 글씨 · 톡) — 예전: 서명 → 종료 → 시작 → 확인 → 출퇴근 → (글씨는 늘 청록) */}
             <span
-              className={`relative shrink-0 rounded-full bg-[#fff] px-3 py-1.5 text-sm font-bold text-teal-700 ${todaySignId || outLate || inLate ? 'animate-bump [animation-delay:450ms]' : ''}`}
+              className={`relative shrink-0 rounded-full bg-[#fff] px-3 py-1.5 text-sm font-bold ${heroAsk && !todaySignId ? 'text-amber-700' : 'text-teal-700'} ${todaySignId || outLate || inLate || heroAsk ? 'animate-bump [animation-delay:450ms]' : ''}`}
             >
-              {todaySignId ? '서명 →' : outLate ? '종료 →' : inLate ? '시작 →' : shiftOver ? '확인 →' : '출퇴근 →'}
+              {todaySignId ? '서명 →' : heroAsk ? '답하기 →' : outLate ? '종료 →' : inLate ? '시작 →' : shiftOver ? '확인 →' : '출퇴근 →'}
             </span>
             {shiftSpan && <ShiftBar from={shiftSpan.from} to={shiftSpan.to} />}
           </Link>
