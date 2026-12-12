@@ -35,6 +35,7 @@ import JobViewBeacon from '@/components/JobViewBeacon'
 import ApplySteps from '@/components/ApplySteps'
 import ApplyDays from '@/components/ApplyDays'
 import DateChange from '@/components/DateChange' // ✏️ 정기 개선 2026-12-12 05:35: 근무 가능한 날 바꾸기 폼 (예전: 없음)
+import { CancelReasons, CancelScope, SkipDays } from '@/components/CancelWork' // ✏️ 정기 개선 2026-12-12 08:35: 확정 근무 취소 칸 돕는 부품 (예전: 없음)
 import { canApplyTo, contractNameOf, specialtyMatch } from '@/lib/members'
 import ProMode from '@/components/ProMode'
 import PhotoPrompt from '@/components/PhotoPrompt'
@@ -482,6 +483,11 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const liveAtt = myWork.find((a) => !a.clock_out && Date.now() - new Date(a.clock_in).getTime() < 18 * 3600_000) ?? null
   const lastAtt = myWork.filter((a) => a !== liveAtt).at(-1) ?? null
   const worked = myWork.length > 0
+  // ✏️ 정기 개선 2026-12-12 08:35: 내 남은 근무일 (오늘 포함 · 고른 날이 있으면 그 날만) — 취소 칸 '남은 근무 n일이 모두 취소돼요'·'근무일 빼기' 길에 씀 (새로 추가)
+  const myLive = app ? (app.available_dates ?? dates).filter((d) => d >= kstDate()).sort() : []
+  // ✏️ 정기 개선 2026-12-12 08:35: '못 가요'로 온 날 (?skip=날짜 · 내 남은 근무일일 때만) → '근무일 빼기' 칸을 열고 그날 체크를 풀어 둠 (새로 추가)
+  const skipDay =
+    typeof sp.skip === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sp.skip) && dates.length > 1 && myLive.length > 1 && myLive.includes(sp.skip) ? sp.skip : undefined
   // ✏️ 오늘 할 출퇴근이 없음: 오늘 근무를 이미 마침 · 오늘이 내 근무일이 아님 · 기록 없이 오늘 근무 시간이 지남
   //   → 아래 버튼을 '오늘 출퇴근하러 가기' 대신 '내 근무 보기'로 (정기 개선 2026-11-26 23:35)
   const noClockToday =
@@ -897,6 +903,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
       )}
       {/* 내 근무의 '못 가요'에서 왔을 때: 취소 칸으로 내려가 테두리로 표시 */}
       <HashFocus prefix="cant" />
+      {/* ✏️ 정기 개선 2026-12-12 08:35: '못 가요' → ?skip=날짜#change-dates 로 오면 그 칸으로 내려가 테두리 (새로 추가) */}
+      <HashFocus prefix="change-dates" />
       <div id="apply" className="mt-4 scroll-mt-20 space-y-3 rounded-2xl" data-target-ring>
         {/* ✏️ 정기 개선 2026-12-07 17:35: 겹치는 근무 줄을 아래 '이어지는 근무' 안내와 같은 모양으로
             · 다른 회사면 짧은 회사 이름 칩 · 날짜·시간은 한 덩어리 · 'n시간 겹쳐요' (얼마나 겹치는지)
@@ -1262,22 +1270,38 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             </div>
             {/* 여러 날 행사: 근무 가능한 날 바꾸기 (확정 뒤에는 빼기만, 담당자에게 알림) */}
             {(app.status === 'applied' || app.status === 'approved') && dates.length > 1 && !ended && !lapsed && (
-              <details className="text-sm">
+              <details
+                // ✏️ 정기 개선 2026-12-12 08:35: id·테두리 표시·?skip=이면 펼쳐 둠 (취소 칸의 '근무일 빼기'·내 근무의 '못 가요'가 여기로) — 예전: <details className="text-sm">
+                id="change-dates"
+                className="scroll-mt-24 rounded-xl text-sm data-[hash-focus]:ring-2 data-[hash-focus]:ring-amber-300 data-[hash-focus]:ring-offset-4"
+                open={!!skipDay}
+                data-change-dates
+              >
                 <summary className="cursor-pointer py-1 font-semibold text-sub">
                   📅 {app.status === 'approved' ? '이날은 못 가요 · 근무일 빼기' : '근무 가능한 날 바꾸기'}
                 </summary>
                 {/* ✏️ 정기 개선 2026-12-12 05:35: 폼을 DateChange로 옮김 — 누르는 대로 빼는 날·더하는 날·남는 날을 보여 주고, 바뀐 게 없거나 남는 날이 없으면 보내지 않음 (같은 안내 글·같은 칸 이름, 서버 확인 그대로)
                     예전: <form action={changeDates…}> 안에 안내 글 + 체크 칩(defaultChecked) + 사유 칸 + '바꾼 날로 저장' (누른 뒤에야 서버가 거절) */}
-                <DateChange action={changeDates.bind(null, app.id)} dates={dates} mine={app.available_dates ?? dates} today={kstDate()} approved={app.status === 'approved'} />
+                <DateChange
+                  action={changeDates.bind(null, app.id)}
+                  dates={dates}
+                  mine={app.available_dates ?? dates}
+                  today={kstDate()}
+                  approved={app.status === 'approved'}
+                  skip={skipDay /* ✏️ 정기 개선 2026-12-12 08:35: 새로 추가 */}
+                  toCancel={app.status === 'approved' && !worked /* ✏️ 정기 개선 2026-12-12 08:35: 새로 추가 */}
+                />
               </details>
             )}
             {/* 확정된 근무 취소: 담당자에게 바로 알림이 가고, 사유를 고를 수 있음 */}
             {/* 이미 근무한 기록이 있으면 취소는 안 됨 (눌러도 거절됨) → 취소 칸 대신 담당자에게 알리는 길만 */}
             {app.status === 'approved' && !ended && worked && (
-              <details className="text-sm" data-cancel-worked>
+              <details id="cant-worked" className="text-sm" data-cancel-worked /* ✏️ 정기 개선 2026-12-12 08:35: id 추가 (근무일 빼기로 갈 때 이 칸을 닫음) */>
                 <summary className="cursor-pointer py-1 font-semibold text-sub">근무를 못 하게 됐어요</summary>
                 <div className="mt-2 space-y-2 rounded-xl bg-bg p-3">
                   <p className="text-sub">근무한 기록이 있어 여기서는 취소할 수 없어요. 남은 근무를 못 하게 되면 담당자에게 알려 주세요.</p>
+                  {/* ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무에서 남은 날이 2일 이상이면 못 가는 날만 빼는 길 (새로 추가) */}
+                  {dates.length > 1 && myLive.length > 1 && <SkipDays />}
                   <Link href={`/me/chat?job=${job.id}`} className="btn-white btn-sm">
                     <Icon name="chat" /> 담당자에게 알리기
                   </Link>
@@ -1300,15 +1324,12 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                       )}
                     </div>
                   )}
+                  {/* ✏️ 정기 개선 2026-12-12 08:35: 취소되는 근무 한 줄 (여러 날이면 '남은 근무 n일이 모두 취소돼요' + '하루만 못 가요? · 근무일 빼기') — 새로 추가 */}
+                  <CancelScope days={myLive} time={`${hhmm(job.start_time)}~${hhmm(job.end_time)}`} canSkip={dates.length > 1} />
                   <p className="text-sub">취소하면 담당자에게 바로 알림이 가요. 사유를 고르면 담당자가 사정을 알 수 있어요.</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CANCEL_REASONS.map((r) => (
-                      <label key={r} className="cursor-pointer">
-                        <input type="radio" name="reason" value={r} className="peer sr-only" />
-                        <span className="chip h-8 px-3 text-xs peer-checked:animate-pop peer-checked:bg-brand-600 peer-checked:text-white">{r}</span>
-                      </label>
-                    ))}
-                  </div>
+                  {/* ✏️ 정기 개선 2026-12-12 08:35: 사유 칩을 CancelReasons로 — 같은 칩 · '기타'를 고르면 짧게 적는 칸 (적은 말은 '기타 · …'로 같은 reason 칸에 담겨 감)
+                      예전: <div className="flex flex-wrap gap-1.5">{CANCEL_REASONS.map((r) => <label><input type="radio" name="reason" value={r} …/><span className="chip …">{r}</span></label>)}</div> */}
+                  <CancelReasons reasons={CANCEL_REASONS} />
                   <ConfirmSubmit className="btn-danger w-full" confirmText="한 번 더 누르면 확정 근무가 취소돼요">
                     확정 근무 취소하기
                   </ConfirmSubmit>

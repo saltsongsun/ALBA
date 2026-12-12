@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { haptic, SubmitButton } from '@/components/ui'
 import DayChipLabel from '@/components/DayChipLabel'
 import { fmtDate } from '@/lib/time'
+import { openFold } from '@/components/CancelWork' // ✏️ 정기 개선 2026-12-12 08:35: 새로 추가 (남은 날이 없으면 '취소 칸 열기')
 
 /** 날짜 여러 개를 짧게: '12/13(토), 12/14(일)' · 셋 넘으면 '12/13(토) 외 2일' (ApplyDays와 같은 모양) */
 function daysText(ds: string[]) {
@@ -23,6 +24,8 @@ export default function DateChange({
   mine,
   today,
   approved,
+  skip,
+  toCancel,
 }: {
   action: (form: FormData) => void | Promise<void>
   /** 행사 모든 날 */
@@ -32,8 +35,13 @@ export default function DateChange({
   /** 오늘 (한국 날짜) */
   today: string
   approved: boolean
+  /** ✏️ 정기 개선 2026-12-12 08:35: '못 가요'로 온 날 (?skip=날짜) — 처음부터 체크를 풀어 둠 (새로 추가) */
+  skip?: string
+  /** ✏️ 정기 개선 2026-12-12 08:35: 이 화면에 '근무를 못 하게 됐어요'(확정 근무 취소) 칸이 있음 → 남은 날을 다 빼면 그 칸을 여는 버튼 (새로 추가) */
+  toCancel?: boolean
 }) {
-  const [picked, setPicked] = useState<string[]>(dates.filter((d) => mine.includes(d)))
+  // ✏️ 정기 개선 2026-12-12 08:35: skip 날은 처음부터 뺀 채로 — 예전: dates.filter((d) => mine.includes(d))
+  const [picked, setPicked] = useState<string[]>(dates.filter((d) => mine.includes(d) && d !== skip))
   const [shake, setShake] = useState(0)
   const live = dates.filter((d) => d >= today)
   const removed = live.filter((d) => mine.includes(d) && !picked.includes(d))
@@ -95,6 +103,12 @@ export default function DateChange({
           <p className="font-semibold text-rose-600" data-dc-empty>
             {approved ? '남은 날을 모두 빼려면 아래 ‘근무를 못 하게 됐어요’로 취소해 주세요.' : '근무 가능한 날을 하나 이상 골라 주세요.'}
           </p>
+        )}
+        {/* ✏️ 정기 개선 2026-12-12 08:35: 확정 근무에서 남은 날을 다 뺐을 때 바로 그 취소 칸으로 (이 칸은 닫고 열어서 테두리 표시) — 새로 추가 */}
+        {state === 'empty' && approved && toCancel && (
+          <button type="button" onClick={() => openFold('cant', 'change-dates')} className="mt-1 inline-flex min-h-9 items-center font-bold text-brand-700 active:opacity-60" data-dc-to-cancel>
+            ‘근무를 못 하게 됐어요’ 열기 ›
+          </button>
         )}
         {state === 'changed' && (
           <div className="space-y-0.5">

@@ -55,6 +55,7 @@ import { companyInitial } from '@/components/CompanyMark'
 // ✏️ 정기 개선 2026-12-06 02:36: 서명한 서류를 달별로 묶을 때 '2026년 11월' (관리자 서류 메뉴·지난 공고와 같은 글자)
 import { monthLabel } from '@/lib/docList'
 import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 20:35: 확정된 내 근무끼리 겹치는지
+import { cantHref } from '@/lib/cantLink' // ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무의 '못 가요'는 그날만 빼는 칸으로 (새로 추가)
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -371,7 +372,8 @@ export default async function MePage(props: PageProps<'/me'>) {
           내일 출근 확인함 · {comingSent.get(a.job_id)}
         </span>
         {/* 확인한 뒤에 사정이 생겼을 때: 공고의 '근무를 못 하게 됐어요'로 (전화 먼저 안내가 거기 있음) */}
-        <Link href={`/jobs/${a.job_id}?cant=1#cant`} className="-mr-1 inline-flex min-h-10 shrink-0 items-center px-1 text-xs font-semibold whitespace-nowrap text-sub active:opacity-60" data-coming-cant>
+        {/* ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무(남은 날 2일 이상)면 내일만 빼는 '근무일 빼기' 칸으로 — 예전: 늘 href={`/jobs/${a.job_id}?cant=1#cant`} */}
+        <Link href={cantHref(a.job_id, a.job, a.available_dates, tomorrow, today)} className="-mr-1 inline-flex min-h-10 shrink-0 items-center px-1 text-xs font-semibold whitespace-nowrap text-sub active:opacity-60" data-coming-cant>
           못 가게 됐어요
         </Link>
       </p>
@@ -381,7 +383,8 @@ export default async function MePage(props: PageProps<'/me'>) {
           <b className="font-semibold text-ink">내일</b> 올 수 있나요?
         </span>
         {/* 못 오면 전날에 바로 알리게: 공고의 '근무를 못 하게 됐어요' 칸을 열어 둠 (담당자가 대신할 사람을 구할 시간) */}
-        <Link href={`/jobs/${a.job_id}?cant=1#cant`} className="btn-gray btn-sm min-h-10 shrink-0 px-3 whitespace-nowrap" data-coming-cant>
+        {/* ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무(남은 날 2일 이상)면 내일만 빼는 '근무일 빼기' 칸으로 — 예전: 늘 href={`/jobs/${a.job_id}?cant=1#cant`} */}
+        <Link href={cantHref(a.job_id, a.job, a.available_dates, tomorrow, today)} className="btn-gray btn-sm min-h-10 shrink-0 px-3 whitespace-nowrap" data-coming-cant>
           못 가요
         </Link>
         <SubmitButton className="btn-primary btn-sm min-h-10 shrink-0 px-4 whitespace-nowrap" pendingText="알리는 중…" track="내일 갈게요">
@@ -1125,7 +1128,7 @@ export default async function MePage(props: PageProps<'/me'>) {
                     )}
                   </p>
                   <div className="mt-1.5 space-y-1.5">
-                    {rows.map(({ x, dot }) => (
+                    {rows.map(({ x, dot }, k) => (
                       <div key={x.id} className="flex min-w-0 items-center gap-2" data-my-clash-job={x.job_id}>
                         <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot}`} />
                         <Link href={`/jobs/${x.job_id}`} className="min-w-0 flex-1">
@@ -1142,7 +1145,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           </span>
                         </Link>
                         <Link
-                          href={`/jobs/${x.job_id}?cant=1#cant`}
+                          // ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무(남은 날 2일 이상)면 겹치는 그날만 빼는 '근무일 빼기' 칸으로 — 예전: 늘 href={`/jobs/${x.job_id}?cant=1#cant`}
+                          href={cantHref(x.job_id, x.job, x.available_dates, kstDate(new Date(k === 0 ? w.a[0] : w.b[0])), today)}
                           className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-white px-2.5 text-xs font-semibold whitespace-nowrap text-amber-800 ring-1 ring-amber-200 transition active:scale-95"
                           data-my-clash-cant={x.job_id}
                         >
