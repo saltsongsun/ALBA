@@ -11,7 +11,7 @@ import { isQuietNotice, needsReply, OUT_ASK_HEAD, paidAfterAsk, parsePayday, SIG
 import { paydayDate, paydayGuess } from './payday'
 import { lastNudge } from './nudge' // ✏️ 정기 개선 2026-12-11 00:35: 다른 회사 칩 '일정 변경' (changeUnreadSoon)
 import type { Application, Attendance, CompanySettings, Job, Settings, ShiftChange } from './types' // ✏️ 2026-12-12: ShiftChange 추가
-import { latestAsks } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈
+import { latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈 · waitingAsk(변경 동의 기다리는 사람은 종료 안 누름에서 뺌)
 
 const COMPANY_COLS =
   'company_name, ceo_name, business_no, company_address, company_phone, contact_name, contact_phone, default_hourly_wage, workplace_5plus'
@@ -545,9 +545,22 @@ export async function overEndNow(companyId: string, today: string, now = Date.no
       .in('job_id', [...byId.keys()])
       .limit(2000),
   ) as { job_id: string; user_id: string; work_date: string; clock_out: string | null; sched_start: string | null; sched_end: string | null; company_id: string }[]
+  // ✏️ 사용자 요청 2026-12-12 "일정변경이 된거면 종료를 안누름이 아니라 변경동의": 더 늦게 끝나는 근무시간 변경에 답을 기다리는 사람은 빼고 셈 (관리자 홈 카드와 같은 기준 · 이 회사 요청만)
+  const asks = atts.length
+    ? (must(
+        await db()
+          .from('shift_changes')
+          .select('job_id, user_id, work_date, start_time, end_time, created_at, status, company_id')
+          .eq('company_id', companyId)
+          .eq('status', 'pending')
+          .in('job_id', [...byId.keys()])
+          .limit(500),
+      ) as { job_id: string; user_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string; status: string; company_id: string }[]).filter((c) => c.status === 'pending' && c.company_id === companyId)
+    : []
   return atts.filter((a) => {
     const j = byId.get(a.job_id)
-    return !!j && a.company_id === companyId && a.work_date === today && !a.clock_out && workOver(shiftOf(j, a), today, now)
+    // ✏️ 사용자 요청 2026-12-12: '&& !waitingAsk(…)' 추가 · 예전: … && workOver(shiftOf(j, a), today, now)
+    return !!j && a.company_id === companyId && a.work_date === today && !a.clock_out && workOver(shiftOf(j, a), today, now) && !waitingAsk(asks, a.job_id, a.user_id, today, now)
   }).length
 }
 

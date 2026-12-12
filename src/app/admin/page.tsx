@@ -49,6 +49,7 @@ import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { reliabilityFor, type Reliability } from '@/lib/reliability'
 import { StarAvg, scoresByUser } from '@/components/Stars'
 import { ageOn, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstDateTime, kstTime } from '@/lib/time'
+import { waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리는 사람은 '종료 안 누름'에서 뺌
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -574,10 +575,11 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     db()
       .from('shift_changes')
       // ✏️ 사용자 요청 2026-12-12: user_id도 읽어 사람 수로 셈 (예전: 'job_id, work_date, status' · 요청 수로 세어 두 번 보낸 사람이 2명으로)
-      .select('job_id, user_id, work_date, status').eq('company_id', admin.companyId)
+      // ✏️ 사용자 요청 2026-12-12 "일정변경이 된거면 종료를 안누름이 아니라 변경동의": start_time·end_time·created_at도 (오늘 카드에서 변경 동의 기다리는 사람을 가려냄) · 예전: 'job_id, user_id, work_date, status'
+      .select('job_id, user_id, work_date, status, start_time, end_time, created_at').eq('company_id', admin.companyId)
       .eq('status', 'pending')
       .limit(500)
-      .then((r) => (must(r) as { job_id: string; user_id: string; work_date: string | null; status: string }[]).filter((c) => c.status === 'pending')),
+      .then((r) => (must(r) as { job_id: string; user_id: string; work_date: string | null; status: string; start_time: string; end_time: string; created_at: string }[]).filter((c) => c.status === 'pending')),
     // 지난 날짜인데 근무 종료를 안 누른 기록
     db()
       .from('attendance')
@@ -697,19 +699,33 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const overEnds: Record<string, Set<string>> = {}
   // '보낼까요?' 숫자는 서버가 실제로 보내는 사람 수와 같게 (그 공고 오늘 근무 종료를 안 누른 모든 사람)
   const openToday: Record<string, number> = {}
+  // ✏️ 사용자 요청 2026-12-12: 지금 시간으로는 끝났지만 더 늦게 끝나는 근무시간 변경에 답을 기다리는 사람 (공고마다 · 바뀐 종료 시각) — 새로 추가
+  const waitIds: Record<string, string[]> = {}
+  const waitEnds: Record<string, Set<string>> = {}
   for (const a of todayAtts) {
     const j = todayJobs.find((t) => t.id === a.job_id)
     if (!j || a.clock_out) continue
     openToday[a.job_id] = (openToday[a.job_id] ?? 0) + 1
     const sh = shiftOf(j, a)
     if (!workOver(sh, today)) continue
+    // ✏️ 사용자 요청 2026-12-12 "관리자가 일정변경이 된거면 종료를 안누름이 아니라 변경동의가 나와야지": 더 늦게 끝나는 변경 요청에 답을 기다리는 사람은 '변경 동의 기다림'으로 따로 (바뀐 시간도 끝났으면 예전처럼 종료 안 누름)
+    const ask = waitingAsk(shiftWait, a.job_id, a.user_id, today)
+    if (ask) {
+      ;(waitIds[a.job_id] ??= []).push(a.user_id)
+      ;(waitEnds[a.job_id] ??= new Set()).add(hhmm(ask.end_time))
+      continue
+    }
     ;(overIds[a.job_id] ??= []).push(a.user_id)
     ;(overEnds[a.job_id] ??= new Set()).add(hhmm(sh.end_time))
   }
   const overJobs = todayJobs.filter((j) => (overIds[j.id]?.length ?? 0) > 0)
   // 종료 시각이 모두 같으면 'HH:MM 지남' (사람마다 다르면 시각 없이)
   const overEnd = (jobId: string) => (overEnds[jobId]?.size === 1 ? [...overEnds[jobId]][0] : null)
-  const callIds = [...new Set([...callJobs.flatMap((j) => absentIds[j.id].slice(0, 3)), ...overJobs.flatMap((j) => overIds[j.id].slice(0, 3))])]
+  // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리는 사람이 있는 오늘 행사 · 바뀐 종료 시각이 모두 같으면 'HH:MM으로' — 새로 추가
+  const waitJobs = todayJobs.filter((j) => (waitIds[j.id]?.length ?? 0) > 0)
+  const waitEnd = (jobId: string) => (waitEnds[jobId]?.size === 1 ? [...waitEnds[jobId]][0] : null)
+  // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리는 사람 이름·번호도 함께 읽음 · 예전: [...absent 3명, ...over 3명]
+  const callIds = [...new Set([...callJobs.flatMap((j) => absentIds[j.id].slice(0, 3)), ...overJobs.flatMap((j) => overIds[j.id].slice(0, 3)), ...waitJobs.flatMap((j) => waitIds[j.id].slice(0, 3))])]
   // 이름·번호 + 오늘 '근무 시작 버튼'을 마지막으로 보낸 때 (이 회사 · 그 공고 문의함에서만 · 정기 개선 2026-11-26 09:35)
   const [callRows, nudgedRows, overNudgedRows] = await Promise.all([
     callIds.length
@@ -1904,6 +1920,34 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                         {nudgedAt.has(j.id) ? '다시 보내기' : '보내기'}
                       </ConfirmSubmit>
                     </form>
+                  </div>
+                )}
+                {/* ✏️ 사용자 요청 2026-12-12 "관리자가 일정변경이 된거면 종료를 안누름이 아니라 변경동의가 나와야지" — 새로 추가:
+                    동의 전 시간으로는 끝났지만 더 늦게 끝나는 근무시간 변경에 답을 기다리는 사람 → '변경 동의 기다림 · HH:MM까지로' + 이름(전화) + 출퇴근 탭 '현장 동의 받음'으로
+                    (파란 줄 · 칩 톡 0.25초 · 움직임 줄이기면 없음 · 이 사람들은 아래 '종료 안 누름'에 안 셈) */}
+                {waitJobs.includes(j) && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5" data-shift-wait-row>
+                    <span className="text-xs font-semibold whitespace-nowrap text-brand-700" data-shift-wait-label>
+                      <Icon name="clock" /> 변경 동의 기다림{waitEnd(j.id) ? ` · ${waitEnd(j.id)}까지로` : ''}
+                    </span>
+                    {waitIds[j.id].slice(0, 3).map((id, i) => {
+                      const u = callUsers.get(id)
+                      return u?.phone ? (
+                        <a
+                          key={id}
+                          href={`tel:${u.phone}`}
+                          className="chip animate-pop gap-1 py-1 text-xs [animation-duration:250ms] motion-reduce:animate-none"
+                          style={{ animationDelay: `${i * 40}ms` }}
+                          aria-label={`${u.name}에게 전화`}
+                          data-shift-wait-call
+                        >
+                          <Icon name="phone" className="text-emerald-600" /> {u.name}
+                        </a>
+                      ) : null
+                    })}
+                    <Link href={`/admin/jobs/${j.id}?tab=att&date=${today}&shift=1#shift`} className="ml-auto text-xs font-semibold whitespace-nowrap text-brand-600" data-shift-wait-link>
+                      {waitIds[j.id].length > 3 ? `외 ${waitIds[j.id].length - 3}명 · ` : ''}동의 확인 →
+                    </Link>
                   </div>
                 )}
                 {/* ✏️ 정기 개선 2026-11-28 21:36: 종료 시각이 지났는데 아직 근무 종료를 안 누른 사람 — 이름을 누르면 전화 · 앱으로 '근무 종료' 버튼 (두 번 눌러 보냄 · 대시보드 그 카드로 돌아옴)

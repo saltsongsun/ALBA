@@ -26,7 +26,11 @@ const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, 
   const [j] = await rest(`jobs?id=eq.${J}`)
   await rest('jobs', 'POST', { ...j, id: J3, title: '같은 날 다른 행사 스태프', applications: [] })
   const [apApp] = await rest(`applications?id=eq.${AP_APP}`)
-  await rest('applications', 'POST', { ...apApp, id: '11111111-0000-4000-8000-0000000014d9', job_id: J3, status: 'approved', job: { ...apApp.job, id: J3, title: '같은 날 다른 행사 스태프' } })
+  // ✏️ 사용자 요청 2026-12-12 (#121 확인 중): 함께 넣는 공고 정보도 내일 날짜로 (실제 DB는 공고를 그대로 읽어 옴 · 오후 6시 뒤엔 '이미 끝난 근무'로 보여 겹침이 안 잡혔음)
+  //    예전: job: { ...apApp.job, id: J3, title: '같은 날 다른 행사 스태프' }
+  // ✏️ 사용자 요청 2026-12-12 (#121 확인 중): 지원한 날(available_dates)도 내일로 (예전: 가짜 자료의 오늘 날짜 그대로라 오후 6시 뒤엔 겹침이 '이미 지남'으로 빠졌음)
+  await rest(`applications?id=eq.${AP_APP}`, 'PATCH', { available_dates: [tmr] })
+  await rest('applications', 'POST', { ...apApp, id: '11111111-0000-4000-8000-0000000014d9', job_id: J3, status: 'approved', available_dates: [tmr], job: { ...apApp.job, id: J3, title: '같은 날 다른 행사 스태프', start_date: tmr, end_date: tmr } })
   await rest('applications', 'POST', { ...apApp, id: XA, user_id: X, user: { ...apApp.user, id: X, name: '겹침없음' }, created_at: new Date().toISOString() })
 
   const b = await chromium.launch()
@@ -41,15 +45,13 @@ const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, 
   await a.goto(`${D}/admin/jobs/${J}?tab=apps`)
   const card = a.locator('[data-app-group="대기"] .card').filter({ hasText: '김지원' }).first()
   await card.waitFor({ timeout: 15000 }).catch(() => {})
-  ok("김지원 카드에 '다른 근무와 겹침' 표시", (await card.innerText()).includes('다른 근무와 겹침'))
-  const confirm = card.getByRole('button', { name: '확정', exact: true })
-  await confirm.click()
-  const armed = card.locator('button[data-confirm="armed"]')
-  ok("'확정' 첫 누름: '겹쳐요 · 확정?' (아직 대기)", (await armed.innerText().catch(() => '')) === '겹쳐요 · 확정?' && (await rest(`applications?id=eq.${AP_APP}`))[0].status === 'applied', await armed.innerText().catch(() => ''))
-  await a.waitForTimeout(300)
-  ok('확인 문구가 한 줄 (누른 버튼이 넓어짐)', await armed.evaluate((el) => el.getBoundingClientRect().height < 50 && el.getBoundingClientRect().width > el.closest('.flex').querySelectorAll('button')[1].getBoundingClientRect().width), await armed.evaluate((el) => `${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`))
+  // ✏️ 사용자 요청 2026-12-12: 같은 시간 이 회사 다른 공고에 확정된 사람은 '한 번 더'가 아니라 확정 자체를 막음 (빨간 줄 '⛔ 같은 시간 확정' + '겹쳐서 확정 못 해요')
+  //    예전: '다른 근무와 겹침' 표시 → '확정' 첫 누름 '겹쳐요 · 확정?' (아직 대기) → 버튼이 넓어져 한 줄
+  ok("김지원 카드에 '⛔ 같은 시간 확정' 표시", /같은 시간 확정/.test(await card.innerText()), (await card.innerText()).slice(0, 160))
+  ok("확정 버튼 대신 '겹쳐서 확정 못 해요' (누를 수 없음)", (await card.locator('[data-approve-blocked]').innerText().catch(() => '')) === '겹쳐서 확정 못 해요' && (await card.getByRole('button', { name: '확정', exact: true }).count()) === 0)
+  ok('막혀서 그대로 대기', (await rest(`applications?id=eq.${AP_APP}`))[0].status === 'applied')
   const other = a.locator('[data-app-group="대기"] .card').filter({ hasText: '겹침없음' }).first()
-  ok('겹치지 않는 사람은 겹침 표시 없음', !(await other.innerText()).includes('다른 근무와 겹침'))
+  ok('겹치지 않는 사람은 겹침 표시 없음', !/다른 근무와 겹침|같은 시간 확정/.test(await other.innerText())) // ✏️ 사용자 요청 2026-12-12 · 예전: includes('다른 근무와 겹침')
 
   // ── 2. 여러 명 고르기: 겹치는 사람이 섞이면 막대에서 한 번 더
   await a.reload()

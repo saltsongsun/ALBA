@@ -3,6 +3,8 @@
 // 예: 공고 시간을 고쳐 '전체 일정' 요청이 간 뒤 출퇴근 탭에서 '오늘만' 요청을 또 보냄 → 하루짜리 공고면 같은 질문
 // 서버(요청 보낼 때·답할 때 예전 요청 정리)와 화면(사람 수·카드)이 같은 기준을 씀 · DB 구조는 그대로
 
+import { workOver } from './pay' // ✏️ 사용자 요청 2026-12-12: 바뀐 시간도 끝났는지 (waitingAsk)
+
 type Ask = { id: string; job_id: string; user_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string }
 
 const hm = (t: string) => t.slice(0, 5)
@@ -24,4 +26,22 @@ export function latestAsks<T extends Ask>(rows: T[], singleDayOf: (jobId: string
     if (!keep.some((k) => linkedAsk(k, r, singleDayOf(r.job_id)))) keep.push(r)
   }
   return keep
+}
+
+/**
+ * ✏️ 사용자 요청 2026-12-12 "관리자가 일정변경이 된거면 종료를 안누름이 아니라 변경동의가 나와야지" — 새로 추가:
+ * 그날 지금 시간(동의 전 시간)으로는 끝났지만, 더 늦게 끝나는 근무시간 변경 요청에 답을 기다리는 중이면 그 요청 (가장 새것).
+ * 바뀐 시간도 이미 끝났으면 undefined → 예전처럼 '종료 안 누름'. 관리자 홈 카드·다른 회사 칩·근무자 상세가 같은 기준을 씀
+ */
+export function waitingAsk<T extends Pick<Ask, 'job_id' | 'user_id' | 'work_date' | 'start_time' | 'end_time' | 'created_at'>>(
+  asks: T[],
+  jobId: string,
+  userId: string,
+  day: string,
+  now = Date.now(),
+): T | undefined {
+  const hit = asks
+    .filter((a) => a.job_id === jobId && a.user_id === userId && (a.work_date === null || a.work_date === day))
+    .sort((x, y) => y.created_at.localeCompare(x.created_at))[0]
+  return hit && !workOver({ start_time: hit.start_time, end_time: hit.end_time }, day, now) ? hit : undefined
 }

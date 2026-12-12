@@ -25,6 +25,7 @@ import { requireAdmin } from '@/lib/session'
 import { workerInCompany } from '@/lib/company'
 import { MEMBER_TYPES } from '@/lib/members'
 import { ageOn, fmtDate, fmtDateLong, fmtDateRange, kstDate, kstDateTime } from '@/lib/time'
+import { waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리는 사람은 '종료 안 누름' 대신
 import type { Application, Attendance, Job, SignedDoc, UserRow, WorkerRating } from '@/lib/types'
 import { isUuid } from '@/lib/validate'
 import { careerText } from '@/lib/careers'
@@ -196,6 +197,19 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
     atts.length ? workerPaydays(id, admin.companyId).catch(() => null) : Promise.resolve(null),
     otherWorkP.catch(() => [] as OtherWork[]), // ✏️ 정기 개선 2026-12-06 11:35
   ])
+  // ✏️ 사용자 요청 2026-12-12 "일정변경이 된거면 종료를 안누름이 아니라 변경동의" — 새로 추가: 오늘 근무 중인 기록이 있을 때만 이 사람의 답 기다림 근무시간 변경 요청 (이 회사 요청만)
+  const waitAsks = atts.some((a) => a.work_date === today && !!a.clock_in && !a.clock_out)
+    ? (
+        (await db()
+          .from('shift_changes')
+          .select('job_id, user_id, work_date, start_time, end_time, created_at, status')
+          .eq('company_id', admin.companyId)
+          .eq('user_id', id)
+          .eq('status', 'pending')
+          .limit(50)
+          .then((r) => r.data ?? [], () => [])) as { job_id: string; user_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string; status: string }[]
+      ).filter((c) => c.status === 'pending' && c.user_id === id)
+    : []
   const level = levels.get(u.id)
   const account = decrypt(u.bank_account_enc)
   const age = u.birth_date ? ageOn(u.birth_date, kstDate()) : null
@@ -208,11 +222,15 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
       const rows = attsPay.filter((a) => a.job_id === jid)
       // 오늘 근무 시간이 끝났는데 종료를 안 누름 → '근무 중'이 아니라 '종료 안 누름' + 출퇴근에서 바로 고치기 (근무자 화면과 같은 기준: 바뀐 근무 시간 포함)
       const over = rows.find((r) => !!r.clock_in && !r.clock_out && r.work_date === today && Date.now() >= scheduledEnd(shiftOf(job, r), r.work_date).getTime())
+      // ✏️ 사용자 요청 2026-12-12: 더 늦게 끝나는 근무시간 변경에 답을 기다리면 '종료 안 누름'이 아니라 '변경 동의 기다림' (관리자 홈 카드와 같은 기준)
+      const wait = over ? waitingAsk(waitAsks, jid, id, today) : undefined
       return {
         job,
         s: settle(job, rows.map((r) => calcDay(job, r))),
         live: workingToday(rows, today),
-        liveOver: over ? shiftOf(job, over).end_time.slice(0, 5) : null,
+        // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리면 null · 예전: over ? … : null
+        liveOver: over && !wait ? shiftOf(job, over).end_time.slice(0, 5) : null,
+        liveWait: wait ? wait.end_time.slice(0, 5) : null, // ✏️ 사용자 요청 2026-12-12 — 새로 추가
         // ✏️ 정기 개선 2026-12-03 07:36: 오늘 근무 중인 줄의 끝 시각 (오른쪽 '근무 중'과 같은 말을 한 번 더 쓰지 않고 '18:00까지')
         liveEnd: (() => {
           const r = rows.find((x) => !!x.clock_in && !x.clock_out && x.work_date === today)
@@ -527,7 +545,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           // ✏️ 정기 개선 2026-12-05 23:36: 행사가 두 달 이상에 걸치면 시작한 달별로 묶어 접고 펴기 (아래 data-work-months · 지난 공고·대금 지급과 같은 모양)
           //   한 줄 모양·글자는 그대로 · 한 달뿐이면 예전 그대로 (예전: 달 구분 없이 한 목록)
           (() => {
-            const workRow = ({ job, s, live, liveOver, liveEnd, paid }: (typeof perJob)[number]) => (
+            // ✏️ 사용자 요청 2026-12-12: liveWait 추가 (예전: { job, s, live, liveOver, liveEnd, paid })
+            const workRow = ({ job, s, live, liveOver, liveWait, liveEnd, paid }: (typeof perJob)[number]) => (
               <li key={job.id} className="flex items-start gap-3 py-3">
                 <div className="min-w-0 flex-1">
                   <Link href={`/admin/jobs/${job.id}?tab=pay`} className="line-clamp-2 font-semibold">
@@ -538,6 +557,9 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
                     {live > 0 && s.days === 0 ? (
                       liveOver ? (
                         <span className="font-semibold text-amber-700"> · {liveOver} 끝 · 종료 안 누름</span>
+                      ) : liveWait ? (
+                        // ✏️ 사용자 요청 2026-12-12 — 새로 추가: 지금 시간은 끝났지만 더 늦게 끝나는 변경에 답을 기다리는 중
+                        <span className="font-semibold text-brand-700" data-live-wait> · {liveWait}까지로 변경 동의 기다림</span>
                       ) : (
                         // ✏️ 정기 개선 2026-12-03 07:36: 예전 ' · 오늘 근무 중' (오른쪽 '● 근무 중'과 겹침) → 끝 시각
                         <span className="font-semibold text-emerald-600" data-live-end>{liveEnd ? ` · ${liveEnd}까지` : ' · 오늘 근무 중'}</span>

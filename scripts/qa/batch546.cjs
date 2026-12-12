@@ -214,6 +214,8 @@ const call = (p, file, name, args, form) =>
     await ad.waitForTimeout(250)
     await Promise.all([ad.waitForURL(/reopened=/, { timeout: 20000 }).catch(() => {}), fb.click()])
     await ad.waitForLoadState('networkidle').catch(() => {})
+    // ✏️ 사용자 요청 2026-12-12 (#121 확인 중): 안내 문구(Flash)는 화면이 바뀐 뒤 브라우저에서 늦게 뜰 때가 있어서 잠깐 기다림 (예전: 바로 읽어서 가끔 놓침)
+    await ad.waitForFunction(() => document.body.innerText.includes('행사도 다시 진행 중으로'), null, { timeout: 8000 }).catch(() => {})
     const [jf] = await rest(`jobs?id=eq.${JF.id}`)
     ok("되돌리면 '행사 종료' → 다시 진행 중 · 안내에 '행사도 다시 진행 중으로'", jf.status === 'closed' && (await attOf(3)).clock_out === null && (await ad.content()).includes('행사도 다시 진행 중으로 바꿨어요.'), jf.status)
     await ad.context().close()

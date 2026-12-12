@@ -65,7 +65,9 @@ const iso = (v) => (v ? new Date(v).toISOString() : null)
   const rows = await rest(`attendance?job_id=eq.${J}`)
   const r = (uid) => rows.find((x) => x.user_id === uid && x.work_date === today)
   ok('X: 09:05~17:50 → 보정 09:00~18:00 (원래 기록은 그대로)', iso(r(X).adj_in) === at('09:00') && iso(r(X).adj_out) === at('18:00') && iso(r(X).clock_in) === at('09:05'), JSON.stringify(r(X)))
-  ok('근무 중이던 W: 18:00으로 종료 + 출근 09:00 보정', iso(r(W).clock_out) === at('18:00') && iso(r(W).adj_in) === at('09:00'), JSON.stringify(r(W)))
+  // ✏️ 사용자 요청 2026-12-12: 아직 안 온 퇴근(18:00 전)은 미리 적지 않고 '근무 중' 그대로 (출근 보정만) · 예전: 언제 돌려도 18:00으로 종료
+  if (Date.parse(at('18:00')) <= Date.now()) ok('근무 중이던 W: 18:00으로 종료 + 출근 09:00 보정', iso(r(W).clock_out) === at('18:00') && iso(r(W).adj_in) === at('09:00'), JSON.stringify(r(W)))
+  else ok('근무 중이던 W: 18:00 전이라 근무 중 그대로 + 출근 09:00 보정', !r(W).clock_out && iso(r(W).adj_in) === at('09:00'), JSON.stringify(r(W)))
   ok('지급 완료 Y: 그대로', !r(Y).adj_in && !r(Y).adj_out && iso(r(Y).clock_out) === at('16:00'))
   ok("메모에 '일괄 시간 조정'", (r(X).note ?? '').includes('일괄 시간 조정 09:00~18:00'))
 
