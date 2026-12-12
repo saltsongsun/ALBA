@@ -19,6 +19,9 @@ import { markAllInquiriesRead } from '@/app/actions/chat'
 import { switchCompany } from '@/app/actions/company'
 import { otherCompaniesUnread, soleUnreadThread } from '@/lib/data'
 import { ASK_INVOICE, askTag, isQuietNotice, needsReply, paidAfterAsk, SIGNAL } from '@/lib/signals'
+// ✏️ 정기 개선 2026-12-12 11:35: 문의 줄마다 '오늘 근무' 한 줄 (대화 머리와 같은 기준) · '오늘 근무' 거르기
+import { todayCrew } from '@/lib/todayCrew'
+import { todayWorkLine, type WorkLine, type WorkMsg } from '@/lib/todayWork'
 
 export const metadata: Metadata = { title: '문의' }
 
@@ -39,7 +42,11 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   const onlyUnread = sp.unread === '1'
   // '답장 전'만 모아 보기 (읽었지만 아직 답하지 않은 문의)
   const onlyNoReply = !onlyUnread && sp.noreply === '1'
+  // ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'만 모아 보기 (이 회사에서 오늘 근무하는 사람의 문의 · 미출근부터)
+  const onlyToday = !onlyUnread && !onlyNoReply && sp.today === '1'
   const today = kstDate()
+  // ✏️ 정기 개선 2026-12-12 11:35: 이 회사에서 오늘 근무하는 사람 (확정 · 오늘 공고 · 오늘 출근 기록) — 아래 목록 읽기와 함께 출발
+  const crewP = todayCrew(admin.companyId, today)
   // 단체방 목록 · 1:1 문의 · 지금 근무 중인 사람을 한 번에 출발 (예전에는 단체방을 다 읽은 뒤에야 문의를 읽기 시작했음)
   const [{ rooms, senderName }, rows, workingIds, otherCos] = await Promise.all([
     adminRooms(admin.companyId, admin.id).then(async (rooms) => {
@@ -110,6 +117,22 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   // 지금 이 회사에서 근무 중인 사람 (사진 옆 초록 점 — 현장에서 온 문의를 먼저 보게)
   const inThreads = new Set(all.map((t) => t.last.thread_user_id))
   const workingNow = new Set(workingIds.filter((id) => inThreads.has(id)))
+  // ✏️ 정기 개선 2026-12-12 11:35: 문의한 사람 중 오늘 이 회사 근무자 → 대화 머리와 같은 '오늘 근무' 한 줄 (미출근·출근 전·근무 중·퇴근)
+  //   근무일을 고른 사람은 그 날만 · '늦어요'를 보냈으면 도착 시각도 (이 회사로 온 글만 · rows가 이미 이 회사 것)
+  const crew = await crewP
+  const todayOf = new Map<string, WorkLine>()
+  for (const t of all) {
+    const uid = t.last.thread_user_id
+    const c = crew.get(uid)
+    if (!c) continue
+    const msgs: WorkMsg[] = rows
+      .filter((r) => r.thread_user_id === uid && kstDate(r.created_at) === today)
+      .map((r) => ({ job_id: r.job_id ?? null, body: r.body, created_at: r.created_at, from_admin: r.from_admin }))
+    const line = todayWorkLine(c.apps, c.atts, msgs, today)
+    if (line && line.state !== 'next') todayOf.set(uid, line)
+  }
+  // 급한 순: 미출근 → 출근 기록 없음 → 출근 전 → 근무 중 → 퇴근
+  const TODAY_RANK: Record<WorkLine['state'], number> = { absent: 0, noRecord: 1, before: 2, working: 3, done: 4, next: 5 }
   const unreadCount = all.filter((t) => t.unread > 0).length
   // 검색: 근무자 이름 · 전화번호(숫자 3자리 이상) · 주고받은 메시지 내용 / 단체방은 공고 이름
   const term = typeof sp.q === 'string' ? sp.q.trim().slice(0, 50) : ''
@@ -131,9 +154,20 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   const noReplySince = Date.now() - 7 * 86_400_000
   const noReply = (t: { last: Row; unread: number; paid?: boolean }) => !t.last.from_admin && !t.paid && t.unread === 0 && needsReply(t.last.body) && Date.parse(t.last.created_at) >= noReplySince
   const noReplyCount = found.filter(noReply).length
-  const list = onlyUnread ? found.filter((t) => t.unread > 0) : onlyNoReply ? found.filter(noReply) : found
+  // ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'로 거르면 오늘 근무자 문의만 급한 순 (같으면 최근 대화 순)
+  //   (예전: const list = onlyUnread ? found.filter((t) => t.unread > 0) : onlyNoReply ? found.filter(noReply) : found)
+  const todayFound = found.filter((t) => todayOf.has(t.last.thread_user_id))
+  const todayAbsent = todayFound.filter((t) => todayOf.get(t.last.thread_user_id)!.state === 'absent').length
+  const list = onlyUnread
+    ? found.filter((t) => t.unread > 0)
+    : onlyNoReply
+      ? found.filter(noReply)
+      : onlyToday
+        ? [...todayFound].sort((a, b) => TODAY_RANK[todayOf.get(a.last.thread_user_id)!.state] - TODAY_RANK[todayOf.get(b.last.thread_user_id)!.state])
+        : found
   // 알림만 보낸 대화: 안 읽음·답장 전으로 거를 때는 숨김 (근무자 글이 없어 해당 없음) · 검색하면 거기서도 찾음
-  const autoShown = onlyUnread || onlyNoReply ? [] : autoOnly.filter(matches)
+  // ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'로 거를 때도 숨김 (예전: onlyUnread || onlyNoReply ? [] : …)
+  const autoShown = onlyUnread || onlyNoReply || onlyToday ? [] : autoOnly.filter(matches)
   const AUTO_MAX = 100
   const roomHits = term ? rooms.filter((r) => r.title.toLowerCase().includes(low)) : rooms
   // 아직 아무 대화도 없는 회사 (막 시작한 회사): 저장·찾기·거르기는 숨기고 빈 칸에서 다음에 할 일 하나만
@@ -199,6 +233,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
       {!nothing && (
         <form className="flex gap-1.5" role="search" data-chat-search>
           {onlyUnread && <input type="hidden" name="unread" value="1" />}
+          {/* ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'로 거른 채 찾기 */}
+          {onlyToday && <input type="hidden" name="today" value="1" />}
           <SearchInput name="q" enterKeyHint="search" defaultValue={term} className="input py-2 text-sm" placeholder="이름·번호·메시지 내용·단체방으로 찾기" aria-label="문의 찾기" />
           {term && (
             <Link href={onlyUnread ? '/admin/chat?unread=1' : '/admin/chat'} className="btn-gray btn-sm shrink-0">
@@ -271,9 +307,11 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
           </section>
         )
       })()}
+      {/* ✏️ 정기 개선 2026-12-12 11:35: 칩이 늘어 360px에서 넘치지 않게 줄바꿈 · '전체'는 오늘 근무로 거를 때도 꺼짐
+          (예전: className="flex gap-1.5" · !onlyUnread && !onlyNoReply ? 'bg-ink text-white' …) */}
       {!nothing && (
-        <div className="flex gap-1.5">
-          <Link href={qs(false)} className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition duration-200 active:scale-95 ${!onlyUnread && !onlyNoReply ? 'bg-ink text-white' : 'bg-white text-sub ring-1 ring-line'}`}>
+        <div className="flex flex-wrap gap-1.5">
+          <Link href={qs(false)} className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition duration-200 active:scale-95 ${!onlyUnread && !onlyNoReply && !onlyToday ? 'bg-ink text-white' : 'bg-white text-sub ring-1 ring-line'}`}>
             전체 {found.length}
           </Link>
           <Link href={qs(true)} className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition duration-200 active:scale-95 ${onlyUnread ? 'bg-rose-600 text-white' : 'bg-white text-sub ring-1 ring-line'}`}>
@@ -283,6 +321,27 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
           {(noReplyCount > 0 || onlyNoReply) && (
             <Link href={qs(false, true)} className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition duration-200 active:scale-95 ${onlyNoReply ? 'bg-amber-500 text-white' : 'bg-white text-sub ring-1 ring-line'}`} data-inbox-noreply-chip>
               답장 전 {noReplyCount}
+            </Link>
+          )}
+          {/* ✏️ 정기 개선 2026-12-12 11:35: 오늘 이 회사에서 근무하는 사람의 문의만 (미출근부터) — 미출근이 있으면 빨간 숫자 */}
+          {(todayFound.length > 0 || onlyToday) && (
+            <Link
+              href={`/admin/chat?today=1${term ? `&q=${encodeURIComponent(term)}` : ''}`}
+              aria-current={onlyToday ? 'true' : undefined}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-semibold transition duration-200 active:scale-95 ${onlyToday ? 'bg-emerald-600 text-white' : 'bg-white text-sub ring-1 ring-line'}`}
+              data-inbox-today-chip
+            >
+              오늘 근무 {todayFound.length}
+              {todayAbsent > 0 && (
+                <span
+                  className={`grid h-4 min-w-4 animate-pop place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white tabular-nums [animation-duration:250ms] ${onlyToday ? 'ring-1 ring-white/80' : ''}`}
+                  title={`미출근 ${todayAbsent}명`}
+                  aria-label={`미출근 ${todayAbsent}명`}
+                  data-inbox-today-absent
+                >
+                  {todayAbsent}
+                </span>
+              )}
             </Link>
           )}
           {/* 안 읽은 대화가 둘 이상이면 하나씩 열지 않고 한 번에 읽음 (두 번 눌러야) */}
@@ -295,6 +354,46 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
           )}
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'로 거르면 위에 상태별 막대 한 줄 (미출근·기록 없음·출근 전·근무 중·퇴근 · 0명은 뺌) — 막대는 0.25초 동안 차오름 (움직임 줄이기면 바로) */}
+      {onlyToday &&
+        todayFound.length > 0 &&
+        (() => {
+          const SEG = [
+            { key: 'absent', label: '미출근', bg: 'bg-rose-500' },
+            { key: 'noRecord', label: '기록 없음', bg: 'bg-amber-500' },
+            { key: 'before', label: '출근 전', bg: 'bg-amber-300' },
+            { key: 'working', label: '근무 중', bg: 'bg-emerald-500' },
+            { key: 'done', label: '퇴근', bg: 'bg-gray-400' },
+          ] as const
+          const segs = SEG.map((g) => ({ ...g, n: todayFound.filter((t) => todayOf.get(t.last.thread_user_id)!.state === g.key).length })).filter((g) => g.n > 0)
+          return (
+            <div className="animate-rise rounded-2xl bg-white p-3.5 ring-1 ring-line [animation-duration:250ms]" data-inbox-today-sum>
+              <p className="flex items-baseline justify-between gap-2 text-sm">
+                <b className="truncate">오늘 근무하는 사람의 문의</b>
+                <span className="shrink-0 text-xs text-mute tabular-nums">{todayFound.length}명</span>
+              </p>
+              <div className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-full bg-gray-100" role="img" aria-label={segs.map((g) => `${g.label} ${g.n}명`).join(' · ')}>
+                {segs.map((g, i) => (
+                  <span
+                    key={g.key}
+                    className={`block h-full basis-0 origin-left animate-grow rounded-full [animation-duration:250ms] ${g.bg}`}
+                    style={{ flexGrow: g.n, animationDelay: `${i * 60}ms` }}
+                    data-inbox-today-seg={g.key}
+                  />
+                ))}
+              </div>
+              <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-sub">
+                {segs.map((g) => (
+                  <span key={g.key} className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <span aria-hidden className={`size-1.5 rounded-full ${g.bg}`} />
+                    {g.label} <b className="text-ink tabular-nums">{g.n}</b>
+                  </span>
+                ))}
+              </p>
+              {todayAbsent > 0 && <p className="mt-1 text-xs font-semibold text-rose-600" data-inbox-today-first>미출근인 사람을 맨 위에 두었어요.</p>}
+            </div>
+          )
+        })()}
       {list.length === 0 ? (
         term ? (
           <Empty icon="🔍" title={`‘${term}’에 맞는 대화가 없어요`}>
@@ -304,7 +403,17 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
             </Link>
           </Empty>
         ) : (
-          onlyNoReply ? (
+          // ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'로 거렀는데 없음 (예전: onlyNoReply ? … : nothing ? …)
+          onlyToday ? (
+            <div data-inbox-today-empty>
+              <Empty icon="🗓️" title="오늘 근무하는 사람의 문의가 없어요">
+                <p>오늘 이 회사에서 근무하는 사람이 문의하면 여기에 모여요.</p>
+                <Link href="/admin/chat" className="btn-gray btn-sm mt-3 inline-flex">
+                  전체 보기
+                </Link>
+              </Empty>
+            </div>
+          ) : onlyNoReply ? (
             <Empty icon="✅" title="답장을 기다리는 문의가 없어요">읽은 문의에는 모두 답했어요.</Empty>
           ) : nothing ? (
             // 막 시작한 회사: 문의가 들어오려면 무엇부터 할지 (문장마다 한 줄 · 버튼 하나)
@@ -399,6 +508,26 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                     )
                   )}
                 </div>
+                {/* ✏️ 정기 개선 2026-12-12 11:35: 오늘 이 회사 근무자면 대화 머리와 같은 한 줄 (미출근·출근 전·근무 중·퇴근 · 늦어요면 도착 시각) — 점은 근무 중·미출근일 때 퍼짐 (움직임 줄이기면 점만) */}
+                {(() => {
+                  const w = todayOf.get(last.thread_user_id)
+                  if (!w) return null
+                  const tone = w.state === 'absent' ? 'text-rose-600' : w.state === 'working' ? 'text-emerald-700' : w.state === 'done' ? 'text-sub' : 'text-amber-700'
+                  return (
+                    <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs" data-inbox-today={w.state}>
+                      <span aria-hidden className="relative flex size-2 shrink-0">
+                        {w.live && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 motion-reduce:hidden ${w.dot}`} />}
+                        <span className={`relative inline-flex size-2 rounded-full ${w.dot}`} />
+                      </span>
+                      <span className={`truncate font-semibold ${tone}`}>{w.text}</span>
+                      {w.told && (
+                        <span className={`shrink-0 font-bold ${w.told.tone}`} data-inbox-today-told>
+                          · {w.told.text}
+                        </span>
+                      )}
+                    </p>
+                  )
+                })()}
               </div>
             </Link>
           ))}
