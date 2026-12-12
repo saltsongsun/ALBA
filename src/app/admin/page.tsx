@@ -28,6 +28,7 @@ import LiveNumber from '@/components/LiveNumber'
 import PushToggle from '@/components/PushToggle'
 import { ConfirmSubmit, CopyButton, ShareButton, SubmitButton } from '@/components/ui'
 import { overlapDay } from '@/lib/overlap'
+import { firstClash, type Clash as BusyClash, type OtherApproved } from '@/lib/busy' // ✏️ 정기 개선 2026-12-13 04:35: 확정 대기 카드도 지원자 탭처럼 같은 시간 확정이면 확정 막기 (서버와 같은 규칙)
 import { countApps, getSettings, hasSeal, lapsedWaiting, noReplyThreads, otherCompaniesTodo, replyMinutes, replySpan, soleUnreadThread, unpaidByJob, unreadForAdmins, workedUnsigned, type JobWithAppStatus } from '@/lib/data'
 import { switchCompany } from '@/app/actions/company'
 import { db, must } from '@/lib/db'
@@ -1074,7 +1075,31 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       }
     }
   }
+  // ✏️ 정기 개선 2026-12-13 04:35: 같은 시간에 이 회사 다른 공고(진행 중)에 이미 확정된 지원자 — 서버 decideApplication이 막는 것과 같은 규칙(firstClash · 이미 지난 겹침은 빼고)
+  //   (others는 이 회사 확정만 읽음 → 다른 회사 일정은 보지도 알리지도 않음) · 예전: 주황 '겹쳐요 · 확정?'을 두 번 누르면 그제야 서버가 막고 위쪽에 빨간 글
+  const blockOf = new Map<string, BusyClash>()
+  for (const p of pendingApps) {
+    const c = firstClash({ ...p.job, dates: p.available_dates }, others.filter((o) => o.user_id === p.user.id) as OtherApproved[])
+    if (c) blockOf.set(p.id, c)
+  }
   const Clash = ({ p }: { p: (typeof pendingApps)[number] }) => {
+    // ✏️ 정기 개선 2026-12-13 04:35: 확정을 막은 사람은 빨간 줄 '⛔ 같은 시간 확정 · 날짜 시간 · 공고' (누르면 그 공고 지원자 탭 — 거기서 취소·대기로 · 0.25초 톡, 움직임 줄이기면 그대로) · 그 밖엔 예전 주황 줄 그대로
+    const b = blockOf.get(p.id)
+    if (b)
+      return (
+        <Link
+          href={`/admin/jobs/${b.jobId}?tab=apps`}
+          className="flex max-w-full animate-pop items-start gap-1 rounded-lg bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-200 [animation-duration:250ms] motion-reduce:animate-none"
+          title="같은 시간에 다른 근무가 확정돼 있어 여기서 확정할 수 없어요 · 누르면 그 공고"
+          data-dash-busy={b.jobId}
+        >
+          <span aria-hidden>⛔</span>
+          {/* 어느 공고와 겹치는지가 핵심이라 360px에서 공고 이름이 잘리지 않게 두 줄까지 (지원자 탭은 예전처럼 한 줄) */}
+          <span className="line-clamp-2 min-w-0" data-dash-busy-text>
+            같은 시간 확정 · {fmtDate(kstDate(new Date(b.start)))} {kstTime(new Date(b.start))}~{kstTime(new Date(b.end))} {b.title}
+          </span>
+        </Link>
+      )
     const c = clashOf.get(p.id)
     if (!c) return null
     return (
@@ -1123,6 +1148,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // 확정 대기 지원자: 5명까지 바로, 나머지는 '더보기'
   const PENDING_SHOW = 5
   // 여러 명 골라 한 번에 확정·미선발 (공고가 달라도) · 공고별 남은 자리와 주휴 대상은 확정 전에 한 번 더
+  // ✏️ 정기 개선 2026-12-13 04:35: 같은 시간 확정(blockOf)인 사람도 체크칸 data-warn '근무 겹침' (한 번에 확정해도 서버가 그 사람은 빼고 알려 줌) · 예전: clashOf만
   const pickBox = (p: (typeof pendingApps)[number]) =>
     pendingApps.length > 1 ? (
       <label className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg active:bg-bg" aria-label={`${p.user.name} 고르기`}>
@@ -1133,7 +1159,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           form={BULK_FORM}
           data-job={p.job.id}
           data-left={headOf.has(p.job.id) ? Math.max(0, headOf.get(p.job.id)! - (counts[p.job.id] ?? 0)) : undefined}
-          data-warn={ended(p) ? '끝난 행사' : clashOf.has(p.id) ? '근무 겹침' : weeklyFor(p) ? '주휴 대상' : startedNow(p) ? '이미 시작' : undefined}
+          data-warn={ended(p) ? '끝난 행사' : clashOf.has(p.id) || blockOf.has(p.id) ? '근무 겹침' : weeklyFor(p) ? '주휴 대상' : startedNow(p) ? '이미 시작' : undefined}
           className="size-5 accent-brand-600"
         />
       </label>
@@ -1200,18 +1226,30 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       <ContactButtons phone={p.user.phone} name={p.user.name} urgent={startedNow(p)} />
       {/* 확인 문구가 뜬 버튼이 넓어짐 (문구가 두 줄로 꺾이지 않게 · 지원자 탭과 같게) */}
       <div className="flex gap-2" data-dash-decide>
-        <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')} className={GROW}>
-          {confirmText(p) ? (
-            // 끝난 행사: 확정은 회색으로 낮추고 미선발을 파랗게 (자리는 그대로 · 손에 익은 위치에서 잘못 누르지 않게)
-            <ConfirmSubmit className={`${ended(p) ? 'btn-gray' : 'btn-primary'} w-full`} confirmText={confirmText(p)!}>
-              확정
-            </ConfirmSubmit>
-          ) : (
-            <SubmitButton className="btn-primary w-full" pendingText="확정 중…">
-              확정
-            </SubmitButton>
-          )}
-        </form>
+        {/* ✏️ 정기 개선 2026-12-13 04:35: 같은 시간 확정이면 확정 버튼 대신 누를 수 없는 '확정 불가' (지원자 탭 표와 같은 말 · 까닭은 바로 위 빨간 줄 · 360px 세 칸에 한 줄로 들어가게 짧게) — 보류·미선발은 그대로 · 예전: 늘 확정 버튼 */}
+        {blockOf.has(p.id) ? (
+          <span
+            aria-disabled="true"
+            title="같은 시간에 다른 근무가 확정돼 있어요 · 그 근무를 먼저 취소하거나 대기로 바꿔 주세요"
+            className="btn-primary pointer-events-none flex-1 cursor-not-allowed opacity-45"
+            data-approve-blocked
+          >
+            확정 불가
+          </span>
+        ) : (
+          <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')} className={GROW}>
+            {confirmText(p) ? (
+              // 끝난 행사: 확정은 회색으로 낮추고 미선발을 파랗게 (자리는 그대로 · 손에 익은 위치에서 잘못 누르지 않게)
+              <ConfirmSubmit className={`${ended(p) ? 'btn-gray' : 'btn-primary'} w-full`} confirmText={confirmText(p)!}>
+                확정
+              </ConfirmSubmit>
+            ) : (
+              <SubmitButton className="btn-primary w-full" pendingText="확정 중…">
+                확정
+              </SubmitButton>
+            )}
+          </form>
+        )}
         {/* 보류: 근무자에게 알림 없이 따로 (공고의 지원자 탭 '보류'로) */}
         <form action={holdApplication.bind(null, p.id, true, 'dashboard')} className={GROW}>
           <SubmitButton className="btn-gray w-full" pendingText="…" track="보류(대시보드)">
@@ -1262,17 +1300,29 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       <td className="text-xs whitespace-nowrap text-mute">{kstDateTime(p.created_at)}</td>
       <td className="whitespace-nowrap">
         <div className="flex gap-1">
-          <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')}>
-            {confirmText(p) ? (
-              <ConfirmSubmit className={`${ended(p) ? 'btn-gray' : 'btn-primary'} btn-sm`} confirmText={confirmText(p)!}>
-                확정
-              </ConfirmSubmit>
-            ) : (
-              <SubmitButton className="btn-primary btn-sm" pendingText="…">
-                확정
-              </SubmitButton>
-            )}
-          </form>
+          {/* ✏️ 정기 개선 2026-12-13 04:35: 같은 시간 확정이면 누를 수 없는 '확정 불가' (휴대폰 카드와 같게) — 예전: 늘 확정 버튼 */}
+          {blockOf.has(p.id) ? (
+            <span
+              aria-disabled="true"
+              title="같은 시간에 다른 근무가 확정돼 있어요 · 그 근무를 먼저 취소하거나 대기로 바꿔 주세요"
+              className="btn-primary btn-sm pointer-events-none cursor-not-allowed opacity-45"
+              data-approve-blocked
+            >
+              확정 불가
+            </span>
+          ) : (
+            <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')}>
+              {confirmText(p) ? (
+                <ConfirmSubmit className={`${ended(p) ? 'btn-gray' : 'btn-primary'} btn-sm`} confirmText={confirmText(p)!}>
+                  확정
+                </ConfirmSubmit>
+              ) : (
+                <SubmitButton className="btn-primary btn-sm" pendingText="…">
+                  확정
+                </SubmitButton>
+              )}
+            </form>
+          )}
           <form action={decideApplication.bind(null, p.id, 'rejected', 'dashboard')}>
             <ConfirmSubmit className={`${ended(p) ? 'btn-primary' : 'btn-gray'} btn-sm`} confirmText="미선발 알림 보낼까요?">
               미선발

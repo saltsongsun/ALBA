@@ -1,6 +1,7 @@
 // 묶음 146 (정기 개선 2026-11-08 19:35)
 // · 대시보드 '확정 대기 지원자': 같은 날 다른 공고에 이미 확정된 사람이면 '⚠️ 다른 근무와 겹침' + 확정할 때 '겹쳐요 · 확정?' (지원자 탭과 같게)
 //   확인 문구가 뜬 버튼이 넓어져 한 줄 · 여러 명 고르면 막대 '근무 겹침 1명 · 확정?'
+// ✏️ 정기 개선 2026-12-13 04:35: 같은 시간 확정이면 홈 카드에서도 확정을 막음 → 1번은 '⛔ 같은 시간 확정' + '확정 불가'를 확인 (예전: '겹쳐요 · 확정?' 두 번 누르기)
 // · 지원자 탭 '번호로 직접 추가'는 접어 둠 (누르면 칸이 한 줄로 열림)
 // node scripts/qa/batch146.cjs <default 앱> <default 가짜> <shots>
 const { chromium, devices } = require('playwright')
@@ -42,14 +43,12 @@ const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, 
   await a.goto(`${D}/admin`)
   const card = a.locator('#pending .card').filter({ hasText: '김지원' }).first()
   await card.waitFor({ timeout: 15000 }).catch(() => {})
-  ok("김지원 카드에 '다른 근무와 겹침 · 같은 날 다른 행사'", (await card.locator('[data-dash-clash]').innerText().catch(() => '')).includes('다른 근무와 겹침 · 같은 날 다른 행사'))
+  // ✏️ 정기 개선 2026-12-13 04:35: 홈 카드도 지원자 탭처럼 같은 시간 이 회사 다른 공고에 확정된 사람은 '한 번 더'가 아니라 확정 자체를 막음 (빨간 줄 '⛔ 같은 시간 확정' + '확정 불가' · 자세한 건 batch553)
+  //    예전: '⚠️ 다른 근무와 겹침 · 같은 날 다른 행사' → '확정' 첫 누름 '겹쳐요 · 확정?' (아직 대기) → 누른 버튼이 넓어져 한 줄
+  ok("김지원 카드에 '⛔ 같은 시간 확정 · … 같은 날 다른 행사'", /같은 시간 확정 · .*같은 날 다른 행사/.test(await card.locator('[data-dash-busy]').innerText().catch(() => '')), await card.locator('[data-dash-busy]').innerText().catch(() => ''))
   const plain = a.locator('#pending .card').filter({ hasText: '겹침없음' }).first()
-  ok('겹치지 않는 사람은 표시 없음', (await plain.locator('[data-dash-clash]').count()) === 0)
-  await card.locator('[data-dash-decide] button', { hasText: /^확정$/ }).click()
-  const armed = card.locator('button[data-confirm="armed"]')
-  await a.waitForTimeout(300)
-  ok("'확정' 첫 누름: '겹쳐요 · 확정?' (아직 대기)", (await armed.innerText().catch(() => '')) === '겹쳐요 · 확정?' && (await rest(`applications?id=eq.${AP_APP}`))[0].status === 'applied', await armed.innerText().catch(() => ''))
-  ok('누른 버튼이 넓어져 한 줄', await armed.evaluate((el) => { const r = el.getBoundingClientRect(); const hold = el.closest('[data-dash-decide]').querySelectorAll('button')[1].getBoundingClientRect(); return r.height < 50 && r.width > hold.width }))
+  ok('겹치지 않는 사람은 표시 없음', (await plain.locator('[data-dash-clash], [data-dash-busy]').count()) === 0) // ✏️ 예전: [data-dash-clash]만
+  ok("확정 버튼 대신 '확정 불가' (누를 수 없음) · 그대로 대기", (await card.locator('[data-dash-decide] [data-approve-blocked]').innerText().catch(() => '')) === '확정 불가' && (await card.locator('[data-dash-decide] button', { hasText: /^확정$/ }).count()) === 0 && (await rest(`applications?id=eq.${AP_APP}`))[0].status === 'applied')
   if (SHOTS) await a.screenshot({ path: `${SHOTS}/dash-clash.png` })
   ok('겹치지 않는 사람은 바로 확정 (한 번 더 묻지 않음)', (await plain.locator('[data-dash-decide] button', { hasText: /^확정$/ }).getAttribute('data-confirm')) === null)
 
