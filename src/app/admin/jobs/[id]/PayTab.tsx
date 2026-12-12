@@ -34,6 +34,7 @@ import AccountPeek from '@/components/AccountPeek'
 import { newAccountDate } from '@/lib/newAccount'
 // ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행이 엇갈려 보이는 사람 '⚠ 은행 확인' 칩
 import BankCheck from '@/components/BankCheck'
+import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35: 큰 금액이 칸에서 잘리지 않게 글자 크기 맞춤
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
@@ -209,7 +210,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="min-w-0">
               <p className="text-xs text-mute">실수령 합계</p>
-              <p className="mt-0.5 truncate text-lg font-extrabold">
+              {/* ✏️ 정기 개선 2026-12-12 14:35: 7자리 이상이면 글자를 한 단계씩 작게 (360px에서 '1,234,5..'로 잘리던 것) · 예전: className="mt-0.5 truncate text-lg font-extrabold" */}
+              <p className={`mt-0.5 truncate ${numFit(sum('net'), 'cell')} font-extrabold`} data-num-fit>
                 <LiveNumber value={sum('net')} countUp />
                 <span className="text-sm font-bold">원</span>
               </p>
@@ -223,7 +225,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
             </div>
             <div className="min-w-0">
               <p className="text-xs text-mute">남은 지급</p>
-              <p className={`mt-0.5 truncate text-lg font-extrabold ${leftWon > 0 ? 'text-rose-600' : 'text-emerald-600'}`} data-left>
+              {/* ✏️ 정기 개선 2026-12-12 14:35: 남은 금액도 자릿수에 맞춰 글자 크기 맞춤 · 예전: … truncate text-lg font-extrabold … */}
+              <p className={`mt-0.5 truncate ${leftWon > 0 ? numFit(leftWon, 'cell') : 'text-lg'} font-extrabold ${leftWon > 0 ? 'text-rose-600' : 'text-emerald-600'}`} data-left data-num-fit>
                 {leftWon > 0 ? (
                   <>
                     <LiveNumber value={leftWon} countUp />

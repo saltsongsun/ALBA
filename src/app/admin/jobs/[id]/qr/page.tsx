@@ -14,7 +14,8 @@ import { db, must } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { EMERGENCY_MEMO, joinCode } from '@/lib/emergency'
 import { requireAdmin, siteOrigin } from '@/lib/session'
-import { dateList, fmtDate, kstDate, kstTime } from '@/lib/time'
+// ✏️ 정기 개선 2026-12-12 14:35: fmtDateRange 추가 (행사 날이 아니면 머리 줄에 행사 날짜) · 예전: dateList, fmtDate, kstDate, kstTime
+import { dateList, fmtDate, fmtDateRange, kstDate, kstTime } from '@/lib/time'
 import { isUuid } from '@/lib/validate'
 
 export const metadata: Metadata = { title: '긴급 투입 QR' }
@@ -33,6 +34,30 @@ export default async function EmergencyQrPage(props: PageProps<'/admin/jobs/[id]
   }
   const today = kstDate()
   const active = ['open', 'closed'].includes(job.status) && dateList(job.start_date, job.end_date).includes(today)
+  // ✏️ 정기 개선 2026-12-12 14:35: QR을 못 만들 때 '왜'와 '다음에 할 일'을 나눠서 (QR을 만드는 조건 active는 그대로 · 공고의 날짜·상태만 봄)
+  //   cancelled: 취소된 공고 · draft: 임시저장 공고 · ended: 끝낸 공고 또는 지난 행사 · future: 아직 행사 날이 아님
+  //   예전: 이유와 상관없이 늘 '긴급 투입 QR은 행사 날(진행 중인 공고)에만 만들 수 있어요.' 한 줄 (언제 되는지·다음에 할 일 없음)
+  const onDay = dateList(job.start_date, job.end_date).includes(today)
+  const why: 'cancelled' | 'draft' | 'ended' | 'future' | null = active
+    ? null
+    : job.status === 'cancelled'
+      ? 'cancelled'
+      : job.status === 'draft'
+        ? 'draft'
+        : job.status === 'done' || job.end_date < today
+          ? 'ended'
+          : today < job.start_date
+            ? 'future'
+            : null
+  const dLeft = why === 'future' ? Math.round((Date.parse(job.start_date) - Date.parse(today)) / 86_400_000) : 0
+  const whyCard = why
+    ? {
+        future: { icon: 'calendar' as const, tone: 'bg-brand-50 text-brand-600', title: '행사 날에 열면 QR이 생겨요', sub: `QR은 그날만 쓸 수 있어요. ${fmtDate(job.start_date)} 행사 날에 이 화면을 다시 열어 주세요.`, href: `/admin/jobs/${job.id}?tab=apps`, label: '지원자 보기' },
+        ended: { icon: 'flag' as const, tone: 'bg-bg text-mute', title: '끝난 행사예요', sub: '이 행사의 긴급 투입은 끝났어요.', href: `/admin/jobs/${job.id}?tab=pay`, label: '정산 보기' },
+        cancelled: { icon: 'close' as const, tone: 'bg-rose-50 text-rose-600', title: '취소된 공고예요', sub: '취소된 공고는 QR을 만들 수 없어요.', href: `/admin/jobs/${job.id}`, label: '공고로 돌아가기' },
+        draft: { icon: 'pen' as const, tone: 'bg-amber-50 text-amber-600', title: '임시저장한 공고예요', sub: "공고 상태를 '모집중'으로 올리면 행사 날에 QR을 쓸 수 있어요.", href: `/admin/jobs/${job.id}/edit`, label: '공고 고치기' },
+      }[why]
+    : null
   const url = `${await siteOrigin()}/join/${job.id}?c=${joinCode(job.id, today)}`
   // 현장에 붙인 QR 종이에도 어느 회사인지 (여러 회사가 같은 행사장에 있을 때 헷갈리지 않게)
   const company = await getSettings(job.company_id).catch(() => null)
@@ -91,9 +116,16 @@ export default async function EmergencyQrPage(props: PageProps<'/admin/jobs/[id]
             🏢 {company.company_name}
           </p>
         )}
-        <p className="text-sm text-sub">
-          {fmtDate(today)} {scheduleText(job)}
+        {/* ✏️ 정기 개선 2026-12-12 14:35: 오늘이 행사 날이 아니면 오늘 날짜 대신 이 행사의 날짜 (+ 아직 전이면 'D-n' 0.25초 톡 · 움직임 줄이기면 없음)
+            예전: <p className="text-sm text-sub">{fmtDate(today)} {scheduleText(job)}…</p> — 12/14 행사를 12/12에 열면 '12/12(토) 09:00~18:00'처럼 틀린 날로 보였음 */}
+        <p className="text-sm text-sub" data-qr-date>
+          {onDay ? fmtDate(today) : fmtDateRange(job.start_date, job.end_date)} {scheduleText(job)}
           {job.location_name && ` · ${job.location_name}`}
+          {why === 'future' && dLeft > 0 && (
+            <b className="ml-1.5 inline-block animate-pop rounded-full bg-brand-50 px-1.5 py-px text-xs font-bold whitespace-nowrap text-brand-700 [animation-duration:250ms] motion-reduce:animate-none" data-qr-dday>
+              D-{dLeft}
+            </b>
+          )}
         </p>
         {active ? (
           <>
@@ -108,6 +140,20 @@ export default async function EmergencyQrPage(props: PageProps<'/admin/jobs/[id]
               <PrintButton label="QR 인쇄" />
             </div>
           </>
+        ) : whyCard ? (
+          // ✏️ 정기 개선 2026-12-12 14:35: 이유별 안내 — 아이콘(0.25초 톡) · 굵은 한 줄 · 짧은 설명 · 다음에 할 일 버튼 하나 (예전: 아래 회색 한 줄만)
+          <div className="space-y-3 rounded-xl bg-bg px-4 py-6" data-qr-why={why}>
+            <span aria-hidden className={`mx-auto grid size-12 animate-pop place-items-center rounded-2xl text-2xl [animation-duration:250ms] motion-reduce:animate-none ${whyCard.tone}`}>
+              <Icon name={whyCard.icon} />
+            </span>
+            <div>
+              <p className="font-bold">{whyCard.title}</p>
+              <p className="mt-1 text-sm text-balance text-sub">{whyCard.sub}</p>
+            </div>
+            <Link href={whyCard.href} className={`${why === 'future' || why === 'draft' ? 'btn-primary' : 'btn-gray'} no-print w-full`} data-qr-next={why}>
+              {whyCard.label}
+            </Link>
+          </div>
         ) : (
           <p className="rounded-xl bg-bg px-4 py-6 text-sm text-sub">긴급 투입 QR은 행사 날(진행 중인 공고)에만 만들 수 있어요.</p>
         )}

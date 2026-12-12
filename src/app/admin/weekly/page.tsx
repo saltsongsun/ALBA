@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import LiveNumber from '@/components/LiveNumber'
+import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35
 import { byIds, db } from '@/lib/db'
 import { won } from '@/lib/format'
 import { requireAdmin } from '@/lib/session'
@@ -181,7 +182,9 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
         <a href="#weekly-jobs" className="card-link min-w-0 px-4 py-3" data-weekly-tile="labor">
           <p className="truncate text-xs font-semibold text-mute">예상 인건비 ›</p>
           {/* ✏️ 정기 개선 2026-11-29 00:36: 0원이면 흐리게 (꼭 필요한 숫자만 크게 · 없는 금액이 눈에 띄지 않게) */}
-          <p className={`truncate text-[22px] leading-tight font-extrabold tabular-nums transition-colors duration-200 ${labor + holidayWon === 0 ? 'text-mute' : ''}`} data-weekly-zero={labor + holidayWon === 0 || undefined}>
+          {/* ✏️ 정기 개선 2026-12-12 14:35: 100만 원이 넘으면 자릿수만큼 글자를 한 단계씩 작게 (360px에서 '1,014,800..'처럼 끝이 잘리던 것 · numFit)
+              예전: className={`truncate text-[22px] leading-tight …`} (늘 22px) */}
+          <p className={`truncate ${numFit(labor + holidayWon, 'tile')} leading-tight font-extrabold tabular-nums transition-colors duration-200 ${labor + holidayWon === 0 ? 'text-mute' : ''}`} data-weekly-zero={labor + holidayWon === 0 || undefined} data-num-fit>
             <LiveNumber value={labor + holidayWon} countUp />
             <span className="text-sm font-bold">원</span>
           </p>
@@ -189,7 +192,8 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
         <a href="#weekly-people" className="card-link min-w-0 px-4 py-3" data-weekly-tile="holiday">
           <p className="truncate text-xs font-semibold text-mute">주휴수당 · {holiday.length}명 ›</p>
           {/* ✏️ 정기 개선 2026-11-29 00:36: 주휴 대상이 없어 0원이면 초록 대신 흐리게 (받을 돈처럼 보이지 않게) */}
-          <p className={`truncate text-[22px] leading-tight font-extrabold tabular-nums transition-colors duration-200 ${holidayWon === 0 ? 'text-mute' : 'text-emerald-700'}`} data-weekly-zero={holidayWon === 0 || undefined}>
+          {/* ✏️ 정기 개선 2026-12-12 14:35: 위 칸과 같이 자릿수가 많으면 작게 (예전: 늘 text-[22px]) */}
+          <p className={`truncate ${numFit(holidayWon, 'tile')} leading-tight font-extrabold tabular-nums transition-colors duration-200 ${holidayWon === 0 ? 'text-mute' : 'text-emerald-700'}`} data-weekly-zero={holidayWon === 0 || undefined} data-num-fit>
             <LiveNumber value={holidayWon} countUp />
             <span className="text-sm font-bold">원</span>
           </p>
