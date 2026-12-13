@@ -5,8 +5,31 @@ import Icon, { type IconName } from '@/components/Icon'
 import { getUser } from '@/lib/session'
 // ✏️ 정기 개선 2026-11-29 18:36: 근무자·외주 업체 계정으로 열었을 때 '먼저 로그아웃' 안내 옆에 바로 로그아웃 (머리줄의 로그아웃과 같은 버튼)
 import LogoutButton from '@/components/LogoutButton'
+// ✏️ 정기 개선 2026-12-13 07:35: 이미 관리자로 로그인했으면 '지금 맡은 회사'를 보여 주고, 같은 번호·이름을 또 만들려 하면 그 회사로 바로 가게 (새로 추가)
+import { adminCompanies } from '@/lib/session'
+import { db } from '@/lib/db'
+import { CompanyLabel } from '@/components/CompanyMark'
 
 export const metadata: Metadata = { title: '회사로 시작하기' }
+
+/**
+ * ✏️ 정기 개선 2026-12-13 07:35: 내가 대표·관리자로 있는 회사 (새로 추가)
+ * 소속(company_members)된 운영 중인 회사만 — 최고 관리자 권한으로 들어갈 수 있는 남의 회사는 넣지 않음 (adminCompanies의 isSuper=false)
+ * 사업자등록번호는 숫자만 (내 회사 것만 · 같은 번호를 또 쓰면 '이미 맡고 있는 회사예요'로 알려 주려고)
+ */
+async function ownCompanies(userId: string): Promise<{ id: string; name: string; biz: string }[]> {
+  const mine = (await adminCompanies(userId, false)).filter((c) => c.role !== 'super')
+  if (!mine.length) return []
+  const { data } = await db()
+    .from('companies')
+    .select('id, business_no')
+    .in(
+      'id',
+      mine.map((c) => c.id),
+    )
+  const biz = new Map(((data ?? []) as { id: string; business_no: string | null }[]).map((r) => [r.id, (r.business_no ?? '').replace(/\D/g, '')]))
+  return mine.map((c) => ({ id: c.id, name: c.name, biz: biz.get(c.id) ?? '' }))
+}
 
 const POINTS: [IconName, string][] = [
   ['megaphone', '공고를 올리면 회원이 휴대폰으로 지원'],
@@ -26,6 +49,8 @@ export default async function StartPage(props: PageProps<'/start'>) {
   const code = typeof sp.code === 'string' ? sp.code.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 9) : ''
   const join = sp.tab === 'join' || !!code
   const signedIn = user?.role === 'admin'
+  // ✏️ 정기 개선 2026-12-13 07:35: 새 회사 등록 칸을 볼 때만 읽음 (못 읽으면 예전처럼 안내 없이)
+  const own = signedIn && user && !join ? await ownCompanies(user.id).catch(() => []) : []
   // 흰 바탕은 아래 따로 둔 막대가 옮겨 다녀서, 글자만 색이 바뀜 (정기 개선 2026-11-23 06:35)
   const tab = (on: boolean) =>
     `relative z-10 flex-1 rounded-xl py-2.5 text-center text-sm font-bold transition-colors duration-200 active:scale-[0.98] ${on ? 'text-ink' : 'text-mute'}`
@@ -100,7 +125,19 @@ export default async function StartPage(props: PageProps<'/start'>) {
                   <span className="block">회사 고르기로 바꿔 가며 써요.</span>
                 </p>
               )}
-              <CompanySignupForm signedIn={signedIn} />
+              {/* ✏️ 정기 개선 2026-12-13 07:35: 지금 맡은 회사 — 첫 글자 표시 + 부르는 이름 (3곳까지 · 나머지는 '외 n곳') · 0.25초 올라옴 (움직임 줄이기면 바로) (새로 추가) */}
+              {own.length > 0 && (
+                <div className="flex animate-[rise_0.25s_var(--ease-spring)_both] flex-wrap items-center gap-1.5 text-sm motion-reduce:animate-none" data-start-own={own.length}>
+                  <span className="shrink-0 text-xs font-semibold text-mute">지금 맡은 회사</span>
+                  {own.slice(0, 3).map((c) => (
+                    <span key={c.id} className="inline-flex min-w-0 max-w-[10rem] rounded-full border border-line bg-white py-1 pl-1 pr-2.5 font-semibold" data-start-own-chip>
+                      <CompanyLabel name={c.name} markClass="size-5 rounded-full text-[10px]" />
+                    </span>
+                  ))}
+                  {own.length > 3 && <span className="shrink-0 text-xs font-semibold text-sub">외 {own.length - 3}곳</span>}
+                </div>
+              )}
+              <CompanySignupForm signedIn={signedIn} own={own /* ✏️ 정기 개선 2026-12-13 07:35: 같은 번호·이름이면 그 회사로 가기 (예전: 없음) */} />
             </>
           )}
           <p className="hint" data-start-note>

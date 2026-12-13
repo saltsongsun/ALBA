@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRef, useState } from 'react'
 import { bizNoTaken } from '@/app/actions/company'
 import { isBizNo } from '@/lib/validate'
+import OwnCompanySwitch from './OwnCompanySwitch' // ✏️ 정기 개선 2026-12-13 07:35: 내 회사 번호면 그 회사로 가기 (새 부품)
 
 type State = 'empty' | 'typing' | 'ok' | 'bad'
 const stateOf = (v: string): State => {
@@ -35,6 +36,7 @@ export default function BizNoField({
   required,
   hint,
   checkTaken,
+  own,
 }: {
   id?: string
   /** 보내는 칸 이름 (회사·외주처: business_no · 외주 업체 회원·전문가: biz_no) */
@@ -44,21 +46,28 @@ export default function BizNoField({
   required?: boolean
   hint?: string
   checkTaken?: 'signup' | 'others' | 'super'
+  /** ✏️ 정기 개선 2026-12-13 07:35: 회사로 시작하기(로그인한 관리자) — 내가 대표·관리자로 있는 회사의 번호(숫자만). 같은 번호면 '합류' 대신 '이미 맡고 있는 회사예요 · 그 회사로 가기' (새로 추가) */
+  own?: { id: string; name: string; biz: string }[]
 }) {
   const [state, setState] = useState<State>(stateOf(defaultValue))
   const [count, setCount] = useState(defaultValue.replace(/\D/g, '').length)
+  const [digits, setDigits] = useState(defaultValue.replace(/\D/g, '')) // ✏️ 정기 개선 2026-12-13 07:35: 지금 친 숫자 (내 회사 번호인지 보려고 · 새로 추가)
   // 이미 쓰는 회사인지: 확인 중 · 새 회사 · 이미 있음 (마지막으로 친 번호의 답만 씀)
   const [taken, setTaken] = useState<null | 'checking' | 'free' | 'taken'>(null)
   const seq = useRef(0)
   const check = (v: string, next: State) => {
     const my = ++seq.current
     if (!checkTaken || next !== 'ok') return setTaken(null)
+    // ✏️ 정기 개선 2026-12-13 07:35: 내 회사 번호면 서버에 묻지 않음 (아래에 '이미 맡고 있는 회사예요'를 바로 보여 줌 · 새로 추가)
+    if (own?.some((c) => c.biz && c.biz === v.replace(/\D/g, ''))) return setTaken(null)
     setTaken('checking')
     bizNoTaken(v.replace(/\D/g, ''), checkTaken === 'others' ? 'others' : 'signup')
       .then((t) => seq.current === my && setTaken(t ? 'taken' : 'free'))
       .catch(() => seq.current === my && setTaken(null))
   }
   const isTaken = state === 'ok' && taken === 'taken'
+  // ✏️ 정기 개선 2026-12-13 07:35: 10자리가 맞고 내가 맡은 회사의 번호와 같음 (새로 추가)
+  const mine = state === 'ok' ? own?.find((c) => c.biz && c.biz === digits) : undefined
   return (
     <>
       <input
@@ -72,10 +81,11 @@ export default function BizNoField({
         defaultValue={defaultValue}
         required={required}
         aria-describedby={`${id}-check`}
-        aria-invalid={isTaken || undefined}
+        aria-invalid={isTaken || !!mine || undefined /* ✏️ 정기 개선 2026-12-13 07:35: 내 회사 번호도 (예전: isTaken만) */}
         data-biz={state}
         data-taken={isTaken ? '' : undefined}
-        data-missing={state === 'bad' || isTaken ? '' : undefined}
+        data-own={mine?.id /* ✏️ 정기 개선 2026-12-13 07:35: 새로 추가 */}
+        data-missing={state === 'bad' || isTaken || mine ? '' : undefined /* ✏️ 정기 개선 2026-12-13 07:35: 내 회사 번호도 (예전: bad·isTaken만) */}
         onInput={(e) => {
           const el = e.currentTarget
           // 커서 앞 숫자 개수를 기억했다가 줄표를 넣은 뒤 같은 자리로 (가운데를 고쳐도 끝으로 튀지 않게)
@@ -91,16 +101,23 @@ export default function BizNoField({
           const next = stateOf(v)
           setState(next)
           setCount(v.replace(/\D/g, '').length)
+          setDigits(v.replace(/\D/g, '')) // ✏️ 정기 개선 2026-12-13 07:35: 새로 추가
           check(v, next)
         }}
       />
       <p
         id={`${id}-check`}
         aria-live="polite"
-        data-biz-check={state === 'ok' ? (taken ?? 'ok') : state}
-        className={`hint mt-1 ${isTaken ? 'font-semibold text-amber-700' : state === 'ok' ? 'font-semibold text-emerald-700' : state === 'bad' ? 'font-semibold text-amber-700' : ''}`}
+        // ✏️ 정기 개선 2026-12-13 07:35: 내 회사 번호면 'own' · 주황 글씨 (예전: taken·ok·bad 등만)
+        data-biz-check={mine ? 'own' : state === 'ok' ? (taken ?? 'ok') : state}
+        className={`hint mt-1 ${isTaken || mine ? 'font-semibold text-amber-700' : state === 'ok' ? 'font-semibold text-emerald-700' : state === 'bad' ? 'font-semibold text-amber-700' : ''}`}
       >
-        {state === 'ok' ? (
+        {/* ✏️ 정기 개선 2026-12-13 07:35: 내가 이미 맡고 있는 회사 — '기존 회사에 합류'(이미 관리자라 할 일 없음) 대신 그 회사로 바로 가기 · 0.25초 톡 (움직임 줄이기면 바로) (새로 추가) */}
+        {mine ? (
+          <span key={mine.id} className="block animate-pop [animation-duration:250ms] motion-reduce:animate-none" data-biz-own={mine.id}>
+            이미 맡고 있는 회사예요 · <OwnCompanySwitch id={mine.id} name={mine.name} />
+          </span>
+        ) : state === 'ok' ? (
           taken === 'checking' ? (
             <span className="inline-flex items-center gap-1.5">
               <span className="size-3 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" aria-hidden />

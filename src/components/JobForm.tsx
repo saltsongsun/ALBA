@@ -15,6 +15,7 @@ import type { RecentJobValues } from '@/lib/recent-job'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 import UnsavedBar from './UnsavedBar'
 import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: 집결 칸으로 오면 가운데로·테두리 (기존 부품)
+import DateQuick from './DateQuick' // ✏️ 정기 개선 2026-12-13 07:35: 새 공고 — 날짜 빠른 고르기 칩 (새 부품)
 import { ChangePill, ChangePreview, changesOf, sendState } from './JobChangePreview' // ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 바뀐 내용·알림 받을 사람 미리 보기 (새 부품)
 
 // ✏️ 정기 개선 2026-12-09 14:35: gaps — 서식에 빠진 꼭 넣을 칸 이름 (근로·용역계약서만 · 서버가 계산) · 예전: gaps 없음
@@ -686,6 +687,12 @@ export default function JobForm({
           <Field label="종료일" hint={endBefore ? '시작일보다 빨라요' : ed ? `${fmtDate(ed)} · ${spanDays}일` : '하루짜리면 비워 두세요'} warn={endBefore}>
             <input type="date" name="end_date" className="input" defaultValue={job && job.end_date !== job.start_date ? job.end_date : ''} data-missing={endBefore ? '' : undefined} />
           </Field>
+          {/* ✏️ 정기 개선 2026-12-13 07:35: 새 공고만 — 날짜 칸 바로 아래 한 줄 전체에 '오늘·내일·토·일' + '하루·2일·3일' 칩 (넓은 화면은 맨 아래 줄) · 공고 수정에는 없음 (확정자가 있을 수 있어서) (새로 추가) */}
+          {isNew && (
+            <div className="col-span-2 sm:order-last sm:col-span-5">
+              <DateQuick sd={sd} ed={ed} onPick={put} />
+            </div>
+          )}
           <Field label="시작 시각 *">
             <input type="time" name="start_time" className="input" defaultValue={job?.start_time.slice(0, 5) ?? '09:00'} required />
           </Field>

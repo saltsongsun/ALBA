@@ -14,6 +14,7 @@ import { signupCompany } from '@/app/actions/company'
 import { joinCodeCompany, requestJoin } from '@/app/actions/team'
 // ✏️ 정기 개선 2026-12-03 19:36: 회사 코드 미리보기 '이미 관리자예요'에 짧은 회사 이름
 import { companyParts } from './CompanyMark'
+import OwnCompanySwitch, { OwnSwitchForm } from './OwnCompanySwitch' // ✏️ 정기 개선 2026-12-13 07:35: 회사로 시작하기 — 이미 맡은 회사면 그 회사로 가기 (새 부품)
 import { BANKS, PRIVACY_ITEMS, RRN_NOTICE, THIRD_PARTY_ITEMS, THIRD_PARTY_ITEMS_VENDOR } from '@/lib/privacy'
 import { PhotoField } from './PhotoUpload'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
@@ -957,10 +958,24 @@ function ManagerName({ ceo }: { ceo: string }) {
   )
 }
 
-export function CompanySignupForm({ signedIn }: { signedIn: boolean }) {
+/** ✏️ 정기 개선 2026-12-13 07:35: 회사 이름 비교용 — 법인 표시('주식회사'·㈜ 등)·띄어쓰기·영문 대소문자는 빼고 부르는 이름만 (새로 추가) */
+const nameKey = (s: string) => companyParts(s).core.replace(/\s+/g, '').toLowerCase()
+
+/**
+ * own: ✏️ 정기 개선 2026-12-13 07:35 — 로그인한 관리자가 대표·관리자로 있는 회사 (서버가 소속 회사만 줌 · 최고 관리자 권한으로 들어가는 남의 회사는 없음)
+ * 같은 이름을 쓰면 회사 이름 칸 아래 · 같은 사업자등록번호면 번호 칸 아래에 '그 회사로 가기' (막지는 않음 · 서버 규칙은 예전 그대로)
+ */
+export function CompanySignupForm({ signedIn, own = [] }: { signedIn: boolean; own?: { id: string; name: string; biz: string }[] }) {
   const [state, action] = useActionState(signupCompany, null)
   const [ceo, setCeo] = useState('')
+  // ✏️ 정기 개선 2026-12-13 07:35: 지금 쓴 회사 이름과 부르는 이름이 같은 내 회사 (2글자 이상일 때만 · 새로 추가)
+  const [coName, setCoName] = useState('')
+  const typed = nameKey(coName)
+  const nameHit = typed.length >= 2 ? own.find((c) => nameKey(c.name) === typed) : undefined
   return (
+    <>
+    {/* ✏️ 정기 개선 2026-12-13 07:35: '그 회사로 가기' 버튼이 보내는 빈 폼 (가입 칸과 따로 · 내 회사가 있을 때만 · 새로 추가) */}
+    {own.length > 0 && <OwnSwitchForm />}
     <form action={action} onReset={keepInputs} className="space-y-5">
       <Honeypot />
       <section className="card space-y-4">
@@ -971,14 +986,30 @@ export function CompanySignupForm({ signedIn }: { signedIn: boolean }) {
           <label className="label" htmlFor="company_name">
             회사 이름 (상호)
           </label>
-          <input id="company_name" name="company_name" className="input" autoComplete="organization" placeholder="예) 주식회사 해피이벤트" required />
+          {/* ✏️ 정기 개선 2026-12-13 07:35: onInput·data-own 추가 (예전: 칸만) */}
+          <input
+            id="company_name"
+            name="company_name"
+            className="input"
+            autoComplete="organization"
+            placeholder="예) 주식회사 해피이벤트"
+            required
+            onInput={own.length ? (e) => setCoName(e.currentTarget.value) : undefined}
+            data-own={nameHit?.id}
+          />
+          {/* ✏️ 정기 개선 2026-12-13 07:35: 이미 맡고 있는 회사와 부르는 이름이 같아요 — 주황 한 줄 + 그 회사로 가기 · 0.25초 톡 (움직임 줄이기면 바로) · 막지는 않음 (새로 추가) */}
+          {nameHit && (
+            <p key={nameHit.id} className="mt-1.5 animate-pop text-[13px] font-semibold text-amber-700 [animation-duration:250ms] motion-reduce:animate-none" role="status" data-own-name={nameHit.id}>
+              이미 맡고 있는 회사와 이름이 같아요 · <OwnCompanySwitch id={nameHit.id} name={nameHit.name} />
+            </p>
+          )}
         </div>
         <div>
           <label className="label" htmlFor="business_no">
             사업자등록번호
           </label>
           {/* 쓰는 대로 맞는 번호인지 바로 + 이미 해피워크를 쓰는 회사면 그 자리에서 '기존 회사에 합류'로 (다 쓰고 가입을 눌러서야 막히지 않게) */}
-          <BizNoField placeholder="숫자 10자리" required checkTaken="signup" hint="사업자등록증의 번호예요. 계약서·명세서에 들어가요." />
+          <BizNoField placeholder="숫자 10자리" required checkTaken="signup" hint="사업자등록증의 번호예요. 계약서·명세서에 들어가요." own={own /* ✏️ 정기 개선 2026-12-13 07:35: 내 회사 번호면 그 회사로 가기 (예전: 없음) */} />
         </div>
         <div>
           <label className="label" htmlFor="ceo_name">
@@ -1029,6 +1060,7 @@ export function CompanySignupForm({ signedIn }: { signedIn: boolean }) {
         </p>
       )}
     </form>
+    </>
   )
 }
 
