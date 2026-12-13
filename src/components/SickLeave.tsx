@@ -10,6 +10,7 @@ import { leaveSick, type ClockResult } from '@/app/actions/worker'
 import { skipSickToday } from '@/app/actions/worker' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 오늘 못 감
 import { INJURY_HELP, SICK_REASONS, type SickReason } from '@/lib/signals'
 import { sickChoice } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 고르는 칸 이름
+import { sickWord } from '@/lib/signals' // ✏️ 정기 개선 2026-12-13 21:35: '이미 알렸어요' 줄 — 새로 추가
 import { FormMessage, haptic } from './ui'
 
 export default function SickLeave({ attId }: { attId: string }) {
@@ -96,8 +97,22 @@ export default function SickLeave({ attId }: { attId: string }) {
  * 아파요/다쳤어요 → (남은 날이 있으면) '남은 날도 못 가요' → 누르면 오늘을 근무일에서 빼고 담당자에게 알림.
  * 남는 날이 없으면 '이 근무가 취소돼요'를 먼저 보여 줌 · 다쳤어요를 고르면 산재 안내 (0.25초 톡 · 움직임 줄이기면 없음)
  */
-export function SickDay({ appId, ahead, worked, today }: { appId: string; ahead: string[]; worked: boolean; today: string }) {
-  const [why, setWhy] = useState<SickReason | null>(null)
+// ✏️ 정기 개선 2026-12-13 21:35: hint 추가 — 오늘 다른 근무를 이미 아파서·다쳐서·사정으로 알렸으면 칸을 펼치고 같은 까닭을 골라 둠 + 어디에 알렸는지 한 줄
+//   (보내기는 근무자가 버튼을 눌러야 · 까닭은 바꿀 수 있음) · 예전: ({ appId, ahead, worked, today }) · 늘 접힘 · 까닭 안 고름
+export function SickDay({
+  appId,
+  ahead,
+  worked,
+  today,
+  hint,
+}: {
+  appId: string
+  ahead: string[]
+  worked: boolean
+  today: string
+  hint?: { reason: SickReason; left: boolean; byAdmin: boolean; where: string }
+}) {
+  const [why, setWhy] = useState<SickReason | null>(hint?.reason ?? null) // ✏️ 정기 개선 2026-12-13 21:35 — 예전: useState<SickReason | null>(null)
   const [rest, setRest] = useState(false)
   const [memo, setMemo] = useState('')
   const [res, setRes] = useState<ClockResult | null>(null)
@@ -117,7 +132,8 @@ export function SickDay({ appId, ahead, worked, today }: { appId: string; ahead:
     })
   }
   return (
-    <details className="group/sickday" data-sick-day>
+    // ✏️ 정기 개선 2026-12-13 21:35: hint가 있으면 처음부터 펼침 (data-sick-day-hint) — 예전: <details className="group/sickday" data-sick-day>
+    <details className="group/sickday" data-sick-day open={hint ? true : undefined} data-sick-day-hint={hint ? hint.reason : undefined}>
       <summary className="tap mx-auto flex w-fit cursor-pointer items-center gap-1 py-1 text-sm font-semibold text-sub before:hidden">
         {/* ✏️ 사용자 요청 2026-12-13 (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 오늘 못 가요 */}
         🤒 아프거나 사정이 있어 오늘 못 가요
@@ -126,6 +142,21 @@ export function SickDay({ appId, ahead, worked, today }: { appId: string; ahead:
         </span>
       </summary>
       <div className="mt-2 space-y-2.5 rounded-xl bg-bg p-3">
+        {/* ✏️ 정기 개선 2026-12-13 21:35 — 새로 추가: 어디에 이미 알렸는지 (다른 회사면 짧은 이름 · 같은 회사면 '다른 근무') · 0.25초 올라옴, 움직임 줄이기면 없음 */}
+        {hint && (
+          <p className="animate-rise rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 [animation-duration:250ms] motion-reduce:animate-none" data-sick-day-note>
+            <span className="font-semibold">
+              {hint.where ? <span data-sick-day-where>{hint.where}</span> : '다른 근무'}
+              {/* 먼저 귀가 / 내가 '오늘 못 가요' / 담당자가 대신 기록 */}
+              {hint.left
+                ? `에서 ${sickWord(hint.reason)} 먼저 귀가했어요`
+                : hint.byAdmin
+                  ? `${hint.where ? ' 담당자가' : '는 담당자가'} ${sickWord(hint.reason)} 쉬는 날로 기록했어요`
+                  : `에 ${sickWord(hint.reason)} 못 간다고 알렸어요`}
+            </span>
+            <span className="block text-sky-800">이 근무도 못 가면 아래 버튼을 눌러 주세요. 까닭은 같게 골라 뒀어요.</span>
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="못 가는 까닭">
           {SICK_REASONS.map((r) => (
             <button

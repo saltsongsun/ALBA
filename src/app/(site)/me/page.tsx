@@ -25,6 +25,7 @@ import { SickDay } from '@/components/SickLeave' // ✏️ 사용자 요청 2026
 import { parseSickDay, SICK_DAY_ACTION, type SickReason } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2)
 import { endedByAdmin, INJURY_HELP, sickOf } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13
 import { sickCare } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 개인 사정이면 몸조리 말 빼기
+import { sickWord } from '@/lib/signals' // ✏️ 정기 개선 2026-12-13 21:35: '오늘 근무를 뺐어요' 카드 — 새로 추가
 import { isDeleted } from '@/lib/deleted' // ✏️
 import AutoRefresh from '@/components/AutoRefresh'
 import { db, must } from '@/lib/db'
@@ -307,21 +308,57 @@ export default async function MePage(props: PageProps<'/me'>) {
   //   활동 기록 attendance.sickday 중 내 것 · 그 공고 회사가 남긴 것만 → '오늘은 내 근무일이 아니에요' 대신 '🤒 오늘은 아파서 쉬는 날이에요'
   //   오늘이 근무일에서 빠진 확정 근무가 있을 때만 읽음 · 읽기에 실패하면 예전 카드 그대로
   const sickToday = new Map<string, SickReason>()
-  if (todayApps.some((a) => a.available_dates && !a.available_dates.includes(today))) {
+  // ✏️ 정기 개선 2026-12-13 21:35 — 새로 추가: 오늘 이미 아파서·다쳐서·개인 사정으로 알린 근무 (가장 최근 하나 · 내 기록 · 그 공고 회사가 남긴 것만)
+  //   '오늘 못 가요'로 뺀 근무(하루짜리라 취소된 것도) 또는 '먼저 귀가'로 끝낸 근무 → 아직 시작 안 한 오늘 다른 근무의 '오늘 못 가요' 칸을 펼쳐 같은 까닭을 골라 둠
+  type SickHint = { reason: SickReason; jobId: string; companyId: string; company: string; left: boolean; byAdmin: boolean; at: string }
+  // 하루짜리라(또는 남은 날이 없어) 취소된 근무는 오늘 근무 목록에서 사라지므로 맨 위에 '오늘 근무를 뺐어요' 확인 카드 (최근 3건)
+  const sickGone: { jobId: string; title: string; company: string; reason: SickReason; byAdmin: boolean; at: string }[] = []
+  let sickHint: SickHint | null = null
+  for (const t of atts) {
+    const r = t.work_date === today && t.clock_out ? sickOf(t.note) : null
+    const mine = r ? apps.find((x) => x.job_id === t.job_id) : null
+    if (r && mine && (!sickHint || Date.parse(t.clock_out!) > Date.parse(sickHint.at))) sickHint = { reason: r, jobId: t.job_id, companyId: mine.job.company_id, company: mine.job.company?.company_name ?? '', left: true, byAdmin: endedByAdmin(t.note), at: t.clock_out! }
+  }
+  // 아직 시작 안 한 오늘 근무 ('오늘 못 가요' 칸이 보이는 근무와 같은 조건 · 기록 없이 시간이 다 지난 근무는 뺌)
+  const sickAhead = (a: AppWithJob) =>
+    !(a.available_dates && !a.available_dates.includes(today)) &&
+    !atts.some((t) => t.job_id === a.job_id && t.work_date === today) &&
+    openAtt?.job_id !== a.job_id &&
+    a.job.status !== 'cancelled' &&
+    a.job.start_date <= today &&
+    today <= a.job.end_date &&
+    new Date() < scheduledEnd(todayShift(a.job), today)
+  // ✏️ 정기 개선 2026-12-13 21:35: 아직 시작 안 한 오늘 근무가 있거나 오늘 취소된 근무가 있을 때도 읽음 · created_at·actor_id 추가 — 예전: 오늘이 근무일에서 빠진 근무가 있을 때만 · select('detail, company_id, target_user_id')
+  if (
+    todayApps.some((a) => a.available_dates && !a.available_dates.includes(today)) ||
+    todayApps.some(sickAhead) ||
+    apps.some((a) => a.status === 'cancelled' && a.job.start_date <= today && today <= a.job.end_date)
+  ) {
     try {
       const { data: sickRows } = await db()
         .from('audit_logs')
-        .select('detail, company_id, target_user_id')
+        .select('detail, company_id, target_user_id, created_at, actor_id')
         .eq('target_user_id', user.id)
         .eq('action', SICK_DAY_ACTION)
         .order('created_at', { ascending: false })
         .limit(50)
-      for (const r of (sickRows ?? []) as { detail: string | null; company_id: string | null; target_user_id: string | null }[]) {
+      for (const r of (sickRows ?? []) as { detail: string | null; company_id: string | null; target_user_id: string | null; created_at: string | null; actor_id: string | null }[]) {
         const p = parseSickDay(r.detail)
+        // ✏️ 정기 개선 2026-12-13 21:35 — 새로 추가: 가장 최근 '오늘 못 가요' 기록 (취소된 근무도 · 내 지원이고 그 공고 회사 기록일 때만)
+        if (p && r.target_user_id === user.id && p.days.includes(today) && r.created_at && (!sickHint || Date.parse(r.created_at) > Date.parse(sickHint.at))) {
+          const mine = apps.find((x) => x.job_id === p.jobId && x.job.company_id === r.company_id)
+          if (mine) sickHint = { reason: p.reason, jobId: p.jobId, companyId: mine.job.company_id, company: mine.job.company?.company_name ?? '', left: false, byAdmin: r.actor_id !== user.id, at: r.created_at }
+        }
+        if (p && r.target_user_id === user.id && p.days.includes(today) && sickGone.length < 3 && !sickGone.some((g) => g.jobId === p.jobId)) {
+          const gone = apps.find((x) => x.job_id === p.jobId && x.job.company_id === r.company_id && x.status === 'cancelled')
+          if (gone) sickGone.push({ jobId: p.jobId, title: gone.job.title, company: gone.job.company?.company_name ?? '', reason: p.reason, byAdmin: r.actor_id !== user.id, at: r.created_at ?? '' })
+        }
         if (!p || r.target_user_id !== user.id || !p.days.includes(today) || sickToday.has(p.jobId)) continue
         const own = todayApps.find((x) => x.job_id === p.jobId)
         if (own && own.job.company_id === r.company_id) sickToday.set(p.jobId, p.reason)
       }
+      // ✏️ 정기 개선 2026-12-13 21:35 — 새로 추가: '오늘 근무를 뺐어요' 카드는 최근 것 먼저 (읽어 온 순서에 기대지 않음)
+      sickGone.sort((x, y) => (Date.parse(y.at) || 0) - (Date.parse(x.at) || 0))
     } catch {}
   }
   // 출근 기록 없이 오늘 근무 시간이 다 지남 (도착 알림도 안 보냄) — 오늘 근무 카드에서 '시간이 지났어요'로 · 맨 아래로
@@ -1278,6 +1315,32 @@ export default async function MePage(props: PageProps<'/me'>) {
 
       <section id="today-work" className="scroll-mt-20">
         <h2 className="section-title">오늘의 {pro ? '일' : '근무'}</h2>
+        {/* ✏️ 정기 개선 2026-12-13 21:35 — 새로 추가: '오늘 못 가요'로 빼서 취소된 근무 (하루짜리 · 남은 날 없음)는 목록에서 사라지므로 여기서 확인
+            회사 짧은 이름 · 공고 제목 (최근 3건 · 내 지원 · 그 공고 회사 기록만) · 카드 0.25초 올라옴 + ✓ 톡, 움직임 줄이기면 없음 */}
+        {sickGone.length > 0 && (
+          <div className="mb-3 animate-rise space-y-1.5 rounded-xl bg-sky-50 px-4 py-3 [animation-duration:250ms] motion-reduce:animate-none" data-sick-gone={sickGone.length}>
+            <p className="flex items-center gap-1.5 font-bold text-sky-900">
+              <span
+                aria-hidden
+                className="grid size-5 shrink-0 animate-pop place-items-center rounded-full bg-sky-600 text-[11px] text-white [animation-delay:120ms] [animation-duration:250ms] motion-reduce:animate-none"
+              >
+                ✓
+              </span>
+              {sickWord(sickGone[0].reason)} 오늘 근무를 뺐어요
+            </p>
+            <ul className="space-y-0.5 text-sm text-sub">
+              {sickGone.map((g) => (
+                <li key={g.jobId} className="truncate" data-sick-gone-job={g.jobId}>
+                  <b className="font-semibold text-ink">{companyParts(g.company).core.trim()}</b> · {g.title}
+                </li>
+              ))}
+            </ul>
+            {sickGone.some((g) => g.reason === '다쳐서') && <p className="text-xs text-amber-800">🩹 {INJURY_HELP}</p>}
+            <p className="text-xs text-mute">
+              {sickGone.every((g) => g.byAdmin) ? '담당자가 기록했어요' : '담당자에게 알렸어요'} · 이 근무는 취소됐어요. {sickCare(sickGone[0].reason, '몸조리 잘 하세요. ')}결근으로 남지 않아요.
+            </p>
+          </div>
+        )}
         {todayApps.length === 0 ? (
           nextApp ? (
             // 오늘 근무가 없으면 다음 근무를 크게 (며칠 남았는지·시간·장소·길찾기)
@@ -1903,6 +1966,18 @@ export default async function MePage(props: PageProps<'/me'>) {
                       ahead={(a.available_dates?.length ? a.available_dates : dateList(job.start_date, job.end_date)).filter((d) => d > today).sort()}
                       worked={atts.some((t) => t.job_id === job.id && t.work_date < today)}
                       today={today}
+                      // ✏️ 정기 개선 2026-12-13 21:35 — 새로 추가: 오늘 다른 근무를 이미 아파서·다쳐서·사정으로 알렸으면 이 칸을 펼쳐 같은 까닭을 골라 둠 (누르는 건 근무자가)
+                      //   where: 다른 회사면 그 회사 짧은 이름 · 같은 회사면 '다른 근무' · 예전: 이 값 없음 (늘 접힌 칸, 까닭 안 고름)
+                      hint={
+                        sickHint && sickHint.jobId !== job.id && sickAhead(a)
+                          ? {
+                              reason: sickHint.reason,
+                              left: sickHint.left,
+                              byAdmin: sickHint.byAdmin,
+                              where: sickHint.companyId === job.company_id ? '' : companyParts(sickHint.company).core.trim(),
+                            }
+                          : undefined
+                      }
                     />
                   )}
                 </div>
