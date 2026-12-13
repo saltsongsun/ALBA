@@ -314,6 +314,8 @@ export default async function MePage(props: PageProps<'/me'>) {
   // 하루짜리라(또는 남은 날이 없어) 취소된 근무는 오늘 근무 목록에서 사라지므로 맨 위에 '오늘 근무를 뺐어요' 확인 카드 (최근 3건)
   const sickGone: { jobId: string; title: string; company: string; reason: SickReason; byAdmin: boolean; at: string }[] = []
   let sickHint: SickHint | null = null
+  // ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 아파서·다쳐서·사정으로 빠진 날 (이번 주 칸에 '쉼' · 내 지원이고 그 공고 회사 기록만 · 아래에서 읽은 기록 안에서만)
+  const sickRest = new Map<string, SickReason>()
   for (const t of atts) {
     const r = t.work_date === today && t.clock_out ? sickOf(t.note) : null
     const mine = r ? apps.find((x) => x.job_id === t.job_id) : null
@@ -344,6 +346,10 @@ export default async function MePage(props: PageProps<'/me'>) {
         .limit(50)
       for (const r of (sickRows ?? []) as { detail: string | null; company_id: string | null; target_user_id: string | null; created_at: string | null; actor_id: string | null }[]) {
         const p = parseSickDay(r.detail)
+        // ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 빠진 날 모으기 (최근 기록 먼저 읽으므로 이미 있으면 그대로 · 내 지원 · 그 공고 회사 기록만)
+        if (p && r.target_user_id === user.id && apps.some((x) => x.job_id === p.jobId && x.job.company_id === r.company_id)) {
+          for (const d of p.days) if (!sickRest.has(d)) sickRest.set(d, p.reason)
+        }
         // ✏️ 정기 개선 2026-12-13 21:35 — 새로 추가: 가장 최근 '오늘 못 가요' 기록 (취소된 근무도 · 내 지원이고 그 공고 회사 기록일 때만)
         if (p && r.target_user_id === user.id && p.days.includes(today) && r.created_at && (!sickHint || Date.parse(r.created_at) > Date.parse(sickHint.at))) {
           const mine = apps.find((x) => x.job_id === p.jobId && x.job.company_id === r.company_id)
@@ -426,9 +432,20 @@ export default async function MePage(props: PageProps<'/me'>) {
     )
   }
   // 근무 전날: '내일 갈게요' 한 번 → 담당자 화면에 출근 확인으로 모임 (전날 밤 전화 돌리는 일을 줄임)
+  // ✏️ 정기 개선 2026-12-14 01:35: 오늘 아파서·다쳐서·사정으로 쉬거나 먼저 귀가했으면 '다음 근무' 큰 카드(내일)의 이 줄 위에 한 줄 (새로 추가 · 나머지 그대로)
+  //   예전: <>…</> 없이 아래 p/form만 · 큰 카드일 때만 (아래 목록 카드는 '내일 근무도 있어요' 칸이 따로 가리킴)
   const comingRow = (a: AppWithJob) =>
-    firstDay(a) === tomorrow && a.job.status !== 'cancelled' &&
-    (comingSent.has(a.job_id) ? (
+    firstDay(a) === tomorrow && a.job.status !== 'cancelled' && (
+    <>
+    {sickHint && a.id === sickBigNext && (
+      <p className="mt-3 animate-pop rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 [animation-duration:250ms] motion-reduce:animate-none" data-coming-sick={sickHint.reason}>
+        <b className="font-semibold">
+          {sickWord(sickHint.reason)} 오늘 {sickHint.left ? '먼저 귀가했어요' : '쉬는 날이에요'}.
+        </b>{' '}
+        내일도 어려우면 오늘 미리 ‘못 가요’를 눌러 주세요.
+      </p>
+    )}
+    {comingSent.has(a.job_id) ? (
       <p id={a.id === comingFirst ? 'coming' : undefined} className="mt-3 flex scroll-mt-24 items-center justify-between gap-2 border-t border-line pt-2 text-sm" data-coming="done">
         <span className="flex min-w-0 items-center gap-1.5 font-semibold whitespace-nowrap text-emerald-700">
           <span aria-hidden className="grid size-5 shrink-0 animate-pop place-items-center rounded-full bg-emerald-600 text-[11px] leading-none font-bold text-white">
@@ -456,7 +473,9 @@ export default async function MePage(props: PageProps<'/me'>) {
           내일 갈게요
         </SubmitButton>
       </form>
-    ))
+    )}
+    </>
+    ) /* ✏️ 정기 개선 2026-12-14 01:35 — 예전: ))  (조각 <>…</>을 닫음) */
   // 문의함 안내의 '출근 확인하기' 버튼이 데려올 곳 (내일 근무가 여러 개면 첫 카드)
   const comingFirst = upcoming.find((x) => firstDay(x) === tomorrow && x.job.status !== 'cancelled')?.id ?? null
   const dLabel = (d: string) => {
@@ -499,6 +518,16 @@ export default async function MePage(props: PageProps<'/me'>) {
     }
     return best
   })()
+  // ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 오늘 아파서·다쳐서·사정으로 알렸거나 먼저 귀가했으면(sickHint) 내일 근무를 미리 보여 줌 (못 가면 오늘 알리게)
+  //   내 확정 근무 중 내일이 내 근무일인 것 (취소된 공고 빼고 · 고른 날이 있으면 그날만 · 그날 서로 동의한 시간 변경이 있으면 그 시작 시각) · 시작 순
+  //   오늘 근무가 없어 내일 근무가 '다음 근무' 큰 카드로 보이면 그 카드의 '내일 올 수 있나요?' 위에 한 줄을 더하고 아래 칸에서는 뺌 (같은 말 두 번 안 함)
+  const sickBigNext = todayApps.length === 0 && nextApp && firstDay(nextApp) === tomorrow ? nextApp.id : null
+  const sickTomorrow = sickHint
+    ? approved
+        .filter((a) => a.job.status !== 'cancelled' && a.id !== sickBigNext && (a.available_dates?.length ? a.available_dates : dateList(a.job.start_date, a.job.end_date)).includes(tomorrow))
+        .map((a) => ({ a, start: hhmm(shifts.find((x) => x.job_id === a.job_id && x.status === 'agreed' && x.work_date === tomorrow)?.start_time ?? a.job.start_time) }))
+        .sort((x, y) => x.start.localeCompare(y.start))
+    : []
   // 오늘 아직 할 근무가 남았는지 (그 근무 카드가 위에 있으니 '다음 근무' 줄은 안 보임) — 오늘 근무일이고, 종료 기록이 없고, 시간이 지나 버린 근무도 아님
   const todayLeft = (a: AppWithJob) =>
     todayApps.some(
@@ -771,6 +800,9 @@ export default async function MePage(props: PageProps<'/me'>) {
   // 이번 주 칸: 확정이 없는 날에 지원하고 기다리는 근무가 있으면 점선 (같은 날 또 지원하기 전에 한눈에 · 누르면 그 대기 카드로)
   const weekWait = week.map((d, i) => (weekWork[i].length ? [] : waitingLive.filter((a) => workDays(a).includes(d))))
   const weekWaitCount = weekWait.filter((w) => w.length > 0).length
+  // ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 이번 주 칸의 '쉼' — 아파서·다쳐서·사정으로 빠진 날 중 그날 확정·대기 근무가 하나도 없는 날 (내 기록 · 그 공고 회사 기록만)
+  const weekRest = week.map((d, i) => (weekWork[i].length || weekWait[i].length ? undefined : sickRest.get(d)))
+  const weekRestCount = weekRest.filter(Boolean).length
   const soonMs = Date.now() + 24 * 3600_000
   const waitingSection = waiting.length > 0 && (
     <section data-waiting={waitingFirst ? 'first' : 'below'}>
@@ -846,7 +878,8 @@ export default async function MePage(props: PageProps<'/me'>) {
       {/* 병아리 레벨 카드는 지금 할 일(시간 변경 답·연장 확인·서명·계좌·사진) 다음에 (재미용이라 할 일을 밀어내지 않게) */}
       {xp && <LevelCard s={xp} />}
 
-      {weekCount + weekWaitCount > 0 && (
+      {/* ✏️ 정기 개선 2026-12-14 01:35: 아파서 빠진 날만 있어도 보임 — 예전: weekCount + weekWaitCount > 0 */}
+      {weekCount + weekWaitCount + weekRestCount > 0 && (
         <section aria-label="이번 주 내 근무" data-week>
           <div className="mb-2 flex items-baseline justify-between">
             <h2 className="text-[15px] font-bold">이번 주 내 {pro ? '일' : '근무'}</h2>
@@ -854,6 +887,12 @@ export default async function MePage(props: PageProps<'/me'>) {
               {weekCount > 0 && `${weekCount}일`}
               {weekCount > 0 && weekWaitCount > 0 && ' · '}
               {weekWaitCount > 0 && <span className="text-sub">대기 {weekWaitCount}일</span>}
+              {/* ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 아파서 빠진 날 수 (하늘색 칸이 무슨 뜻인지) */}
+              {weekRestCount > 0 && (
+                <span className="text-sky-700" data-week-rest-count={weekRestCount}>
+                  {weekCount + weekWaitCount > 0 && ' · '}쉼 {weekRestCount}일
+                </span>
+              )}
               {/* ✏️ 정기 개선 2026-12-07 20:35: 주황 칸이 무슨 뜻인지 (이번 주에 겹치는 날이 있을 때만 · 예전: 없음) */}
               {week.some((d, i) => weekWork[i].length > 0 && clashDays.has(d)) && (
                 <span className="text-amber-600" data-week-clash-count>
@@ -870,7 +909,12 @@ export default async function MePage(props: PageProps<'/me'>) {
               const label = ['일', '월', '화', '수', '목', '금', '토'][dow]
               // ✏️ 정기 개선 2026-12-07 20:35: 확정된 근무끼리 시간이 겹치는 날은 주황 칸 → 누르면 위 '확정된 근무 시간이 겹쳐요' 칸으로 (예전: 근무 있는 날은 모두 파랑)
               const clash = w.length > 0 && clashDays.has(d)
-              const cls = clash
+              // ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 아파서·다쳐서·사정으로 빠진 날 (그날 근무·대기 없음) → 하늘색 칸 + 점 자리에 '쉼'
+              const rest = weekRest[i]
+              // ✏️ 정기 개선 2026-12-14 01:35: rest 칸 색 한 줄 더함 — 예전: 근무 없음 · 대기 없음이면 흰 칸
+              const cls = rest
+                ? 'bg-sky-50 text-sky-800 ring-1 ring-sky-200'
+                : clash
                 ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/30 active:scale-95'
                 : w.length
                 ? 'bg-brand-600 text-white shadow-sm shadow-brand-600/30 active:scale-95'
@@ -882,7 +926,12 @@ export default async function MePage(props: PageProps<'/me'>) {
                   <span className="text-[11px] leading-none font-semibold opacity-80">{i === 0 ? '오늘' : label}</span>
                   <span className="text-base leading-tight font-extrabold tabular-nums">{Number(d.slice(8))}</span>
                   {/* 근무 하나에 점 하나 (같은 날 두 회사 근무면 점 둘 · 3개까지) */}
-                  {weekCos.size > 1 && w.length > 0 ? (
+                  {/* ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 쉬는 날은 점 대신 '쉼' (점 자리 높이 그대로 · 읽어 주기에도 '쉼') — 예전: 바로 아래 줄부터 */}
+                  {rest ? (
+                    <span className="flex h-1.5 items-center text-[10px] leading-none font-extrabold" data-week-rest={rest}>
+                      쉼
+                    </span>
+                  ) : weekCos.size > 1 && w.length > 0 ? (
                     // ✏️ 정기 개선 2026-12-01 20:36: 여러 회사 주간 — 점 자리에 회사 첫 글자 (같은 날 두 회사면 둘 · 칸과 함께 톡)
                     <span aria-hidden className="flex h-1.5 items-center gap-0.5 text-[10px] leading-none font-extrabold" data-week-dots={w.length} data-week-co={weekInitials(w).join('')}>
                       {weekInitials(w).map((c) => (
@@ -922,7 +971,14 @@ export default async function MePage(props: PageProps<'/me'>) {
                       {inner}
                     </a>
                   ) : (
-                    <span className={`flex flex-col items-center gap-1 rounded-xl py-2 ${cls}`}>{inner}</span>
+                    // ✏️ 정기 개선 2026-12-14 01:35: 쉬는 날 칸도 다른 칸처럼 톡 (움직임 줄이기면 없음) — 예전: className={`flex flex-col items-center gap-1 rounded-xl py-2 ${cls}`}
+                    <span
+                      className={`flex flex-col items-center gap-1 rounded-xl py-2 ${cls} ${rest ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                      style={rest ? { animationDelay: `${i * 30}ms` } : undefined}
+                      data-week-rest-day={rest ? d : undefined}
+                    >
+                      {inner}
+                    </span>
                   )}
                 </li>
               )
@@ -1983,6 +2039,35 @@ export default async function MePage(props: PageProps<'/me'>) {
                 </div>
               )
             })}
+          </div>
+        )}
+        {/* ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 오늘 아파서·다쳐서·사정으로 쉬거나 먼저 귀가했으면 내일 근무를 여기서 미리 (오늘 근무 카드 아래 · 출퇴근 버튼을 밀어내지 않게)
+            시작 시각 · 회사 짧은 이름 · 공고 제목 (3건까지 · 줄을 누르면 공고) · '못 가요' → 공고의 '근무를 못 하게 됐어요' (여러 날이면 내일만 빼는 칸 · 위 '내일 올 수 있나요?'와 같은 곳)
+            · 0.25초 올라옴, 움직임 줄이기면 없음 · 내 확정 근무만 */}
+        {sickTomorrow.length > 0 && (
+          <div className="mt-3 animate-rise space-y-1 rounded-xl bg-white px-4 py-3 ring-1 ring-sky-200 [animation-duration:250ms] motion-reduce:animate-none" data-sick-tomorrow={sickTomorrow.length}>
+            <p className="flex items-center gap-1.5 text-sm font-bold text-sky-900">
+              <span aria-hidden>🗓</span>
+              내일 근무도 있어요
+              {sickTomorrow.length > 1 && <span className="font-semibold text-sky-700 tabular-nums">· {sickTomorrow.length}건</span>}
+            </p>
+            <ul className="divide-y divide-line">
+              {sickTomorrow.slice(0, 3).map(({ a, start }) => (
+                <li key={a.id} className="flex items-center gap-2 py-1" data-sick-tomorrow-job={a.job_id}>
+                  <Link href={`/jobs/${a.job_id}`} className="min-w-0 flex-1 truncate py-1.5 text-sm text-sub active:opacity-60">
+                    <b className="font-semibold text-ink tabular-nums">{start}</b> · <b className="font-semibold text-ink">{companyParts(a.job.company?.company_name ?? '').core.trim()}</b> · {a.job.title}
+                  </Link>
+                  <Link
+                    href={cantHref(a.job_id, a.job, a.available_dates, tomorrow, today)}
+                    className="btn-gray btn-sm min-h-10 shrink-0 px-3 whitespace-nowrap transition active:scale-95 motion-reduce:transition-none"
+                    data-sick-tomorrow-cant
+                  >
+                    못 가요
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-mute">내일도 어려우면 오늘 미리 알려 주세요. 담당자가 대신할 사람을 구할 수 있어요.</p>
           </div>
         )}
       </section>
