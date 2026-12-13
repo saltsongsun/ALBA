@@ -53,6 +53,8 @@ import { reliabilityFor, type Reliability } from '@/lib/reliability'
 import { StarAvg, scoresByUser } from '@/components/Stars'
 import { ageOn, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstDateTime, kstTime } from '@/lib/time'
 import { waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리는 사람은 '종료 안 누름'에서 뺌
+import { staffByDay } from '@/lib/staffing' // ✏️ 정기 개선 2026-12-14 04:35: '이날만 인원이 모자라요' — 새로 추가
+import { dateList } from '@/lib/time' // ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -417,8 +419,24 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // 이미 시작한 행사 (어제 이전 시작 · 오늘 시작 시각이 지남): '오늘 09:00 시작' 대신 '진행 중'
   const nowAt = Date.now()
   const begun = (j: { start_date: string; start_time: string }) => j.start_date < today || (j.start_date === today && kstAt(today, hhmm(j.start_time)).getTime() <= nowAt)
+  // ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가: 이날만 인원이 모자란 여러 날 행사 (위 '인원이 모자라요'에는 없는 공고만 · 모레까지 · 그날 근무가 끝나지 않은 날만)
+  //   확정 인원은 다 찼어도 날마다 근무하는 사람이 다를 수 있음 — 확정자가 근무일을 빼거나(아파서·다쳐서·개인 사정으로 그날만 쉼 포함) 처음부터 고른 날이 달라서
+  //   지원자 탭 날짜 칩과 같은 기준 (staffByDay · 근무 가능한 날을 고르지 않은 사람은 모든 날) · 공고마다 가장 이른 모자란 날 하나 (+ 외 n일) · 인원 미정 공고는 뺌
+  const dayShort = activeJobs.flatMap((j) => {
+    if (j.start_date === j.end_date || headcountTbd(j) || !(j.headcount > 0) || short.includes(j)) return []
+    const days = dateList(j.start_date, j.end_date).filter((d) => d >= today && d <= soon && !workOver(j, d))
+    if (!days.length) return []
+    const apps = (j.applications ?? []) as { status: string; available_dates?: string[] | null }[]
+    const pick = (st: string) => apps.filter((a) => a.status === st).map((a) => ({ available_dates: a.available_dates ?? null }))
+    const byDay = staffByDay(days, pick('approved'))
+    const waitDay = staffByDay(days, pick('applied'))
+    const gaps = days.filter((d) => byDay[d] < j.headcount)
+    if (!gaps.length) return []
+    return [{ j, d: gaps[0], n: byDay[gaps[0]], wait: waitDay[gaps[0]], more: gaps.length - 1 }]
+  })
   // 모자란 공고의 단톡방 모집 글 (공고 화면의 '문구 복사'와 같은 글 · 모집 중인 공고만)
-  const shortOrigin = short.some((j) => j.status === 'open') ? await siteOrigin() : ''
+  // ✏️ 정기 개선 2026-12-14 04:35: '|| dayShort.some(…)' 추가 (이날만 모자란 공고도 모집 글 복사 · 예전: short.some((j) => j.status === 'open') ? …)
+  const shortOrigin = short.some((j) => j.status === 'open') || dayShort.some((x) => x.j.status === 'open') ? await siteOrigin() : ''
   const todayJobs = activeJobs.filter((j) => j.start_date <= today && j.end_date >= today)
   const workingBy: Record<string, number> = {}
   for (const w of working) workingBy[w.job_id] = (workingBy[w.job_id] ?? 0) + 1
@@ -799,7 +817,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     ...admin.companies
       .filter((c) => c.id !== admin.companyId && joined.includes(c.id) && !otherTodo.some((o) => o.id === c.id))
       // ✏️ 정기 개선 2026-12-11 00:35: change · changeToday: 0 추가 (예전: … absent: 0, overEnd: 0, joined: true)
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, joined: true })),
+      // ✏️ 정기 개선 2026-12-14 04:35: sick: 0 추가 (예전: … change: 0, changeToday: 0, joined: true)
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -1479,7 +1498,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           <span className="font-semibold text-brand-700">
             <Icon name="building" />{' '}
             {/* ✏️ 정기 개선 2026-12-11 00:35: '|| c.change > 0' 추가 (일정 변경 안 읽음도 확인할 일) */}
-            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0)
+            {/* ✏️ 정기 개선 2026-12-14 04:35: '|| c.sick > 0' 추가 (오늘 쉼 · 먼저 귀가도 확인할 일 — 빈자리) */}
+            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0)
               ? '다른 회사에 확인할 일'
               : otherUnread.some((c) => c.n > 0)
                 ? '다른 회사에 새 문의'
@@ -1544,6 +1564,17 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     변경 안 읽음 <b className={c.changeToday > 0 ? 'text-rose-600' : 'text-amber-600'}>{c.change}</b>
                   </span>
                 )}
+                {/* ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가: 그 회사 오늘 행사에서 아파서·다쳐서·개인 사정으로 쉬거나 먼저 귀가한 사람 (같은 사람은 한 번 · 회사를 바꾸면 '오늘 진행 행사' 카드의 '오늘 쉼 · 먼저 귀가' 줄)
+                    빈자리를 채울지 볼 수 있게 · 쉼 색(하늘)은 근무자 '이번 주 쉼' 칸과 같음 · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻 */}
+                {c.sick > 0 && (
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap motion-reduce:animate-none"
+                    title={`오늘 아파서·다쳐서·개인 사정으로 쉬거나 먼저 귀가한 사람 ${c.sick}명`}
+                    data-other-sick={c.sick}
+                  >
+                    쉼 <b className="text-sky-700">{c.sick}</b>
+                  </span>
+                )}
                 {/* 내가 대표인 그 회사에 승인을 기다리는 관리자 가입 신청 (회사를 바꾸면 '관리자 가입 신청 · 승인해 주세요' 할 일 → 관리자 목록) — 정기 개선 2026-11-23 03:35 */}
                 {c.join > 0 && (
                   <span className="shrink-0 whitespace-nowrap" data-other-join>
@@ -1591,7 +1622,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     '미출근'이 보이면 오늘 행사가 있다는 뜻이라 줄임 (칩이 길어져 회사 이름이 잘리지 않게 · 정기 개선 2026-11-26 11:35)
                     ✏️ 정기 개선 2026-12-11 00:35: 오늘 근무 '변경 안 읽음'(빨강)이 보이면 '오늘 행사'도 줄임 · 내일 근무 '변경 안 읽음'만 있으면 '내일 행사'도 줄임 (같은 뜻이 겹침)
                     예전: {c.absent > 0 || c.overEnd > 0 ? null : c.today > 0 ? (…) : (c.tomorrow > 0 && (…))} */}
-                {c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 ? null : c.today > 0 ? (
+                {/* ✏️ 정기 개선 2026-12-14 04:35: '|| c.sick > 0' 추가 (오늘 '쉼'이 보이면 오늘 행사가 있다는 뜻이라 '오늘 행사'를 줄임 · 예전: c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 ? null : …) */}
+                {c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 || c.sick > 0 ? null : c.today > 0 ? (
                   <span className="shrink-0 whitespace-nowrap" data-other-today>
                     오늘 행사 <b className="text-emerald-600">{c.today}</b>
                   </span>
@@ -1749,6 +1781,74 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     {/* 단톡방에 올릴 모집 글을 공고 화면까지 가지 않고 바로 복사 (링크 포함) */}
                     {j.status === 'open' && (
                       <span data-short-copy className="contents">
+                        <CopyButton text={recruitText(j, `${shortOrigin}/jobs/${j.id}`, settings.company_name)} label="모집 글 복사" className="chip h-8" />
+                      </span>
+                    )}
+                    {j.status === 'closed' && (
+                      <form action={setJobStatus.bind(null, j.id, 'open')}>
+                        <SubmitButton className="chip h-8" pendingText="여는 중…">
+                          모집 다시 열기
+                        </SubmitButton>
+                      </form>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+      {/* ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가: 여러 날 행사에서 이날만 인원이 모자란 날 (확정 인원은 다 찼지만 그날 근무하는 사람이 모자람)
+          확정자가 근무일을 빼거나 아파서·다쳐서·개인 사정으로 그날만 쉬면 위 '인원이 모자라요'에는 안 보여서 빈자리를 놓치던 것
+          공고마다 한 줄: 가장 이른 모자란 날 · 그날 칸 막대(확정 진한 칸 · 그날 대기 연한 칸) · 누르면 지원자 탭에서 그날 가능한 사람만
+          카드는 0.25초 톡 · 날 표시는 살짝 늦게 톡 (움직임 줄이기면 끔) · 위 카드와 같은 모양 (주황 점 = 하루만) */}
+      {dayShort.length > 0 && (
+        <section className="card animate-[pop_0.25s_var(--ease-spring)_both] space-y-1 motion-reduce:animate-none" data-day-short={dayShort.length}>
+          <h2 className="flex items-center gap-2 font-bold">
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-amber-500" /> 이날만 인원이 모자라요
+          </h2>
+          <ul className="divide-y divide-line">
+            {dayShort.map(({ j, d, n, wait, more }) => {
+              const gap = j.headcount - n
+              const when = d === today ? '오늘' : d === tomorrow ? '내일' : fmtDate(d)
+              const href = `/admin/jobs/${j.id}?tab=apps&day=${d}`
+              return (
+                <li key={j.id} className="space-y-1.5 py-2.5" data-day-short-job={j.id} data-day-short-date={d}>
+                  <div className="flex items-center gap-2">
+                    <Link href={href} className="min-w-0 flex-1 truncate font-semibold">
+                      {j.title}
+                    </Link>
+                    <span className="shrink-0 text-sm font-bold whitespace-nowrap text-rose-600" data-day-short-gap={gap}>
+                      <span className="mr-1 inline-block animate-[pop_0.25s_var(--ease-spring)_0.15s_both] rounded-md bg-amber-50 px-1.5 text-xs text-amber-800 ring-1 ring-amber-200 motion-reduce:animate-none" data-day-short-when>
+                        {when}
+                      </span>
+                      {gap}명 부족
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2" data-day-short-bar>
+                    <SlotBar value={n} max={j.headcount} pending={wait} className="min-w-0 flex-1" />
+                    {wait > 0 && (
+                      <span className={`shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap text-[11px] font-semibold motion-reduce:animate-none ${wait >= gap ? 'text-emerald-700' : 'text-sub'}`} data-day-short-cover={wait >= gap ? 'full' : gap - wait}>
+                        {wait >= gap ? '✓ 그날 대기로 채워요' : `대기 다 확정해도 ${gap - wait}명 부족`}
+                      </span>
+                    )}
+                  </div>
+                  {/* 대기가 없으면 '그날 대기 0명'은 뺌 (360px에서 '· 외 n일'이 두 줄로 끊기지 않게 · 숫자 0은 막대와 버튼이 이미 말해 줌) */}
+                  <p className="text-xs text-sub">
+                    {fmtDate(d)} {hhmm(j.start_time)} 시작 · 이날 확정 {n}/{j.headcount}명{wait > 0 && ` · 그날 대기 ${wait}명`}
+                    {more > 0 && (
+                      <span className="whitespace-nowrap" data-day-short-more={more}>
+                        {' '}
+                        · 외 {more}일
+                      </span>
+                    )}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Link href={wait > 0 ? href : `/admin/jobs/${j.id}?tab=apps`} className="chip-primary h-8" data-day-short-go>
+                      {wait > 0 ? `그날 대기 ${wait}명 보기` : '예전 근무자에게 알리기'}
+                    </Link>
+                    {j.status === 'open' && (
+                      <span data-day-short-copy className="contents">
                         <CopyButton text={recruitText(j, `${shortOrigin}/jobs/${j.id}`, settings.company_name)} label="모집 글 복사" className="chip h-8" />
                       </span>
                     )}
