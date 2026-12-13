@@ -20,6 +20,10 @@ import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { askToText, latestAsks, waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 한 장만 · ✏️ 정기 개선 2026-12-12 21:35: askToText·waitingAsk 추가 (예전: latestAsks만)
 import { ClockPanel, FixRequest, ForgotClockOut, FullTimeRequest, LateNotice, StartCountdown, UndoClockOut, type Seen } from '@/components/worker' // ✏️ 사용자 요청 2026-12-12: UndoClockOut 추가 (예전: UndoClockOut 없음)
 import { UNDO_OUT_MIN } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12
+import SickLeave from '@/components/SickLeave' // ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 가요
+import { SickDay } from '@/components/SickLeave' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 오늘 못 가요
+import { parseSickDay, SICK_DAY_ACTION, type SickReason } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2)
+import { endedByAdmin, INJURY_HELP, sickOf } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13
 import { isDeleted } from '@/lib/deleted' // ✏️
 import AutoRefresh from '@/components/AutoRefresh'
 import { db, must } from '@/lib/db'
@@ -298,6 +302,27 @@ export default async function MePage(props: PageProps<'/me'>) {
   const todayApps = approved.filter(
     (a) => (a.job.start_date <= today && a.job.end_date >= today) || openAtt?.job_id === a.job_id,
   )
+  // ✏️ 사용자 요청 2026-12-13 (2) "근무 상태 전환과 / 첫날은 왔는데 둘째날에는 아파서 못온경우도": 오늘 아파서·다쳐서 쉬는 근무 (새로 추가)
+  //   활동 기록 attendance.sickday 중 내 것 · 그 공고 회사가 남긴 것만 → '오늘은 내 근무일이 아니에요' 대신 '🤒 오늘은 아파서 쉬는 날이에요'
+  //   오늘이 근무일에서 빠진 확정 근무가 있을 때만 읽음 · 읽기에 실패하면 예전 카드 그대로
+  const sickToday = new Map<string, SickReason>()
+  if (todayApps.some((a) => a.available_dates && !a.available_dates.includes(today))) {
+    try {
+      const { data: sickRows } = await db()
+        .from('audit_logs')
+        .select('detail, company_id, target_user_id')
+        .eq('target_user_id', user.id)
+        .eq('action', SICK_DAY_ACTION)
+        .order('created_at', { ascending: false })
+        .limit(50)
+      for (const r of (sickRows ?? []) as { detail: string | null; company_id: string | null; target_user_id: string | null }[]) {
+        const p = parseSickDay(r.detail)
+        if (!p || r.target_user_id !== user.id || !p.days.includes(today) || sickToday.has(p.jobId)) continue
+        const own = todayApps.find((x) => x.job_id === p.jobId)
+        if (own && own.job.company_id === r.company_id) sickToday.set(p.jobId, p.reason)
+      }
+    } catch {}
+  }
   // 출근 기록 없이 오늘 근무 시간이 다 지남 (도착 알림도 안 보냄) — 오늘 근무 카드에서 '시간이 지났어요'로 · 맨 아래로
   const overNoRecord = (a: AppWithJob) =>
     openAtt?.job_id !== a.job_id &&
@@ -1522,7 +1547,21 @@ export default async function MePage(props: PageProps<'/me'>) {
                     })()}
                   </div>
                   <ContractNote job={job} received={a.contract_received_at} />
-                  {notChosen && !todayAtt && !open ? (
+                  {notChosen && !todayAtt && !open && sickToday.has(job.id) ? (
+                    // ✏️ 사용자 요청 2026-12-13 (2): 오늘 아파서·다쳐서 쉬는 날로 바뀐 근무 — 상태를 바로 알 수 있게 (새로 추가 · 예전: 아래 '오늘은 내 근무일이 아니에요' 카드)
+                    <div className="animate-rise space-y-2 rounded-xl bg-sky-50 px-4 py-3 [animation-duration:250ms] motion-reduce:animate-none" data-today-sick={sickToday.get(job.id)}>
+                      <p className="font-bold text-sky-900">{sickToday.get(job.id) === '다쳐서' ? '🩹 오늘은 다쳐서 쉬는 날이에요' : '🤒 오늘은 아파서 쉬는 날이에요'}</p>
+                      <p className="text-sm text-sub">
+                        담당자에게 알렸어요 ·{' '}
+                        {(() => {
+                          const next = a.available_dates!.filter((d) => d > today).sort()[0]
+                          return next ? `다음 근무일은 ${fmtDate(next)}이에요.` : '이 행사에서 남은 근무일이 없어요.'
+                        })()}
+                      </p>
+                      {sickToday.get(job.id) === '다쳐서' && <p className="text-xs text-amber-800">🩹 {INJURY_HELP}</p>}
+                      <p className="text-xs text-mute">몸조리 잘 하세요. 쉬는 날은 결근으로 남지 않아요.</p>
+                    </div>
+                  ) : notChosen && !todayAtt && !open ? (
                     // 오늘은 내 근무일이 아님 (지원할 때 고르지 않았거나 '이날은 못 가요'로 뺀 날): 근무 시작은 접어 둠
                     <div className="space-y-2 rounded-xl bg-bg px-4 py-3">
                       <p className="font-bold">🗓️ 오늘은 내 근무일이 아니에요</p>
@@ -1571,6 +1610,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           return c ? askToText(c) : null
                         })()}
                       />
+                      {/* ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어": 근무 중 '아파서·다쳐서 먼저 가야 하나요?' (작게 접힌 칸 · 누르면 지금 종료 + 담당자에게 알림) — 예전: 없음 */}
+                      <SickLeave attId={open.id} />
                       {docsLeft > 0 && (
                         <Link
                           id={signAnchorJob === job.id ? 'sign-docs' : undefined}
@@ -1653,6 +1694,15 @@ export default async function MePage(props: PageProps<'/me'>) {
                             오늘 약 <LiveNumber value={calcDay(job, todayAtt).gross} countUp />원 <span className="text-xs font-semibold text-mute">세전</span>
                           </p>
                         )}
+                        {/* ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가한 날이면 한마디 (담당자가 대신 기록했는지 · 다쳤으면 산재 안내) · 0.25초 톡 (움직임 줄이기면 없음) — 예전: 없음 */}
+                        {sickOf(todayAtt.note) && (
+                          <div className="mt-2 animate-pop space-y-1 [animation-duration:250ms] motion-reduce:animate-none" data-done-sick>
+                            <p className="text-sm font-semibold text-sky-700">
+                              🤒 {endedByAdmin(todayAtt.note) ? '담당자가 먼저 귀가로 기록했어요' : '담당자에게 알렸어요'} · 몸조리 잘 하세요
+                            </p>
+                            {sickOf(todayAtt.note) === '다쳐서' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">🩹 {INJURY_HELP}</p>}
+                          </div>
+                        )}
                       </div>
                       {/* ✏️ 사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게": 근무 종료를 누르고 10분 안이면 '잘못 눌렀어요 · 다시 근무 중으로'
                           (지급 전 · 담당자가 퇴근 시각을 안 고침 · 행사가 아직 진행 중일 때만 · 시간이 지나면 사라지고 아래 '기록 정정 요청'으로) — 예전: 없음 */}
@@ -1660,7 +1710,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         !todayAtt.adj_out &&
                         (job.status === 'open' || job.status === 'closed') &&
                         Date.parse(todayAtt.clock_out) <= Date.now() + 60_000 && // ✏️ 사용자 요청 2026-12-12: 담당자가 미리 넣은 앞으로의 퇴근 시각이면 안 보임 (근무자가 누른 게 아님)
-                        Date.now() - Date.parse(todayAtt.clock_out) < UNDO_OUT_MIN * 60_000 && (
+                        Date.now() - Date.parse(todayAtt.clock_out) < UNDO_OUT_MIN * 60_000 &&
+                        !endedByAdmin(todayAtt.note) && ( // ✏️ 사용자 요청 2026-12-13: 담당자가 끝낸 기록(귀가 조치 · 먼저 귀가 대신 기록)이면 안 보임
                           <UndoClockOut attendanceId={todayAtt.id} outAt={todayAtt.clock_out} serverNow={Date.now()} />
                         )}
                       {/* ✏️ 근무는 끝났는데 서명 안 한 서류가 남음: 완료 요약은 그대로 두고 바로 아래 한 줄 (근무 전 안내가 완료 화면을 가리지 않게 · 정기 개선 2026-11-26 21:35) */}
@@ -1837,6 +1888,16 @@ export default async function MePage(props: PageProps<'/me'>) {
                       started={Date.now() > kstAt(today, job.start_time).getTime()}
                       // 시작 뒤에 확정된 사람: 확정 알림이 '도착 시간 알리기'를 가리키므로 눈에 띄게
                       stress={!!a.decided_at && Date.parse(a.decided_at) > kstAt(today, job.start_time).getTime()}
+                    />
+                  )}
+                  {/* ✏️ 사용자 요청 2026-12-13 (2) "첫날은 왔는데 둘째날에는 아파서 못온경우도": 출근 전 · 오늘이 내 근무일 → '아파서·다쳐서 오늘 못 가요' 접힌 칸 (새로 추가)
+                      오늘을 근무일에서 빼고 담당자에게 알림 · 마지막 날이어도 됨 (이미 일한 날은 그대로) */}
+                  {!todayAtt && !open && !notChosen && job.status !== 'cancelled' && job.start_date <= today && today <= job.end_date && (
+                    <SickDay
+                      appId={a.id}
+                      ahead={(a.available_dates?.length ? a.available_dates : dateList(job.start_date, job.end_date)).filter((d) => d > today).sort()}
+                      worked={atts.some((t) => t.job_id === job.id && t.work_date < today)}
+                      today={today}
                     />
                   )}
                 </div>

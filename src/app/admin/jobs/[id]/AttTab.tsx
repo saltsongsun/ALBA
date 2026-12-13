@@ -2,6 +2,10 @@ import Icon from '@/components/Icon'
 import Link from 'next/link'
 // ✏️ 사용자 요청 2026-12-12: reopenAttendance 더함 (잘못 누른 근무 종료 → 다시 근무 중) · 예전: reopenAttendance 없음
 import { addAttendance, answerShiftByAdmin, approveArrival, bulkAdjustTimes, bulkClockIn, bulkClockOut, bulkClockOutPicked, dismissWorker, confirmDay, decideFix, decideFullTimeAll, decideOvertime, deleteAttendance, nudgeWorkers, rateQuick, reopenAttendance, saveAttendance } from '@/app/actions/admin'
+import { sickLeaveByAdmin } from '@/app/actions/admin' // ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가 (담당자가 대신 기록)
+import { INJURY_HELP, SICK_REASONS, sickOf } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13
+import { sickDayByAdmin } from '@/app/actions/admin' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 못 온 날 → 쉼으로
+import { parseSickDay, SICK_DAY_ACTION, sickWord, type SickReason } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2)
 import { PositionInput, QuickRate } from '@/components/admin'
 import AutoRefresh from '@/components/AutoRefresh'
 import BulkAdjust from '@/components/BulkAdjust'
@@ -112,6 +116,26 @@ export default async function AttTab({
       : Promise.resolve([] as { user_id: string }[]),
   ])
   const unsigned = new Set(unsignedRows.map((d) => d.user_id))
+  // ✏️ 사용자 요청 2026-12-13 (2) "근무 상태 전환과 / 첫날은 왔는데 둘째날에는 아파서 못온경우도": 이날 아파서·다쳐서 쉬는 사람 (새로 추가)
+  //   활동 기록 attendance.sickday (이 회사 · 이 공고 · 이날) — 근무일에서 빠져 명단에는 없지만 '🤒 아파서 쉼'으로 따로 보여 줌 · 읽기에 실패하면 없음
+  const sickOn = new Map<string, SickReason>()
+  {
+    const rows = await db()
+      .from('audit_logs')
+      .select('target_user_id, detail, company_id')
+      .eq('company_id', job.company_id)
+      .eq('action', SICK_DAY_ACTION)
+      .like('detail', `${job.id} %`)
+      .order('created_at', { ascending: false })
+      .limit(500)
+      .then((r) => (r.data ?? []) as { target_user_id: string | null; detail: string | null; company_id: string | null }[], () => [])
+    for (const r of rows) {
+      const p = parseSickDay(r.detail)
+      // 받은 뒤에도 회사·공고·날짜를 다시 확인 (같은 사람은 가장 최근 것)
+      if (!p || !r.target_user_id || r.company_id !== job.company_id || p.jobId !== job.id || !p.days.includes(date) || sickOn.has(r.target_user_id)) continue
+      sickOn.set(r.target_user_id, p.reason)
+    }
+  }
   // 근무시간 변경 요청과 동의 (이날 것 + 전체 일정): 사람마다 가장 최근 것
   const changes = changeRows
     .filter((c) => (c.work_date === date || c.work_date === null) && c.status !== 'superseded')
@@ -170,6 +194,18 @@ export default async function AttTab({
   ].filter((v, i, arr) => arr.indexOf(v) === i)
   const notScheduled = apps.filter((a) => !roster.includes(a.user_id))
   const absent = roster.filter((u) => !byUser.has(u))
+  // ✏️ 사용자 요청 2026-12-13 (2): 이날 아파서·다쳐서 쉬는 사람 (명단 밖 · 근무일에서 빠짐) · 먼저 귀가한 사람 (종료 기록 메모) — 새로 추가
+  const sickRest = [...sickOn.keys()].filter((u) => !roster.includes(u))
+  const sickLeft = dayAtts.filter((a) => a.clock_out && sickOf(a.note)).length
+  // 확정이 취소돼 명단(users)에 없는 사람은 이름만 따로 읽음 (이 공고에 지원했던 사람만 · 활동 기록이 이 회사 것일 때만 여기 옴)
+  const sickNames = new Map<string, string>(sickRest.map((u) => [u, users.get(u)?.name ?? ''] as const))
+  const nameless = sickRest.filter((u) => !sickNames.get(u))
+  if (nameless.length) {
+    const { data: who } = await db().from('applications').select('user_id, company_id, user:users(name)').eq('job_id', job.id).eq('company_id', job.company_id).in('user_id', nameless)
+    for (const w of (who ?? []) as unknown as { user_id: string; company_id: string; user: { name: string } | null }[]) {
+      if (w.company_id === job.company_id && w.user?.name) sickNames.set(w.user_id, w.user.name)
+    }
+  }
   const nudgeable = absent.filter((u) => !lateOf.has(u) && !arriveOf.has(u)).length
   const today = kstDate()
   // ✏️ 사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게": '다시 근무 중으로' 되돌릴 수 있는 기록 (서버 reopenAttendance와 같은 기준 —
@@ -215,7 +251,8 @@ export default async function AttTab({
   const statusText = (() => {
     const absentWord = notYet ? '출근 전' : dayOver ? '기록 없음' : '미출근'
     const head = `[${job.title}] ${fmtDate(date)}${date === today ? ` ${kstTime(new Date().toISOString())}` : ''} 출근 현황`
-    const nums = `확정 ${roster.length}명 · 근무 중 ${working} · 퇴근 ${done} · ${absentWord} ${absent.length}${lateN ? ` · 지각 ${lateN}` : ''}`
+    // ✏️ 사용자 요청 2026-12-13 (2): 끝에 '· 먼저 귀가 n · 아파서 쉼 n' (있을 때만) — 예전: 지각까지만
+    const nums = `확정 ${roster.length}명 · 근무 중 ${working} · 퇴근 ${done} · ${absentWord} ${absent.length}${lateN ? ` · 지각 ${lateN}` : ''}${sickLeft ? ` · 먼저 귀가 ${sickLeft}` : ''}${sickRest.length ? ` · 아파서 쉼 ${sickRest.length}` : ''}`
     const groups = positions.length ? [...positions, ...(roster.some((u) => !posOf(u)) ? [''] : [])] : []
     const byGroup = groups.map((p) => {
       const g = roster.filter((u) => posOf(u) === p)
@@ -507,6 +544,17 @@ export default async function AttTab({
                   )}
                   {late > 0 && <b className="ml-1.5 whitespace-nowrap text-amber-700">· 늦음 알림 {late}</b>}
                   {ask > 0 && <b className="ml-1.5 whitespace-nowrap text-brand-700">· 출근 요청 {ask}</b>}
+                  {/* ✏️ 사용자 요청 2026-12-13 (2): 먼저 귀가 · 아파서 쉼 (있을 때만 · 아래 '아파서 쉼' 줄로) — 새로 추가 */}
+                  {sickLeft > 0 && (
+                    <b className="ml-1.5 whitespace-nowrap text-sky-700" data-att-sick-count="left">
+                      · 🤒 먼저 귀가 {sickLeft}
+                    </b>
+                  )}
+                  {sickRest.length > 0 && (
+                    <a href="#sick-rest" className="tap ml-1.5 inline-block whitespace-nowrap font-bold text-sky-700 underline-offset-2 hover:underline" data-att-sick-count="rest">
+                      · 🤒 아파서 쉼 {sickRest.length}
+                    </a>
+                  )}
                 </>
               )
             })()}
@@ -920,6 +968,12 @@ export default async function AttTab({
                       {(far(a.in_distance_m) || far(a.out_distance_m)) && <span className="badge bg-rose-50 text-rose-600">위치 벗어남</span>}
                       {a.paid && <span className="badge bg-emerald-50 text-emerald-700">지급</span>}
                       {a.note?.startsWith(DISMISS_NOTE) && <span className="badge bg-rose-600 text-white">{a.note.split(' · ')[0]}</span>}
+                      {/* ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가한 기록 (끝난 기록만 · 신뢰도에 안 들어감) — 예전: 없음 */}
+                      {a.clock_out && sickOf(a.note) && (
+                        <span className={`badge ${sickOf(a.note) === '다쳐서' ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-700'}`} title={a.note ?? ''} data-att-sick-badge>
+                          {sickOf(a.note) === '다쳐서' ? '🩹 다쳐서 귀가' : '🤒 아파서 귀가'}
+                        </span>
+                      )}
                       {/* ✏️ 사용자 요청 2026-12-12: 근무 종료를 되돌린 적이 있는 기록 (담당자 '다시 근무 중으로' 또는 근무자 10분 안 되돌리기 · 메모에 남은 말로) — 예전: 없음 */}
                       {wasUndone(a.note) && (
                         <span className="badge bg-gray-100 text-sub" title={a.note ?? ''} data-att-undone>
@@ -1081,6 +1135,62 @@ export default async function AttTab({
                     </span>
                   </div>
 
+                  {/* ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어" (새로 추가 · 예전: 없음 — 귀가 조치(불성실)만 있었음):
+                      근무자가 아파서 앱을 누르기 어렵거나 이미 집에 갔을 때 담당자가 대신 '근무 종료' 기록 (지금 · n분 전 · 직접 고른 시각)
+                      · 그 시각까지 일한 시간 급여는 그대로 · 신뢰도에 안 들어감 · 근무자에게 '몸조리 잘 하세요' 안내 · 다쳐서를 고르면 산재 안내 (0.25초 톡 · 움직임 줄이기면 없음) */}
+                  {a && !a.clock_out && (
+                    <details className="mt-3 border-t border-line pt-2.5" data-att-sick-fold>
+                      <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sick>
+                        🤒 아파서·다쳐서 먼저 귀가
+                      </summary>
+                      <form action={sickLeaveByAdmin.bind(null, a.id)} className="group/sick mt-2 space-y-2.5">
+                        <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="먼저 귀가한 사유">
+                          {SICK_REASONS.map((r, i) => (
+                            <label
+                              key={r}
+                              className="cursor-pointer rounded-xl bg-white px-3 py-2 text-center text-sm font-semibold text-sub ring-1 ring-line transition-colors duration-150 has-checked:bg-sky-600 has-checked:text-white has-checked:ring-sky-600 motion-reduce:transition-none"
+                            >
+                              <input type="radio" name="reason" value={r} defaultChecked={i === 0} className="sr-only" data-injury={r === '다쳐서' ? '' : undefined} />
+                              {r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'}
+                            </label>
+                          ))}
+                        </div>
+                        <div>
+                          <p className="mb-1 text-xs font-semibold text-sub">간 시각</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[0, 10, 30, 60]
+                              .filter((m) => m === 0 || Date.now() - m * 60_000 >= Date.parse(a.adj_in ?? a.clock_in))
+                              .map((m) => (
+                                <label
+                                  key={m}
+                                  className="cursor-pointer rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold text-sub ring-1 ring-line has-checked:bg-sky-600 has-checked:text-white has-checked:ring-sky-600"
+                                >
+                                  <input type="radio" name="ago" value={m} defaultChecked={m === 0} className="sr-only" />
+                                  {m === 0 ? '지금' : m === 60 ? '1시간 전' : `${m}분 전`}
+                                </label>
+                              ))}
+                          </div>
+                          <label className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-sub">
+                            <span>직접 고르기</span>
+                            <input type="time" name="at" className="input w-32 py-1.5 text-sm" aria-label="간 시각 직접 고르기" data-att-sick-at />
+                            <span className="text-mute">출근 {kstTime(a.adj_in ?? a.clock_in)} 뒤로</span>
+                          </label>
+                        </div>
+                        <p
+                          className="hidden animate-pop rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 [animation-duration:250ms] group-has-[[data-injury]:checked]/sick:block motion-reduce:animate-none"
+                          data-att-injury
+                        >
+                          🩹 {INJURY_HELP}. 다친 때·곳·까닭을 메모에 남겨 두세요.
+                        </p>
+                        <input name="sick_memo" maxLength={200} className="input py-2 text-sm" placeholder="상황 메모 (선택) 예: 어지러워서 쉬다가 귀가" />
+                        <p className="hint">고른 시각에 근무가 끝난 것으로 기록하고 근무자에게 ‘몸조리 잘 하세요’ 안내를 보내요. 그때까지 일한 시간 급여는 지급되고, 귀가 조치와 달리 신뢰도에는 들어가지 않아요.</p>
+                        <ConfirmSubmit className="btn-primary btn-sm" confirmText="먼저 귀가로 기록할까요?" track="먼저 귀가 기록">
+                          먼저 귀가로 기록
+                        </ConfirmSubmit>
+                      </form>
+                    </details>
+                  )}
+
                   {/* 불성실 근무자 귀가 조치: 지금 시각으로 종료하고 사유를 남겨 알림 (일한 시간 급여는 지급) */}
                   {a && !a.clock_out && (
                     <details className="mt-3 border-t border-line pt-2.5">
@@ -1112,6 +1222,53 @@ export default async function AttTab({
                       </form>
                     </details>
                   )}
+
+                  {/* ✏️ 사용자 요청 2026-12-13 (2) "근무 상태 전환과 / 첫날은 왔는데 둘째날에는 아파서 못온경우도 대응이 필요해" (새로 추가 · 예전: 없음):
+                      아직 출근 기록이 없는 확정자가 아프거나 다쳐서 못 온다고 하면 '아파서 쉼'으로 바꿈 — 이날(골랐으면 남은 날도)을 근무일에서 빼서 결근으로 안 남고
+                      이날 인원 부족이 바로 보임 · 남는 날이 없으면 확정 취소 · 근무자에게 '몸조리 잘 하세요' 안내 · 앞으로의 날·지난 날도 됨 */}
+                  {!a && appOf.get(uid) && job.status !== 'cancelled' && job.status !== 'draft' && (() => {
+                    const app = appOf.get(uid)!
+                    const later = (app.available_dates?.length ? app.available_dates : dates).filter((d) => d > date).sort()
+                    return (
+                      <details className="mt-3 border-t border-line pt-2.5" data-att-sickday-fold={uid}>
+                        <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sickday>
+                          🤒 아파서·다쳐서 못 와요
+                        </summary>
+                        <form action={sickDayByAdmin.bind(null, app.id, date)} className="group/sickday mt-2 space-y-2.5">
+                          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="못 오는 사유">
+                            {SICK_REASONS.map((r, i) => (
+                              <label
+                                key={r}
+                                className="cursor-pointer rounded-xl bg-white px-3 py-2 text-center text-sm font-semibold text-sub ring-1 ring-line transition-colors duration-150 has-checked:bg-sky-600 has-checked:text-white has-checked:ring-sky-600 motion-reduce:transition-none"
+                              >
+                                <input type="radio" name="reason" value={r} defaultChecked={i === 0} className="sr-only" data-injury={r === '다쳐서' ? '' : undefined} />
+                                {r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'}
+                              </label>
+                            ))}
+                          </div>
+                          <p
+                            className="hidden animate-pop rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 [animation-duration:250ms] group-has-[[data-injury]:checked]/sickday:block motion-reduce:animate-none"
+                            data-att-sickday-injury
+                          >
+                            🩹 {INJURY_HELP}
+                          </p>
+                          {later.length > 0 && (
+                            <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-sub" data-att-sickday-rest>
+                              <input type="checkbox" name="rest" value="1" className="size-4 accent-sky-600" />
+                              <span>
+                                남은 날도 못 와요 <span className="text-mute">({later.length > 2 ? `${fmtDate(later[0])} 외 ${later.length - 1}일` : later.map(fmtDate).join(', ')})</span>
+                              </span>
+                            </label>
+                          )}
+                          <input name="sick_memo" maxLength={100} className="input py-2 text-sm" placeholder="상황 메모 (선택) 예: 독감으로 병원" />
+                          <p className="hint">{fmtDate(date)} 근무를 빼서 결근으로 남지 않고, 근무자에게 ‘몸조리 잘 하세요’ 안내를 보내요. 남는 근무일이 없으면 확정이 취소돼요.</p>
+                          <ConfirmSubmit className="btn-primary btn-sm" confirmText="아파서 쉼으로 바꿀까요?" track="아파서 쉼">
+                            아파서 쉼으로 바꾸기
+                          </ConfirmSubmit>
+                        </form>
+                      </details>
+                    )
+                  })()}
 
                   {a ? (
                     // 정산 탭의 '✏️ 시간 수정'으로 왔으면 펼친 채로
@@ -1290,9 +1447,24 @@ export default async function AttTab({
           )
         })}
       </div>
-      {notScheduled.length > 0 && (
+      {/* ✏️ 사용자 요청 2026-12-13 (2): 이날 아파서·다쳐서 쉬는 사람 — 이름 · 사유 칩 (새로 추가 · 톡 0.25초 · 움직임 줄이기면 없음) */}
+      {sickRest.length > 0 && (
+        <div id="sick-rest" className="scroll-mt-24 animate-pop rounded-xl bg-sky-50 px-3.5 py-2.5 text-sm [animation-duration:250ms] motion-reduce:animate-none" data-att-sick-rest>
+          <p className="font-bold text-sky-900">🤒 이날 아파서 쉼 {sickRest.length}명</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {sickRest.map((u) => (
+              <span key={u} className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-sky-800 ring-1 ring-sky-200" data-att-sick-rest-name={u}>
+                {sickNames.get(u) || '근무자'} <span className="font-normal text-sky-700">{sickWord(sickOn.get(u)!)}</span>
+              </span>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-sub">근무일에서 빠져 결근으로 남지 않아요.</p>
+        </div>
+      )}
+      {/* ✏️ 사용자 요청 2026-12-13 (2): 아파서 쉬는 사람은 위 줄에 따로 보여서 여기서는 뺌 — 예전: notScheduled 모두 */}
+      {notScheduled.filter((a) => !sickOn.has(a.user_id)).length > 0 && (
         <p className="text-xs text-mute">
-          이날 근무 불가로 지원한 확정자: {notScheduled.map((a) => a.user.name).join(', ')}
+          이날 근무 불가로 지원한 확정자: {notScheduled.filter((a) => !sickOn.has(a.user_id)).map((a) => a.user.name).join(', ')}
         </p>
       )}
     </div>

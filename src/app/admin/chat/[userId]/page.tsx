@@ -86,11 +86,11 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
       .then((r) => ((r.data ?? []) as unknown as WorkApp[]).filter((a) => !!a.job && a.job.status !== 'cancelled' && a.job.end_date >= today)),
     db()
       .from('attendance')
-      .select('job_id, clock_in, clock_out')
+      .select('job_id, clock_in, clock_out, note') // ✏️ 사용자 요청 2026-12-13 (2): note 더함 (오늘 근무 줄에 '아파서 귀가') · 예전: job_id, clock_in, clock_out
       .eq('company_id', admin.companyId)
       .eq('user_id', userId)
       .eq('work_date', today)
-      .then((r) => (r.data ?? []) as { job_id: string; clock_in: string; clock_out: string | null }[]),
+      .then((r) => (r.data ?? []) as { job_id: string; clock_in: string; clock_out: string | null; note: string | null }[]),
   ])
   // 내가 맡은 다른 회사로 이 사람이 보낸 문의 (알림을 눌러 왔는데 지금 보는 회사가 다를 때: 그 회사로 바꿔서 열게)
   const otherIds = admin.companies.filter((c) => c.id !== admin.companyId).map((c) => c.id)

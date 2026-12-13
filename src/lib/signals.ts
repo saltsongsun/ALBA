@@ -115,6 +115,8 @@ const AUTO_HEADS: readonly string[] = [
   WAIT_HEAD,
   '↩️ 근무 확정이 취소됐어요',
   '🏠 귀가 조치 안내',
+  '🤒 먼저 귀가로 기록했어요', // ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가 (담당자가 대신 기록한 안내)
+  '🤒 쉬는 날로 바꿨어요', // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 못 온 날을 담당자가 쉼으로 바꾼 안내 (SICK_DAY_TELL_HEAD와 같은 말)
   '🏁 행사가 끝났어요',
   '🏁 근무 종료를 눌러 주세요',
   '🏁 근무 종료로 기록했어요',
@@ -224,6 +226,52 @@ export function parseArriveDistance(body: string): number | null {
 /** 불성실 근무자 귀가 조치: 근무 기록 메모의 머리말과 고를 수 있는 사유 (근로계약서 '근로계약의 해지' 조항과 같게) */
 export const DISMISS_NOTE = '귀가 조치'
 export const DISMISS_REASONS = ['무단 이탈', '업무 지시 반복 거부', '음주', '폭언·폭행·성희롱', '안전수칙 위반', '근무 태만', '기타'] as const
+
+/**
+ * ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어" (새로 추가 · 예전: 없음):
+ * 아프거나 다쳐서 먼저 집에 간 근무 — 귀가 조치(불성실)와 다르게 신뢰도에 넣지 않음 (메모가 '귀가 조치'로 시작하지 않게)
+ * 근무 기록 메모: '아파서 먼저 귀가 · 관리자 기록' (담당자가 대신 기록) / '아파서 먼저 귀가 · 본인' (근무자가 직접)
+ */
+export const SICK_REASONS = ['아파서', '다쳐서'] as const
+export type SickReason = (typeof SICK_REASONS)[number]
+export const SICK_NOTE = '먼저 귀가'
+/** 담당자가 대신 기록했다는 꼬리말 (경험치 '스스로 종료'에서 빠지게 '관리자'가 들어감) */
+export const SICK_BY_ADMIN = '관리자 기록'
+/** 담당자 → 근무자 안내 첫 줄 */
+export const SICK_TELL_HEAD = '🤒 먼저 귀가로 기록했어요'
+/** 근무자 → 담당자 알림 첫 줄 */
+export const SICK_ASK_HEAD = '🤒 먼저 귀가해요'
+/** 다쳤을 때 함께 보여 주는 산재 안내 (근로복지공단 대표 번호) */
+export const INJURY_HELP = '일하다 다쳤다면 산재보험으로 치료비와 쉬는 동안의 급여를 받을 수 있어요 · 근로복지공단 1588-0075'
+/** 메모에서 아파서/다쳐서 먼저 귀가한 기록이면 그 사유 */
+export function sickOf(note: string | null | undefined): SickReason | null {
+  const m = note?.match(/(아파서|다쳐서) 먼저 귀가/)
+  return m ? (m[1] as SickReason) : null
+}
+/** 담당자가 끝낸 기록 (귀가 조치 · 아파서/다쳐서 대신 기록) — 근무자가 '다시 근무 중으로' 되돌리지 못하게 */
+export const endedByAdmin = (note: string | null | undefined) =>
+  !!note && (note.startsWith(DISMISS_NOTE) || new RegExp(`(아파서|다쳐서) ${SICK_NOTE} · ${SICK_BY_ADMIN}`).test(note))
+
+/**
+ * ✏️ 사용자 요청 2026-12-13 "근무 상태 전환과 / 첫날은 왔는데 둘째날에는 아파서 못온경우도 대응이 필요해" (새로 추가 · 예전: 없음):
+ * 아프거나 다쳐서 그날 못 온 근무 — 근무일에서 그날을 빼고(남은 날이 하나도 없으면 확정 취소) 기록을 남김.
+ * 출근 기록이 없어서 근무 기록 메모에 남길 수 없으므로 활동 기록(audit_logs)에 action 'attendance.sickday',
+ * detail '공고id 날짜[,날짜…] 아파서|다쳐서' 로 남기고, 출퇴근 탭·내 근무가 이것을 읽어 '🤒 아파서 쉼'으로 보여 줌.
+ * 근무일에서 빠지므로 결근(신뢰도)에 들어가지 않음
+ */
+export const SICK_DAY_ACTION = 'attendance.sickday'
+/** 근무자 → 담당자 알림 첫 줄 */
+export const SICK_DAY_ASK_HEAD = '🤒 오늘 못 가요'
+/** 담당자 → 근무자 안내 첫 줄 */
+export const SICK_DAY_TELL_HEAD = '🤒 쉬는 날로 바꿨어요'
+export const sickDayDetail = (jobId: string, days: string[], reason: SickReason) => `${jobId} ${days.join(',')} ${reason}`
+/** 활동 기록 한 줄 → 공고 · 날짜들 · 사유 (모양이 다르면 null) */
+export function parseSickDay(detail: string | null | undefined): { jobId: string; days: string[]; reason: SickReason } | null {
+  const m = detail?.match(/^([0-9a-f-]{36}) ((?:\d{4}-\d{2}-\d{2},?)+) (아파서|다쳐서)$/)
+  return m ? { jobId: m[1], days: m[2].split(',').filter(Boolean), reason: m[3] as SickReason } : null
+}
+/** 아파서/다쳐서 → 사람에게 보이는 짧은 말 */
+export const sickWord = (r: SickReason) => (r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서')
 
 /**
  * 일찍 끝났지만 근로조건(예정 종료 시각)대로 시간을 인정해 달라는 요청 (사용자 요청 2026-11-07).

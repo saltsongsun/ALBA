@@ -36,7 +36,7 @@ export async function todayCrew(companyId: string, today: string): Promise<Crew>
         .then((r) => (r.data ?? []) as { user_id: string; job_id: string; available_dates: string[] | null; status: string; company_id: string }[]),
       db()
         .from('attendance')
-        .select('user_id, job_id, work_date, clock_in, clock_out, company_id')
+        .select('user_id, job_id, work_date, clock_in, clock_out, note, company_id') // ✏️ 사용자 요청 2026-12-13 (2): note 더함 (아파서 귀가 상태) · 예전: note 없음
         .eq('company_id', companyId)
         .eq('work_date', today)
         .limit(5000)
@@ -50,7 +50,7 @@ export async function todayCrew(companyId: string, today: string): Promise<Crew>
     }
     for (const t of atts) {
       if (t.company_id !== companyId || (t.work_date && t.work_date !== today)) continue
-      out.get(t.user_id)?.atts.push({ job_id: t.job_id, work_date: t.work_date, clock_in: t.clock_in, clock_out: t.clock_out })
+      out.get(t.user_id)?.atts.push({ job_id: t.job_id, work_date: t.work_date, clock_in: t.clock_in, clock_out: t.clock_out, note: t.note ?? null }) // ✏️ 2026-12-13 (2): note
     }
   } catch {
     return new Map()

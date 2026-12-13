@@ -26,13 +26,16 @@ import { overLimit } from '@/lib/ratelimit'
 import { sendPush } from '@/lib/push'
 import { agreedShiftFor, applyAgreedShift, freezeAttendance, requestShiftChange, span, supersedeLinked } from '@/lib/shift' // ✏️ 2026-12-12: supersedeLinked 추가 // ✏️ 정기 개선 2026-11-27 23:35: span
 import { DISMISS_NOTE, DISMISS_REASONS, fixTime, isComing, isFullTimeAsk, parseFix, pendingFix, SHIFT_ASK_HEAD, SIGN_NUDGE, SIGNAL, signalOf, TIME_FIX_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-27 23:35: SHIFT_ASK_HEAD
+import { INJURY_HELP, SICK_BY_ADMIN, SICK_NOTE, SICK_REASONS, SICK_TELL_HEAD } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가
+import { SICK_DAY_ACTION, SICK_DAY_TELL_HEAD, sickDayDetail } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 못 온 날
+import { sickDayPlan } from '@/lib/sickDay' // ✏️ 사용자 요청 2026-12-13 (2)
 import { timeFixText } from '@/lib/timefix' // ✏️ 정기 개선 2026-11-27 07:35
 import { COMPANY_COOKIE, requireAdmin } from '@/lib/session'
 import { companyJob, companyRow, workerInCompany } from '@/lib/company'
 import { bizNoOwners } from '@/lib/bizNo'
 import { dateList, fmtDate, fmtDateRange, fromKstInput, hhmm, kstAt, kstDate, kstTime } from '@/lib/time'
 import type { Attendance, Job, JobCondition, ShiftChange, SignedDoc } from '@/lib/types'
-import { bool, formatRrn, int, isDate, isTime, isUuid, line, normalizePhone, oneLine, optLine, optStr, str, weakPin } from '@/lib/validate'
+import { bool, formatRrn, int, isDate, isTime, isUuid, line, normalizePhone, oneLine, optLine, optStr, str, weakPin } from '@/lib/validate' // (isTime: ✏️ 2026-12-13 먼저 귀가 시각에도 씀)
 import type { FormState } from './auth'
 import { buttonToken } from '@/lib/chatButtons'
 import { UNDO_OUT_NOTE } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12: 종료 취소 메모 앞말
@@ -1827,6 +1830,139 @@ export async function dismissWorker(attId: string, form: FormData) {
   revalidatePath(`/admin/jobs/${att.job_id}`)
   revalidatePath('/admin/chat')
   back(path, `귀가 조치했어요. ${kstTime(now)} 종료로 기록하고 근무자에게 알렸어요.${finished ? FINISHED_NOTE : ''}`)
+}
+
+/**
+ * ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어" (새로 추가 · 예전: 없음):
+ * 아프거나 다쳐서 먼저 집에 간 근무자를 담당자가 대신 '근무 종료'로 기록 (지금 · n분 전 · 직접 고른 시각 — 출근 뒤 ~ 지금 사이만).
+ * 귀가 조치(불성실)와 달리 신뢰도에 넣지 않음 (메모가 '귀가 조치'로 시작하지 않음) · 그 시각까지 일한 시간 급여는 그대로 계산.
+ * 근무자에게는 '몸조리 잘 하세요' 안내 (다쳤으면 산재 안내 한 줄) · 이 회사 기록만 (company_id 확인은 귀가 조치와 같음)
+ */
+export async function sickLeaveByAdmin(attId: string, form: FormData) {
+  const admin = await requireAdmin()
+  if (!isUuid(attId)) return
+  const { data } = await db().from('attendance').select('*, job:jobs(*)').eq('id', attId).maybeSingle()
+  const att = data as (Attendance & { job: Job | null }) | null
+  if (!att || !att.job || att.company_id !== admin.companyId) return
+  const path = `/admin/jobs/${att.job_id}?tab=att&date=${att.work_date}`
+  if (att.clock_out) back(path, '이미 근무가 끝난 기록이에요.')
+  const reason = SICK_REASONS.find((r) => r === str(form, 'reason'))
+  if (!reason) back(path, '아파서인지 다쳐서인지 골라 주세요.')
+  const memo = optStr(form, 'sick_memo', 200) // ✏️ 사용자 요청 2026-12-13: 칸 이름 sick_memo (같은 줄의 '귀가 조치' 메모 칸과 이름이 겹치지 않게)
+  const now = Date.now()
+  // 간 시각: 직접 고른 시각(HH:MM)이 있으면 그것 (지금보다 뒤면 어제 그 시각 — 밤샘 근무) · 없으면 '지금 / 10·30·60분 전'
+  const at = str(form, 'at', 5)
+  const ago = [0, 10, 30, 60].includes(Number(str(form, 'ago'))) ? Number(str(form, 'ago')) : 0
+  let t = now - ago * 60_000
+  if (isTime(at)) {
+    t = kstAt(kstDate(new Date(now)), at).getTime()
+    if (t > now + 60_000) t -= 86_400_000
+  }
+  const inAt = Date.parse(att.adj_in ?? att.clock_in)
+  if (t < inAt) back(path, `출근 시각(${kstTime(inAt)})보다 앞선 시각은 고를 수 없어요.`)
+  t = Math.min(t, now) // 앞으로의 퇴근 시각은 넣지 않음 (사용자 요청 2026-12-12 '미래 퇴근 막기'와 같게)
+  const tail = `${reason} ${SICK_NOTE} · ${SICK_BY_ADMIN}${memo ? ` · ${memo}` : ''}`
+  const head = att.note ? att.note.slice(0, Math.max(0, 300 - tail.length - 3)) : ''
+  const { data: done } = await db()
+    .from('attendance')
+    .update({ clock_out: new Date(t).toISOString(), note: (head ? `${head} · ${tail}` : tail).slice(0, 300) })
+    .eq('id', attId)
+    .eq('company_id', admin.companyId)
+    .is('clock_out', null)
+    .select('id')
+  if (!(done as { id: string }[] | null)?.length) back(path, '이미 근무가 끝난 기록이에요.')
+  await audit(admin.id, 'attendance.sick', att.user_id, `${att.job_id} ${att.work_date} ${reason} ${kstTime(t)}`, admin.companyId)
+  await tellWorkers([att.user_id], {
+    senderId: admin.id,
+    companyId: admin.companyId,
+    jobId: att.job_id,
+    title: SICK_TELL_HEAD,
+    text: [
+      `${att.job.title} · 오늘 근무는 ${kstTime(t)}에 끝난 것으로 기록했어요.`,
+      `사유: ${reason === '아파서' ? '몸이 아파서' : '다쳐서'}${memo ? ` (${memo})` : ''}`,
+      `${kstTime(inAt)}부터 ${kstTime(t)}까지 일한 시간의 급여는 지급돼요.`,
+      reason === '다쳐서' && INJURY_HELP,
+      '몸조리 잘 하세요. 기록이 다르면 문의함으로 알려 주세요.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    tag: `sick-${att.job_id}`,
+  })
+  const finished = await finishIfAllOut(att.job_id, att.work_date)
+  revalidatePath(`/admin/jobs/${att.job_id}`)
+  revalidatePath('/admin/chat')
+  back(path, `${reason} 먼저 귀가로 기록했어요. ${kstTime(t)} 종료 · 근무자에게 알렸어요.${finished ? FINISHED_NOTE : ''}`)
+}
+
+/**
+ * ✏️ 사용자 요청 2026-12-13 "근무 상태 전환과 / 첫날은 왔는데 둘째날에는 아파서 못온경우도 대응이 필요해" (새로 추가 · 예전: 없음):
+ * 확정자가 아프거나 다쳐서 그날(골랐으면 그날부터 남은 날 모두) 못 오면 담당자가 '아파서 쉼'으로 바꿈 — 근무일에서 그날을 빼서 결근(신뢰도)에 안 들어가고
+ * 그날 인원 부족이 바로 보임 · 이미 일한 날은 그대로 · 남는 날이 하나도 없으면(일한 날도 없음) 확정 취소 (서류 정리 · 근무자에게 알림)
+ * 지난 날도 바꿀 수 있음 (못 왔던 날을 나중에 '아파서'로 정리) · 그날 출퇴근 기록이 있으면 안 됨 (근무 중이면 '먼저 귀가' 쪽)
+ * 이 회사 지원서만 (company_id 확인) · 활동 기록(attendance.sickday)을 남겨 출퇴근 탭에 '🤒 아파서 쉼'으로 보임
+ */
+export async function sickDayByAdmin(appId: string, date: string, form: FormData) {
+  const admin = await requireAdmin()
+  if (!isUuid(appId) || !isDate(date)) return
+  const { data } = await db()
+    .from('applications')
+    .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(id, title, start_date, end_date, start_time, status, company_id)')
+    .eq('id', appId)
+    .maybeSingle()
+  const app = data as {
+    id: string
+    user_id: string
+    job_id: string
+    company_id: string
+    status: string
+    available_dates: string[] | null
+    job: Pick<Job, 'id' | 'title' | 'start_date' | 'end_date' | 'start_time' | 'status' | 'company_id'> | null
+  } | null
+  if (!app || !app.job || app.company_id !== admin.companyId || app.job.company_id !== admin.companyId) return
+  const job = app.job
+  const path = `/admin/jobs/${app.job_id}?tab=att&date=${date}`
+  if (app.status !== 'approved') back(path, '확정된 근무자만 바꿀 수 있어요.')
+  if (job.status === 'cancelled' || job.status === 'draft') back(path, '진행 중인 공고만 바꿀 수 있어요.')
+  if (date < job.start_date || date > job.end_date) back(path, '행사 날이 아니에요.')
+  const reason = SICK_REASONS.find((r) => r === str(form, 'reason'))
+  if (!reason) back(path, '아파서인지 다쳐서인지 골라 주세요.')
+  const all = dateList(job.start_date, job.end_date)
+  const mineDays = app.available_dates?.length ? app.available_dates : all
+  if (!mineDays.includes(date)) back(path, '이날은 이 사람의 근무일이 아니에요.')
+  const { data: attRows } = await db().from('attendance').select('work_date').eq('job_id', app.job_id).eq('user_id', app.user_id).eq('company_id', admin.companyId)
+  const worked = [...new Set(((attRows ?? []) as { work_date: string }[]).map((a) => a.work_date))]
+  if (worked.includes(date)) back(path, '이날 출퇴근 기록이 있어요. 근무 중이었다면 ‘아파서·다쳐서 먼저 귀가’로 기록해 주세요.')
+  const memo = optStr(form, 'sick_memo', 100) // ✏️ 사용자 요청 2026-12-13: 칸 이름 sick_memo (같은 줄의 '귀가 조치' 메모 칸과 이름이 겹치지 않게)
+  const rest = str(form, 'rest') === '1'
+  const today = kstDate()
+  const plan = sickDayPlan({ all, mine: app.available_dates, day: date, rest, worked, today })
+  if (!plan.removed.length) back(path, '바뀐 날이 없어요.')
+  const { data: done } = plan.cancel
+    ? await db().from('applications').update({ status: 'cancelled' }).eq('id', app.id).eq('company_id', admin.companyId).eq('status', 'approved').select('id')
+    : await db().from('applications').update({ available_dates: plan.next }).eq('id', app.id).eq('company_id', admin.companyId).eq('status', 'approved').select('id')
+  if (!(done as { id: string }[] | null)?.length) back(path, '지원 상태가 바뀌었어요. 화면을 새로 고쳐 주세요.')
+  if (plan.cancel) await releaseDocs(app.job_id, app.user_id)
+  await audit(admin.id, SICK_DAY_ACTION, app.user_id, sickDayDetail(app.job_id, plan.removed, reason), admin.companyId)
+  const days = plan.removed.map(fmtDate).join(', ')
+  const left = plan.ahead.filter((d) => d > date)
+  await tellWorkers([app.user_id], {
+    senderId: admin.id,
+    companyId: admin.companyId,
+    jobId: app.job_id,
+    title: SICK_DAY_TELL_HEAD,
+    text: [
+      `${job.title} · ${days} 근무는 ${reason === '아파서' ? '몸이 아파서' : '다쳐서'} 쉬는 것으로 바꿨어요.${memo ? ` (${memo})` : ''}`,
+      plan.cancel ? '남은 근무일이 없어 이 근무는 취소됐어요.' : left.length ? `남은 근무일: ${left.map(fmtDate).join(', ')}` : '이 행사에서 남은 근무일은 없어요.',
+      reason === '다쳐서' && INJURY_HELP,
+      '몸조리 잘 하세요. 다르게 기록됐으면 문의함으로 알려 주세요.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    tag: `sickday-${app.job_id}`,
+  })
+  revalidatePath(`/admin/jobs/${app.job_id}`)
+  revalidatePath('/admin/chat')
+  back(path, `${days} ${reason} 쉼으로 바꿨어요.${plan.cancel ? ' 남은 근무일이 없어 확정을 취소했어요.' : ''} 근무자에게 알렸어요.`)
 }
 
 export async function deleteAttendance(attId: string) {

@@ -1290,6 +1290,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   approved={app.status === 'approved'}
                   skip={skipDay /* ✏️ 정기 개선 2026-12-12 08:35: 새로 추가 */}
                   toCancel={app.status === 'approved' && !worked /* ✏️ 정기 개선 2026-12-12 08:35: 새로 추가 */}
+                  worked={app.status === 'approved' && myWork.some((w) => w.work_date < kstDate()) /* ✏️ 사용자 요청 2026-12-13 (2): 일한 날이 있으면 남은 날을 모두 빼도 됨 */}
                 />
               </details>
             )}
@@ -1300,8 +1301,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 <summary className="cursor-pointer py-1 font-semibold text-sub">근무를 못 하게 됐어요</summary>
                 <div className="mt-2 space-y-2 rounded-xl bg-bg p-3">
                   <p className="text-sub">근무한 기록이 있어 여기서는 취소할 수 없어요. 남은 근무를 못 하게 되면 담당자에게 알려 주세요.</p>
-                  {/* ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무에서 남은 날이 2일 이상이면 못 가는 날만 빼는 길 (새로 추가) */}
-                  {dates.length > 1 && myLive.length > 1 && <SkipDays />}
+                  {/* ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무에서 남은 날이 2일 이상이면 못 가는 날만 빼는 길 (새로 추가)
+                      ✏️ 사용자 요청 2026-12-13 (2): 이미 일한 날이 있으면 마지막 남은 하루도 뺄 수 있어서 남은 날이 1일이어도 보여 줌 — 예전: myLive.length > 1 */}
+                  {dates.length > 1 && (myLive.length > 1 || (myLive.length === 1 && myWork.some((w) => w.work_date < kstDate()))) && <SkipDays />}
                   <Link href={`/me/chat?job=${job.id}`} className="btn-white btn-sm">
                     <Icon name="chat" /> 담당자에게 알리기
                   </Link>

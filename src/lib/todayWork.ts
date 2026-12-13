@@ -6,11 +6,13 @@
 // 넘겨받는 자료는 모두 부르는 쪽에서 이 회사(company_id)로 거른 것이어야 함
 import { workOver } from './pay'
 import { parseLate, signalOf } from './signals'
+import { sickOf } from './signals' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 먼저 귀가 상태
 import { fmtDate, hhmm, kstAt, kstDate, kstTime } from './time'
 
 export type WorkJob = { id: string; title: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string }
 export type WorkApp = { job: WorkJob | null; available_dates?: string[] | null }
-export type WorkAtt = { job_id: string; work_date?: string; clock_in: string; clock_out: string | null }
+// ✏️ 사용자 요청 2026-12-13 (2): note 더함 (있으면 '아파서 귀가'를 '퇴근'과 다르게 보여 줌) · 예전: note 없음
+export type WorkAtt = { job_id: string; work_date?: string; clock_in: string; clock_out: string | null; note?: string | null }
 export type WorkMsg = { job_id: string | null; body: string; created_at: string; from_admin: boolean }
 
 export type WorkLine = {
@@ -52,6 +54,9 @@ export function todayWorkLine(apps: WorkApp[], atts: WorkAtt[], msgs: WorkMsg[],
     const href = `/admin/jobs/${job.id}?tab=att&date=${today}`
     const base = { title: job.title, href, told: null }
     if (att) {
+      // ✏️ 사용자 요청 2026-12-13 (2) "근무 상태 전환": 아파서·다쳐서 먼저 귀가한 기록은 '오늘 🤒 아파서 귀가 HH:MM' (하늘색 점) — 예전: 언제나 '오늘 퇴근 HH:MM'
+      const sick = att.clock_out ? sickOf(att.note) : null
+      if (sick) return { ...base, dot: 'bg-sky-500', live: false, text: `오늘 ${sick === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'} 귀가 ${kstTime(att.clock_out!)}`, state: 'done' }
       return att.clock_out
         ? { ...base, dot: 'bg-gray-400', live: false, text: `오늘 퇴근 ${kstTime(att.clock_out)}`, state: 'done' }
         : { ...base, dot: 'bg-emerald-500', live: true, text: `오늘 근무 중 · ${kstTime(att.clock_in)} 시작`, state: 'working' }

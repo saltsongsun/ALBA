@@ -17,6 +17,9 @@ import { EMERGENCY_MEMO, joinOk } from '@/lib/emergency'
 import { note, overLimit, recent } from '@/lib/ratelimit'
 import { agreedShiftFor, applyAgreedShift, changeWord, span, supersedeLinked } from '@/lib/shift' // ✏️ 2026-12-12: supersedeLinked 추가
 import { comingBody, FIX_DAYS, fixDayTag, FULL_TIME_MARK, fixTime, isComing, isFullTimeAsk, pendingFix, SIGNAL, signalOf } from '@/lib/signals'
+import { endedByAdmin, SICK_ASK_HEAD, SICK_NOTE, SICK_REASONS } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가
+import { SICK_DAY_ACTION, SICK_DAY_ASK_HEAD, sickDayDetail } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 오늘 못 감
+import { sickDayPlan } from '@/lib/sickDay' // ✏️ 사용자 요청 2026-12-13 (2)
 import { adminCompanies, clientInfo, createSession, destroySession, requireUser } from '@/lib/session'
 import { ageOn, dateList, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstTime, minutesText } from '@/lib/time'
 import type { Application, Attendance, DocTemplate, Job, ShiftChange, SignedDoc, UserRow } from '@/lib/types'
@@ -252,7 +255,13 @@ export async function changeDates(appId: string, form: FormData) {
   const added = next.filter((d) => !before.includes(d))
   const removed = before.filter((d) => d >= today && all.includes(d) && !next.includes(d))
   if (!next.some((d) => d >= today)) {
-    back(path, approved ? '남은 날을 모두 빼려면 아래 ‘근무를 못 하게 됐어요’로 취소해 주세요.' : '근무 가능한 날을 하나 이상 골라 주세요.')
+    // ✏️ 사용자 요청 2026-12-13 "첫날은 왔는데 둘째날에는 아파서 못온경우도": 확정 근무에서 이미 일한 날이 있으면 남은 날을 모두 빼도 됨
+    //   (근무 기록이 있으면 취소가 안 돼서 마지막 날을 뺄 길이 없었음 · 일한 지난 날은 그대로 남고, 남는 목록이 비면 안 됨 — 빈 목록은 '모든 날'로 읽힘)
+    //   예전: 확정이면 언제나 '남은 날을 모두 빼려면 … 취소해 주세요.'로 돌려보냄
+    const { data: pastAtts } =
+      approved && next.length ? await db().from('attendance').select('work_date').eq('job_id', app.job_id).eq('user_id', user.id).lt('work_date', today) : { data: [] }
+    const workedBefore = ((pastAtts ?? []) as { work_date: string }[]).some((a) => a.work_date < today) // 받은 뒤에도 날짜를 다시 확인
+    if (!workedBefore) back(path, approved ? '남은 날을 모두 빼려면 아래 ‘근무를 못 하게 됐어요’로 취소해 주세요.' : '근무 가능한 날을 하나 이상 골라 주세요.')
   }
   if (approved && added.length) back(path, '확정된 뒤에는 날을 더할 수 없어요. 담당자에게 문의해 주세요.')
   if (!added.length && !removed.length) back(path, '바뀐 날이 없어요.')
@@ -281,7 +290,8 @@ export async function changeDates(appId: string, form: FormData) {
     const days = removed.map(fmtDate).join(', ')
     const body = [
       `⚠️ 근무일 취소${soon ? ' (근무 24시간 안)' : ''}`,
-      `${job.title} · ${days} 근무를 못 하게 됐어요. (남은 근무일: ${next.filter((d) => d >= today).map(fmtDate).join(', ')})`,
+      // ✏️ 사용자 요청 2026-12-13: 남은 날을 모두 뺐으면 '남은 근무일: 없음' (예전: 빈 칸으로 '(남은 근무일: )')
+      `${job.title} · ${days} 근무를 못 하게 됐어요. (남은 근무일: ${next.filter((d) => d >= today).map(fmtDate).join(', ') || '없음'})`,
       reason && `사유: ${reason}`,
     ]
       .filter(Boolean)
@@ -419,6 +429,137 @@ export async function clockOut(attendanceId: string, lat: number | null, lng: nu
 }
 
 /**
+ * ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어" (새로 추가 · 예전: 없음):
+ * 근무 중 아프거나 다쳐서 먼저 집에 갈 때 — 지금 시각으로 근무 종료하고 사유를 담당자에게 알림 (문의함 + 휴대폰 알림).
+ * 그때까지 일한 시간 급여는 그대로 계산 · 위치는 묻지 않음 (몸이 안 좋은데 위치 확인으로 막히지 않게) · 귀가 조치(불성실)와 달리 신뢰도에 안 들어감
+ */
+export async function leaveSick(attendanceId: string, reason: string, memo: string): Promise<ClockResult> {
+  const user = await requireUser()
+  if (!isUuid(attendanceId)) return { error: '잘못된 요청입니다.' }
+  const why = SICK_REASONS.find((r) => r === reason)
+  if (!why) return { error: '아파서인지 다쳐서인지 골라 주세요.' }
+  const { data } = await db()
+    .from('attendance')
+    .select('id, user_id, job_id, work_date, clock_out, note, company_id, job:jobs(title)')
+    .eq('id', attendanceId)
+    .maybeSingle()
+  const att = data as (Pick<Attendance, 'id' | 'user_id' | 'job_id' | 'work_date' | 'clock_out' | 'note' | 'company_id'> & { job: { title: string } | null }) | null
+  if (!att || att.user_id !== user.id) return { error: '근무 기록을 찾을 수 없습니다.' }
+  if (att.clock_out) return { error: '이미 종료된 근무입니다.' }
+  const what = (typeof memo === 'string' ? memo : '').replace(/\s+/g, ' ').trim().slice(0, 100)
+  const now = new Date()
+  const tail = `${why} ${SICK_NOTE} · 본인${what ? ` · ${what}` : ''}`
+  const head = att.note ? att.note.slice(0, Math.max(0, 300 - tail.length - 3)) : ''
+  const { data: done } = await db()
+    .from('attendance')
+    .update({ clock_out: now.toISOString(), note: (head ? `${head} · ${tail}` : tail).slice(0, 300) })
+    .eq('id', att.id)
+    .eq('user_id', user.id)
+    .is('clock_out', null)
+    .select('id')
+  if (!(done as { id: string }[] | null)?.length) return { error: '이미 종료된 근무입니다.' }
+  const title = att.job?.title ?? '근무'
+  const body = [SICK_ASK_HEAD, `${title} · ${why === '아파서' ? '몸이 아파서' : '다쳐서'} ${kstTime(now)}에 근무를 끝냈어요`, what && `상황: ${what}`].filter(Boolean).join('\n')
+  must(await db().from('messages').insert({ thread_user_id: user.id, sender_id: user.id, from_admin: false, company_id: att.company_id, job_id: att.job_id, body }))
+  await audit(user.id, 'attendance.sick', user.id, `${att.job_id} ${att.work_date} ${why} ${kstTime(now)}`, att.company_id)
+  const companyId = att.company_id
+  after(async () =>
+    sendAdminPush(companyId, {
+      title: `${SICK_ASK_HEAD} · ${user.name}`,
+      body: `${title} · ${why} · ${kstTime(now)} 종료${what ? ` · ${what}` : ''}`,
+      url: `/admin/jobs/${att.job_id}?tab=att&date=${att.work_date}`,
+      tag: `sick-${att.job_id}-${user.id}`,
+    }),
+  )
+  if (!(await finishIfAllOut(att.job_id, att.work_date))) {
+    after(() => remindOthersToClockOut(att.job_id, att.work_date, user.id).then(() => null, () => null))
+  }
+  revalidatePath('/me')
+  revalidatePath('/me/chat')
+  revalidatePath('/admin/chat')
+  return { ok: `${kstTime(now)}에 근무를 끝내고 담당자에게 알렸어요. 몸조리 잘 하세요.` }
+}
+
+/**
+ * ✏️ 사용자 요청 2026-12-13 "근무 상태 전환과 / 첫날은 왔는데 둘째날에는 아파서 못온경우도 대응이 필요해" (새로 추가 · 예전: 없음):
+ * 출근 전에 아프거나 다쳐서 오늘 근무를 못 갈 때 — 오늘(골랐으면 남은 날도)을 내 근무일에서 빼고 담당자에게 바로 알림 (문의함 + 휴대폰 알림).
+ * · 예전엔 여러 날 근무의 마지막 날이 남았을 때 막혔음: 근무일 빼기는 '남은 날을 모두 뺄 수 없어요', 취소는 '근무 기록이 있어 안 돼요'
+ * · 이미 일한 날은 그대로 남김 · 남는 날이 하나도 없으면(일한 날도 없음) 확정 취소 (확정 취소와 같게 서류 정리)
+ * · 근무일에서 빠지므로 결근(신뢰도)에 안 들어감 · 활동 기록(attendance.sickday)으로 담당자 출퇴근 탭에 '🤒 아파서 쉼'으로 보임
+ * · 내 확정 근무만 · 오늘이 내 근무일이고 오늘 출근 기록이 없을 때만 (근무 중이면 '먼저 귀가' 쪽)
+ */
+export async function skipSickToday(appId: string, reason: string, memo: string, rest: boolean): Promise<ClockResult> {
+  const user = await requireUser()
+  if (!isUuid(appId)) return { error: '잘못된 요청입니다.' }
+  const why = SICK_REASONS.find((r) => r === reason)
+  if (!why) return { error: '아파서인지 다쳐서인지 골라 주세요.' }
+  const { data } = await db()
+    .from('applications')
+    .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(title, start_date, end_date, start_time, status)')
+    .eq('id', appId)
+    .maybeSingle()
+  const app = data as
+    | (Pick<Application, 'id' | 'user_id' | 'job_id' | 'company_id' | 'status' | 'available_dates'> & {
+        job: Pick<Job, 'title' | 'start_date' | 'end_date' | 'start_time' | 'status'> | null
+      })
+    | null
+  if (!app || app.user_id !== user.id || !app.job) return { error: '지원 내역을 찾을 수 없습니다.' }
+  const job = app.job
+  if (app.status !== 'approved') return { error: '확정된 근무만 바꿀 수 있어요.' }
+  if (job.status === 'cancelled') return { error: '취소된 공고예요.' }
+  const today = kstDate()
+  if (today < job.start_date || today > job.end_date) return { error: '오늘은 이 행사 날이 아니에요.' }
+  const all = dateList(job.start_date, job.end_date)
+  const mineDays = app.available_dates?.length ? app.available_dates : all
+  if (!mineDays.includes(today)) return { error: '오늘은 내 근무일이 아니에요.' }
+  const { data: attRows } = await db().from('attendance').select('work_date').eq('job_id', app.job_id).eq('user_id', user.id)
+  const worked = [...new Set(((attRows ?? []) as { work_date: string }[]).map((a) => a.work_date))]
+  if (worked.includes(today)) return { error: '오늘 출근 기록이 있어요. 근무 중이면 ‘아파서·다쳐서 먼저 가야 하나요?’를 눌러 주세요.' }
+  const plan = sickDayPlan({ all, mine: app.available_dates, day: today, rest: !!rest, worked, today })
+  if (!plan.removed.length) return { error: '바뀐 날이 없어요.' }
+  const what = (typeof memo === 'string' ? memo : '').replace(/\s+/g, ' ').trim().slice(0, 100)
+  const { data: done } = plan.cancel
+    ? await db().from('applications').update({ status: 'cancelled' }).eq('id', app.id).eq('user_id', user.id).eq('status', 'approved').select('id')
+    : await db().from('applications').update({ available_dates: plan.next }).eq('id', app.id).eq('user_id', user.id).eq('status', 'approved').select('id')
+  if (!(done as { id: string }[] | null)?.length) return { error: '지원 상태가 바뀌었어요. 화면을 새로 고쳐 주세요.' }
+  // 확정 취소가 됐으면 서명 대기·서명한 서류 정리 (확정 취소와 같게 · 근무 기록이 없을 때만 여기 옴)
+  if (plan.cancel) await releaseDocs(app.job_id, user.id)
+  const restDays = plan.removed.filter((d) => d !== today)
+  const body = [
+    SICK_DAY_ASK_HEAD,
+    `${job.title} · 오늘(${fmtDate(today)}) ${why === '아파서' ? '몸이 아파서' : '다쳐서'} 근무를 못 해요.`,
+    restDays.length > 0 && `남은 날(${restDays.map(fmtDate).join(', ')})도 못 가요.`,
+    plan.cancel ? '이 근무는 취소됐어요.' : `남은 근무일: ${plan.ahead.length ? plan.ahead.map(fmtDate).join(', ') : '없음'}`,
+    what && `상황: ${what}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  must(await db().from('messages').insert({ thread_user_id: user.id, sender_id: user.id, from_admin: false, company_id: app.company_id, job_id: app.job_id, body }))
+  await audit(user.id, SICK_DAY_ACTION, user.id, sickDayDetail(app.job_id, plan.removed, why), app.company_id)
+  const companyId = app.company_id
+  const jobId = app.job_id
+  const hoursLeft = (kstAt(today, job.start_time).getTime() - Date.now()) / 3_600_000
+  after(async () =>
+    sendAdminPush(companyId, {
+      title: `${SICK_DAY_ASK_HEAD} · ${user.name}`,
+      body: `${job.title} · ${why}${restDays.length ? ` · 남은 날 ${restDays.length}일도` : ''}${hoursLeft > 0 && hoursLeft < 24 ? ' · 오늘 근무 전' : ''}${what ? ` · ${what}` : ''}`,
+      url: `/admin/jobs/${jobId}?tab=att&date=${today}`,
+      tag: `sickday-${jobId}-${user.id}`,
+    }),
+  )
+  revalidatePath('/me')
+  revalidatePath('/me/chat')
+  revalidatePath('/admin/chat')
+  revalidatePath(`/admin/jobs/${jobId}`)
+  revalidatePath(`/jobs/${jobId}`)
+  return {
+    ok: plan.cancel
+      ? '오늘 근무를 취소하고 담당자에게 알렸어요. 몸조리 잘 하세요.'
+      : `오늘(${fmtDate(today)})${restDays.length ? `과 남은 ${restDays.length}일` : ''} 근무를 뺐어요. 담당자에게 알렸어요. 몸조리 잘 하세요.`,
+  }
+}
+
+/**
  * ✏️ 새 기능 (사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게"): 근무 종료를 잘못 눌렀으면 근무자가 직접 '다시 근무 중'으로.
  * 내 기록만 · 누른 지 UNDO_OUT_MIN(10)분 안 · 지급 전 · 담당자가 퇴근 시각을 고치지 않았음 · 공고가 아직 진행 중(모집 중·마감)일 때만.
  * 퇴근 시각·위치를 비우고 메모에 '종료 취소 (HH:MM 종료)'를 남김 (담당자 출퇴근 탭에 '종료 취소함'으로 보임) · 지금 다른 근무 중이면 안 됨.
@@ -441,6 +582,8 @@ export async function undoClockOut(attendanceId: string): Promise<ClockResult> {
   if (Date.parse(att.clock_out) > Date.now() + 60_000) return { error: `담당자가 미리 넣은 퇴근 시각이에요. ${ask}` }
   if (Date.now() - Date.parse(att.clock_out) > UNDO_OUT_MIN * 60_000) return { error: `누른 지 ${UNDO_OUT_MIN}분이 지나 직접 되돌릴 수 없어요. ${ask}` }
   if (att.adj_out) return { error: `담당자가 퇴근 시각을 고친 기록이에요. ${ask}` }
+  // ✏️ 사용자 요청 2026-12-13: 담당자가 끝낸 기록(귀가 조치 · 아파서/다쳐서 대신 기록)은 근무자가 되돌리지 않음 — 예전: 이 줄 없음
+  if (endedByAdmin(att.note)) return { error: `담당자가 종료한 기록이에요. ${ask}` }
   if (!att.job || !['open', 'closed'].includes(att.job.status)) return { error: `행사가 끝난 것으로 바뀌었어요. ${ask}` }
   const { data: busy } = await db().from('attendance').select('id').eq('user_id', user.id).is('clock_out', null).limit(1)
   if (busy?.length) return { error: '이미 다른 근무를 시작했어요.' }

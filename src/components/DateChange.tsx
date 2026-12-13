@@ -26,6 +26,7 @@ export default function DateChange({
   approved,
   skip,
   toCancel,
+  worked,
 }: {
   action: (form: FormData) => void | Promise<void>
   /** 행사 모든 날 */
@@ -39,6 +40,8 @@ export default function DateChange({
   skip?: string
   /** ✏️ 정기 개선 2026-12-12 08:35: 이 화면에 '근무를 못 하게 됐어요'(확정 근무 취소) 칸이 있음 → 남은 날을 다 빼면 그 칸을 여는 버튼 (새로 추가) */
   toCancel?: boolean
+  /** ✏️ 사용자 요청 2026-12-13 (2) "첫날은 왔는데 둘째날에는 아파서 못온경우도": 확정 근무에서 이미 일한 지난 날이 있음 → 남은 날을 모두 빼도 됨 (서버도 같은 기준 · 새로 추가) */
+  worked?: boolean
 }) {
   // ✏️ 정기 개선 2026-12-12 08:35: skip 날은 처음부터 뺀 채로 — 예전: dates.filter((d) => mine.includes(d))
   const [picked, setPicked] = useState<string[]>(dates.filter((d) => mine.includes(d) && d !== skip))
@@ -47,7 +50,8 @@ export default function DateChange({
   const removed = live.filter((d) => mine.includes(d) && !picked.includes(d))
   const added = live.filter((d) => !mine.includes(d) && picked.includes(d))
   const left = live.filter((d) => picked.includes(d))
-  const state = !left.length ? 'empty' : added.length || removed.length ? 'changed' : 'same'
+  // ✏️ 사용자 요청 2026-12-13 (2): 일한 날이 있는 확정 근무는 남은 날을 모두 빼도 'changed' — 예전: 남는 날이 없으면 언제나 'empty'
+  const state = !left.length && !(approved && worked && removed.length) ? 'empty' : added.length || removed.length ? 'changed' : 'same'
   const toggle = (d: string) => setPicked((p) => (p.includes(d) ? p.filter((x) => x !== d) : [...p, d]))
   const block = () => {
     haptic([10, 40, 10])
@@ -125,7 +129,8 @@ export default function DateChange({
               </p>
             )}
             <p className="text-sub" data-dc-left>
-              {approved ? '남는 근무일' : '가능한 날'} <b className="text-ink">{left.length}일</b> · {daysText(left)}
+              {/* ✏️ 사용자 요청 2026-12-13 (2): 남는 날이 없으면 '이미 일한 날은 그대로예요' (예전: 날짜 목록만) */}
+              {approved ? '남는 근무일' : '가능한 날'} <b className="text-ink">{left.length}일</b> · {left.length ? daysText(left) : '이미 일한 날은 그대로예요'}
             </p>
             {approved && <p className="text-mute">저장하면 담당자에게 바로 알림이 가요</p>}
           </div>
