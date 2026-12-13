@@ -12,6 +12,8 @@ import { LedgerLink } from '../LedgerPanel'
 import { ledgerStatusIfOn } from '@/lib/ledger'
 import { staffDays, type StaffDay } from '@/lib/fivePlus' // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
 import { dateList, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
+import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-13 10:35: 새로 추가 (내 회사 한눈에 · 번호 숫자 확인)
+import MyCompanies, { needOf, type CoState } from './MyCompanies' // ✏️ 정기 개선 2026-12-13 10:35: 새로 추가
 
 export const metadata: Metadata = { title: '회사 설정' }
 
@@ -38,6 +40,56 @@ async function staffLast30(companyId: string): Promise<StaffDay[] | null> {
   return out.some((x) => x.n > 0) ? out : null
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-13 10:35: 내가 대표·관리자로 있는 다른 회사들의 설정 상태 — '내 회사 n곳 한눈에' (새로 추가)
+ * 내 소속 회사 id로만 읽고 한 번 더 확인 · 번호는 숫자가 맞는지만, 주소·연락처·직인은 있는지만 (글자·그림은 화면으로 보내지 않음)
+ * 하나라도 못 읽으면 null (카드가 안 보임)
+ */
+async function myCompanyStates(cos: { id: string; name: string }[]): Promise<CoState[] | null> {
+  if (!cos.length) return []
+  const ids = cos.map((c) => c.id)
+  const [rows, seals] = await Promise.all([
+    db()
+      .from('companies')
+      .select('id, business_no, company_address, contact_phone, default_hourly_wage, workplace_5plus')
+      .in('id', ids)
+      .then(
+        (r) => (r.error ? null : ((r.data ?? []) as { id: string; business_no: string | null; company_address: string | null; contact_phone: string | null; default_hourly_wage: number | null; workplace_5plus: boolean | null }[])),
+        () => null,
+      ),
+    // 직인은 그림을 읽지 않고 있는 회사 id만
+    db()
+      .from('companies')
+      .select('id')
+      .in('id', ids)
+      .not('seal_image', 'is', null)
+      .then(
+        (r) => (r.error ? null : ((r.data ?? []) as { id: string }[])),
+        () => null,
+      ),
+  ])
+  if (!rows || !seals) return null
+  const sealed = new Set(seals.map((x) => x.id).filter((id) => ids.includes(id)))
+  return cos.flatMap((c) => {
+    const r = rows.find((x) => x.id === c.id)
+    if (!r) return []
+    const b = r.business_no?.trim() ?? ''
+    return [
+      {
+        id: c.id,
+        name: c.name,
+        current: false,
+        biz: !b ? 'none' : isBizNo(b) ? 'ok' : 'bad',
+        address: !!r.company_address?.trim(),
+        seal: sealed.has(c.id),
+        contact: !!r.contact_phone,
+        wage: r.default_hourly_wage && r.default_hourly_wage > 0 ? r.default_hourly_wage : null,
+        fivePlus: !!r.workplace_5plus,
+      } satisfies CoState,
+    ]
+  })
+}
+
 export default async function SettingsPage(props: PageProps<'/admin/settings'>) {
   const sp = await props.searchParams
   const admin = await requireAdmin()
@@ -46,6 +98,9 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
   const mine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
   // ✏️ 정기 개선 2026-12-11 18:35: 지난 30일 일한 사람 수 (아래 Promise.all과 함께 읽음 · 새로 추가)
   const staffP = staffLast30(admin.companyId)
+  // ✏️ 정기 개선 2026-12-13 10:35: 내 회사 한눈에 — 지금 회사가 내 소속(대표·관리자)이고 다른 소속 회사가 있을 때만 (최고 관리자로 들러 본 회사에서는 안 보임 · 새로 추가)
+  const hereRole = admin.companies.find((c) => c.id === admin.companyId)?.role
+  const cosP = hereRole && hereRole !== 'super' && mine.length ? myCompanyStates(mine.slice(0, 9)) : Promise.resolve(null)
   // jobsEver: 이 회사가 올린 공고 수 (0이면 새 회사 → 저장 뒤 '첫 공고 올리기'로 이어 줌)
   const [s, jobsEver, ledger, otherRows] = await Promise.all([
     getSettings(admin.companyId, { seal: true }),
@@ -93,6 +148,24 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
   const myRole = admin.companies.find((c) => c.id === admin.companyId)?.role
   const fillMe = (!s.contact_name?.trim() || !s.contact_phone) && myRole && myRole !== 'super' && admin.phone ? { name: admin.name, phone: admin.phone } : undefined
   const staff = await staffP // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
+  // ✏️ 정기 개선 2026-12-13 10:35: 지금 회사(저장된 값) 맨 위 + 다른 회사는 확인할 게 많은 순 (새로 추가)
+  const otherStates = await cosP
+  const cos: CoState[] | null = otherStates?.length
+    ? [
+        {
+          id: admin.companyId,
+          name: admin.companyName,
+          current: true,
+          biz: !s.business_no?.trim() ? 'none' : isBizNo(s.business_no) ? 'ok' : 'bad',
+          address: !!s.company_address?.trim(),
+          seal: !!s.seal_image,
+          contact: !!s.contact_phone,
+          wage: s.default_hourly_wage && s.default_hourly_wage > 0 ? s.default_hourly_wage : null,
+          fivePlus: !!s.workplace_5plus,
+        },
+        ...otherStates.map((c, i) => ({ c, i })).sort((a, b) => needOf(b.c) - needOf(a.c) || a.i - b.i).map((x) => x.c),
+      ]
+    : null
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <Flash m={sp.m} />
@@ -107,6 +180,8 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
           </p>
         )}
       </div>
+      {/* ✏️ 정기 개선 2026-12-13 10:35: 여러 회사를 맡은 대표·관리자 — 내 회사마다 계약서 정보·기본 시급·5인 이상 한눈에 + 그 회사 설정으로 (새로 추가) */}
+      {cos && <MyCompanies list={cos} />}
       {/* 관리자 초대 코드·가입 신청 승인·관리자 목록 */}
       <Team admin={admin} />
       <SettingsForm

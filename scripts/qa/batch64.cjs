@@ -58,7 +58,8 @@ const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAI
   ok('내 정보: 옆으로 안 밀림', await wk.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1))
   const profileH = await height(wk)
   // 2026-11-15: 맨 위 카드에 '내 정보를 보는 회사' 접힌 한 줄(약 50px)이 더해져 2150으로
-  ok('내 정보 높이 2150px 아래 (예전 2263px)', profileH < 2150, `${profileH}px`)
+  // ✏️ 정기 개선 2026-12-13 10:35: 시험용 크롬은 알림이 '막힘'이라 알림 줄 아래 '다시 켜는 법' 한 줄(약 24px)이 더해져 2175로 (예전: '내 정보 높이 2150px 아래 (예전 2263px)', profileH < 2150)
+  ok('내 정보 높이 2175px 아래 (예전 2263px)', profileH < 2175, `${profileH}px`)
 
   // ── 4. 내 근무: 계좌·사진 안내 한 카드 ──
   await wk.goto(`${D}/me`)

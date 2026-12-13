@@ -58,6 +58,28 @@ export function usePush(publicKey: string | null) {
     }
   }
 
+  /**
+   * ✏️ 정기 개선 2026-12-13 10:35: 휴대폰·브라우저 설정에서 알림을 다시 허용했는지 다시 확인 (새로 추가)
+   * 아직 막혀 있으면 'denied' 그대로 · 풀렸으면 이미 받는 중인지 보고 'on' / 'off'(→ '알림 켜기' 버튼)
+   * 서비스 워커를 3초 안에 못 찾으면 'off' (켜기 버튼에서 다시 시도)
+   */
+  const recheck = async (): Promise<PushState> => {
+    if (!('Notification' in window)) return state
+    if (Notification.permission === 'denied') {
+      setState('denied')
+      return 'denied'
+    }
+    try {
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 3000))])
+      const next: PushState = reg && (await reg.pushManager.getSubscription()) ? 'on' : 'off'
+      setState(next)
+      return next
+    } catch {
+      setState('off')
+      return 'off'
+    }
+  }
+
   const turnOff = async () => {
     setBusy(true)
     try {
@@ -73,5 +95,5 @@ export function usePush(publicKey: string | null) {
     }
   }
 
-  return { state, busy, turnOn, turnOff }
+  return { state, busy, turnOn, turnOff, recheck } // ✏️ 정기 개선 2026-12-13 10:35: recheck 추가 (예전: state, busy, turnOn, turnOff)
 }
