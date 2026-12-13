@@ -7,6 +7,7 @@
 import { workOver } from './pay'
 import { parseLate, signalOf } from './signals'
 import { sickOf } from './signals' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 먼저 귀가 상태
+import { sickWord } from './signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": '🙏 사정으로 귀가'
 import { fmtDate, hhmm, kstAt, kstDate, kstTime } from './time'
 
 export type WorkJob = { id: string; title: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string }
@@ -56,7 +57,8 @@ export function todayWorkLine(apps: WorkApp[], atts: WorkAtt[], msgs: WorkMsg[],
     if (att) {
       // ✏️ 사용자 요청 2026-12-13 (2) "근무 상태 전환": 아파서·다쳐서 먼저 귀가한 기록은 '오늘 🤒 아파서 귀가 HH:MM' (하늘색 점) — 예전: 언제나 '오늘 퇴근 HH:MM'
       const sick = att.clock_out ? sickOf(att.note) : null
-      if (sick) return { ...base, dot: 'bg-sky-500', live: false, text: `오늘 ${sick === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'} 귀가 ${kstTime(att.clock_out!)}`, state: 'done' }
+      // ✏️ (3): sickWord — 개인 사정이면 '오늘 🙏 사정으로 귀가' · 예전: ${sick === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'}
+      if (sick) return { ...base, dot: 'bg-sky-500', live: false, text: `오늘 ${sickWord(sick)} 귀가 ${kstTime(att.clock_out!)}`, state: 'done' }
       return att.clock_out
         ? { ...base, dot: 'bg-gray-400', live: false, text: `오늘 퇴근 ${kstTime(att.clock_out)}`, state: 'done' }
         : { ...base, dot: 'bg-emerald-500', live: true, text: `오늘 근무 중 · ${kstTime(att.clock_in)} 시작`, state: 'working' }

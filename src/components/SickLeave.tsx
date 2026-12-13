@@ -9,6 +9,7 @@ import { useState, useTransition } from 'react'
 import { leaveSick, type ClockResult } from '@/app/actions/worker'
 import { skipSickToday } from '@/app/actions/worker' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 오늘 못 감
 import { INJURY_HELP, SICK_REASONS, type SickReason } from '@/lib/signals'
+import { sickChoice } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 고르는 칸 이름
 import { FormMessage, haptic } from './ui'
 
 export default function SickLeave({ attId }: { attId: string }) {
@@ -29,7 +30,8 @@ export default function SickLeave({ attId }: { attId: string }) {
   return (
     <details className="group/sick" data-sick-leave>
       <summary className="tap mx-auto flex w-fit cursor-pointer items-center gap-1 py-1 text-sm font-semibold text-sub before:hidden">
-        🤒 아파서·다쳐서 먼저 가야 하나요?
+        {/* ✏️ 사용자 요청 2026-12-13 (3): 개인 사정도 고를 수 있어 제목을 넓힘 — 예전: 🤒 아파서·다쳐서 먼저 가야 하나요? */}
+        🤒 아프거나 사정이 있어 먼저 가야 하나요?
         <span aria-hidden className="text-mute transition-transform duration-200 group-open/sick:rotate-90 motion-reduce:transition-none">
           ›
         </span>
@@ -48,11 +50,12 @@ export default function SickLeave({ attId }: { attId: string }) {
                 setRes(null)
                 haptic()
               }}
-              className={`rounded-xl px-3 py-2.5 text-[15px] font-bold ring-1 transition duration-150 active:scale-[0.97] motion-reduce:transition-none ${
+              // ✏️ 사용자 요청 2026-12-13 (3): 세 번째 '개인 사정'은 두 칸 너비 (360px에서 한 줄) — 예전: 두 칸만
+              className={`rounded-xl px-3 py-2.5 text-[15px] font-bold ring-1 transition duration-150 active:scale-[0.97] motion-reduce:transition-none ${r === '개인 사정으로' ? 'col-span-2' : ''} ${
                 why === r ? 'bg-sky-600 text-white ring-sky-600' : 'bg-white text-sub ring-line'
               }`}
             >
-              {r === '다쳐서' ? '🩹 다쳤어요' : '🤒 아파요'}
+              {sickChoice(r) /* ✏️ (3) — 예전: {r === '다쳐서' ? '🩹 다쳤어요' : '🤒 아파요'} */}
             </button>
           ))}
         </div>
@@ -73,11 +76,12 @@ export default function SickLeave({ attId }: { attId: string }) {
           onChange={(e) => setMemo(e.target.value)}
           maxLength={100}
           className="input py-2 text-sm"
-          placeholder="상황 (선택) 예: 열이 나요 · 손을 베였어요"
+          placeholder="상황 (선택) 예: 열이 나요 · 집에 급한 일" // ✏️ (3) — 예전: 예: 열이 나요 · 손을 베였어요
           aria-label="상황 (선택)"
         />
         <button type="button" onClick={go} disabled={!why || pending} className="btn-primary w-full disabled:opacity-60" data-sick-go>
-          {pending ? '처리 중…' : why ? '지금 근무 끝내고 담당자에게 알리기' : '아파요 · 다쳤어요 중에 골라 주세요'}
+          {/* ✏️ (3): 고르기 전 말 — 예전: '아파요 · 다쳤어요 중에 골라 주세요' */}
+          {pending ? '처리 중…' : why ? '지금 근무 끝내고 담당자에게 알리기' : '까닭을 골라 주세요'}
         </button>
         <p className="hint">지금 시각으로 근무가 끝나고, 그때까지 일한 시간 급여는 지급돼요. 누르기 힘들면 담당자에게 전화해 주세요. 담당자가 대신 기록할 수 있어요.</p>
         <FormMessage state={res} />
@@ -115,7 +119,8 @@ export function SickDay({ appId, ahead, worked, today }: { appId: string; ahead:
   return (
     <details className="group/sickday" data-sick-day>
       <summary className="tap mx-auto flex w-fit cursor-pointer items-center gap-1 py-1 text-sm font-semibold text-sub before:hidden">
-        🤒 아파서·다쳐서 오늘 못 가요
+        {/* ✏️ 사용자 요청 2026-12-13 (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 오늘 못 가요 */}
+        🤒 아프거나 사정이 있어 오늘 못 가요
         <span aria-hidden className="text-mute transition-transform duration-200 group-open/sickday:rotate-90 motion-reduce:transition-none">
           ›
         </span>
@@ -134,11 +139,12 @@ export function SickDay({ appId, ahead, worked, today }: { appId: string; ahead:
                 setRes(null)
                 haptic()
               }}
-              className={`rounded-xl px-3 py-2.5 text-[15px] font-bold ring-1 transition duration-150 active:scale-[0.97] motion-reduce:transition-none ${
+              // ✏️ 사용자 요청 2026-12-13 (3): 세 번째 '개인 사정'은 두 칸 너비 (360px에서 한 줄) — 예전: 두 칸만
+              className={`rounded-xl px-3 py-2.5 text-[15px] font-bold ring-1 transition duration-150 active:scale-[0.97] motion-reduce:transition-none ${r === '개인 사정으로' ? 'col-span-2' : ''} ${
                 why === r ? 'bg-sky-600 text-white ring-sky-600' : 'bg-white text-sub ring-line'
               }`}
             >
-              {r === '다쳐서' ? '🩹 다쳤어요' : '🤒 아파요'}
+              {sickChoice(r) /* ✏️ (3) — 예전: {r === '다쳐서' ? '🩹 다쳤어요' : '🤒 아파요'} */}
             </button>
           ))}
         </div>
@@ -160,7 +166,7 @@ export function SickDay({ appId, ahead, worked, today }: { appId: string; ahead:
           onChange={(e) => setMemo(e.target.value)}
           maxLength={100}
           className="input py-2 text-sm"
-          placeholder="상황 (선택) 예: 열이 나요 · 발목을 삐었어요"
+          placeholder="상황 (선택) 예: 열이 나요 · 가족 일" // ✏️ (3) — 예전: 예: 열이 나요 · 발목을 삐었어요
           aria-label="상황 (선택)"
         />
         {/* 누르면 바뀌는 것 한 줄 (고를 때마다 톡 0.2초 · 움직임 줄이기면 없음) */}
@@ -174,9 +180,11 @@ export function SickDay({ appId, ahead, worked, today }: { appId: string; ahead:
             : `오늘(${md(today)})${rest ? '부터 남은 날까지' : ''} 근무가 빠져요. ${leftAfter.length ? `남는 근무일: ${leftAfter.length > 2 ? `${md(leftAfter[0])} 외 ${leftAfter.length - 1}일` : leftAfter.map(md).join(', ')}` : '이미 일한 날 급여는 그대로예요.'}`}
         </p>
         <button type="button" onClick={go} disabled={!why || pending} className="btn-primary w-full disabled:opacity-60" data-sick-day-go>
-          {pending ? '처리 중…' : why ? '오늘 근무 빼고 담당자에게 알리기' : '아파요 · 다쳤어요 중에 골라 주세요'}
+          {/* ✏️ (3): 고르기 전 말 — 예전: '아파요 · 다쳤어요 중에 골라 주세요' */}
+          {pending ? '처리 중…' : why ? '오늘 근무 빼고 담당자에게 알리기' : '까닭을 골라 주세요'}
         </button>
-        <p className="hint">담당자에게 바로 알림이 가요. 아파서 빠진 날은 결근으로 남지 않아요. 누르기 힘들면 담당자에게 전화해 주세요.</p>
+        {/* ✏️ (3): 개인 사정도 같은 규칙 — 예전: '아파서 빠진 날은 결근으로 남지 않아요.' */}
+        <p className="hint">담당자에게 바로 알림이 가요. 이렇게 빠진 날은 결근으로 남지 않아요. 누르기 힘들면 담당자에게 전화해 주세요.</p>
         <FormMessage state={res} />
       </div>
     </details>

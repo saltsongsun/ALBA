@@ -23,7 +23,8 @@ const rest = (path, method = 'GET', body) => fetch(`${MD}/rest/v1/${path}`, { me
   const errs = []
   p.on('pageerror', (e) => errs.push(e.message))
   const row = (name) => p.locator('div.card', { hasText: name }).filter({ has: p.locator('a[href^="/admin/workers/"]') })
-  const link = (name) => row(name).getByRole('link', { name: /비상연락처에 전화/ })
+  // ✏️ 사용자 요청 2026-12-13: 아파서 귀가·못 와요 접힌 칸 안내에 '근무자에게…' 말이 들어가 이름이 '근무자'인 가짜 사람 줄이 두 개로 잡혀서, 버튼 이름(‘이름 비상연락처에 전화’)으로 정확히 찾기 — 예전: row(name).getByRole('link', { name: /비상연락처에 전화/ })
+  const link = (name) => p.getByRole('link', { name: `${name} 비상연락처에 전화`, exact: true })
   await p.goto(`${D}/admin/jobs/${J}?tab=att&date=${today}`)
   await p.waitForLoadState('networkidle')
   ok('미출근자: 비상연락처 전화', (await link('김지원').getAttribute('href').catch(() => null)) === 'tel:01099998888')

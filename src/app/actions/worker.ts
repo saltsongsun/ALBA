@@ -19,6 +19,7 @@ import { agreedShiftFor, applyAgreedShift, changeWord, span, supersedeLinked } f
 import { comingBody, FIX_DAYS, fixDayTag, FULL_TIME_MARK, fixTime, isComing, isFullTimeAsk, pendingFix, SIGNAL, signalOf } from '@/lib/signals'
 import { endedByAdmin, SICK_ASK_HEAD, SICK_NOTE, SICK_REASONS } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가
 import { SICK_DAY_ACTION, SICK_DAY_ASK_HEAD, sickDayDetail } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 오늘 못 감
+import { sickCare, sickWhy } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 사유 말·몸조리 말
 import { sickDayPlan } from '@/lib/sickDay' // ✏️ 사용자 요청 2026-12-13 (2)
 import { adminCompanies, clientInfo, createSession, destroySession, requireUser } from '@/lib/session'
 import { ageOn, dateList, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstTime, minutesText } from '@/lib/time'
@@ -437,7 +438,7 @@ export async function leaveSick(attendanceId: string, reason: string, memo: stri
   const user = await requireUser()
   if (!isUuid(attendanceId)) return { error: '잘못된 요청입니다.' }
   const why = SICK_REASONS.find((r) => r === reason)
-  if (!why) return { error: '아파서인지 다쳐서인지 골라 주세요.' }
+  if (!why) return { error: '까닭을 골라 주세요.' } // ✏️ (3) 개인 사정도 — 예전: '아파서인지 다쳐서인지 골라 주세요.'
   const { data } = await db()
     .from('attendance')
     .select('id, user_id, job_id, work_date, clock_out, note, company_id, job:jobs(title)')
@@ -459,7 +460,8 @@ export async function leaveSick(attendanceId: string, reason: string, memo: stri
     .select('id')
   if (!(done as { id: string }[] | null)?.length) return { error: '이미 종료된 근무입니다.' }
   const title = att.job?.title ?? '근무'
-  const body = [SICK_ASK_HEAD, `${title} · ${why === '아파서' ? '몸이 아파서' : '다쳐서'} ${kstTime(now)}에 근무를 끝냈어요`, what && `상황: ${what}`].filter(Boolean).join('\n')
+  // ✏️ (3): sickWhy — 개인 사정이면 '개인 사정으로' · 예전: ${why === '아파서' ? '몸이 아파서' : '다쳐서'}
+  const body = [SICK_ASK_HEAD, `${title} · ${sickWhy(why)} ${kstTime(now)}에 근무를 끝냈어요`, what && `상황: ${what}`].filter(Boolean).join('\n')
   must(await db().from('messages').insert({ thread_user_id: user.id, sender_id: user.id, from_admin: false, company_id: att.company_id, job_id: att.job_id, body }))
   await audit(user.id, 'attendance.sick', user.id, `${att.job_id} ${att.work_date} ${why} ${kstTime(now)}`, att.company_id)
   const companyId = att.company_id
@@ -477,7 +479,8 @@ export async function leaveSick(attendanceId: string, reason: string, memo: stri
   revalidatePath('/me')
   revalidatePath('/me/chat')
   revalidatePath('/admin/chat')
-  return { ok: `${kstTime(now)}에 근무를 끝내고 담당자에게 알렸어요. 몸조리 잘 하세요.` }
+  // ✏️ (3): 개인 사정이면 '몸조리 잘 하세요.' 빼기 — 예전: `… 알렸어요. 몸조리 잘 하세요.`
+  return { ok: `${kstTime(now)}에 근무를 끝내고 담당자에게 알렸어요. ${sickCare(why)}`.trim() }
 }
 
 /**
@@ -492,7 +495,7 @@ export async function skipSickToday(appId: string, reason: string, memo: string,
   const user = await requireUser()
   if (!isUuid(appId)) return { error: '잘못된 요청입니다.' }
   const why = SICK_REASONS.find((r) => r === reason)
-  if (!why) return { error: '아파서인지 다쳐서인지 골라 주세요.' }
+  if (!why) return { error: '까닭을 골라 주세요.' } // ✏️ (3) 개인 사정도 — 예전: '아파서인지 다쳐서인지 골라 주세요.'
   const { data } = await db()
     .from('applications')
     .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(title, start_date, end_date, start_time, status)')
@@ -514,7 +517,8 @@ export async function skipSickToday(appId: string, reason: string, memo: string,
   if (!mineDays.includes(today)) return { error: '오늘은 내 근무일이 아니에요.' }
   const { data: attRows } = await db().from('attendance').select('work_date').eq('job_id', app.job_id).eq('user_id', user.id)
   const worked = [...new Set(((attRows ?? []) as { work_date: string }[]).map((a) => a.work_date))]
-  if (worked.includes(today)) return { error: '오늘 출근 기록이 있어요. 근무 중이면 ‘아파서·다쳐서 먼저 가야 하나요?’를 눌러 주세요.' }
+  // ✏️ (3): 메뉴 이름 바뀜 — 예전: ‘아파서·다쳐서 먼저 가야 하나요?’
+  if (worked.includes(today)) return { error: '오늘 출근 기록이 있어요. 근무 중이면 ‘아프거나 사정이 있어 먼저 가야 하나요?’를 눌러 주세요.' }
   const plan = sickDayPlan({ all, mine: app.available_dates, day: today, rest: !!rest, worked, today })
   if (!plan.removed.length) return { error: '바뀐 날이 없어요.' }
   const what = (typeof memo === 'string' ? memo : '').replace(/\s+/g, ' ').trim().slice(0, 100)
@@ -527,7 +531,7 @@ export async function skipSickToday(appId: string, reason: string, memo: string,
   const restDays = plan.removed.filter((d) => d !== today)
   const body = [
     SICK_DAY_ASK_HEAD,
-    `${job.title} · 오늘(${fmtDate(today)}) ${why === '아파서' ? '몸이 아파서' : '다쳐서'} 근무를 못 해요.`,
+    `${job.title} · 오늘(${fmtDate(today)}) ${sickWhy(why)} 근무를 못 해요.`, // ✏️ (3) — 예전: ${why === '아파서' ? '몸이 아파서' : '다쳐서'}
     restDays.length > 0 && `남은 날(${restDays.map(fmtDate).join(', ')})도 못 가요.`,
     plan.cancel ? '이 근무는 취소됐어요.' : `남은 근무일: ${plan.ahead.length ? plan.ahead.map(fmtDate).join(', ') : '없음'}`,
     what && `상황: ${what}`,
@@ -552,10 +556,12 @@ export async function skipSickToday(appId: string, reason: string, memo: string,
   revalidatePath('/admin/chat')
   revalidatePath(`/admin/jobs/${jobId}`)
   revalidatePath(`/jobs/${jobId}`)
+  // ✏️ (3): 개인 사정이면 '몸조리 잘 하세요.' 빼기 — 예전: 두 문장 끝에 늘 '몸조리 잘 하세요.'
   return {
-    ok: plan.cancel
-      ? '오늘 근무를 취소하고 담당자에게 알렸어요. 몸조리 잘 하세요.'
-      : `오늘(${fmtDate(today)})${restDays.length ? `과 남은 ${restDays.length}일` : ''} 근무를 뺐어요. 담당자에게 알렸어요. 몸조리 잘 하세요.`,
+    ok: (plan.cancel
+      ? `오늘 근무를 취소하고 담당자에게 알렸어요. ${sickCare(why)}`
+      : `오늘(${fmtDate(today)})${restDays.length ? `과 남은 ${restDays.length}일` : ''} 근무를 뺐어요. 담당자에게 알렸어요. ${sickCare(why)}`
+    ).trim(),
   }
 }
 

@@ -158,10 +158,10 @@ const INJURY = '근로복지공단 1588-0075'
     const w1 = await mk(U1)
     await w1.goto(`${D}/me`, { waitUntil: 'networkidle' })
     const sd = w1.locator('[data-sick-day]')
-    ok("출근 전: '🤒 아파서·다쳐서 오늘 못 가요' 접힌 칸", (await sd.count()) === 1 && (await sd.evaluate((e) => e.open)) === false && one(await sd.locator('summary').textContent()).startsWith('🤒 아파서·다쳐서 오늘 못 가요'))
+    ok("출근 전: '🤒 아파서·다쳐서 오늘 못 가요' 접힌 칸", (await sd.count()) === 1 && (await sd.evaluate((e) => e.open)) === false && one(await sd.locator('summary').textContent()).startsWith('🤒 아프거나 사정이 있어 오늘 못 가요')) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: startsWith('🤒 아파서·다쳐서 오늘 못 가요')
     await openFold(w1, '[data-sick-day]')
     const go = w1.locator('[data-sick-day-go]')
-    ok("고르기 전엔 버튼 막힘 '아파요 · 다쳤어요 중에 골라 주세요'", (await go.isDisabled()) && one(await go.textContent()) === '아파요 · 다쳤어요 중에 골라 주세요')
+    ok("고르기 전엔 버튼 막힘 '아파요 · 다쳤어요 중에 골라 주세요'", (await go.isDisabled()) && one(await go.textContent()) === '까닭을 골라 주세요') // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: === '아파요 · 다쳤어요 중에 골라 주세요'
     ok(`'남은 날도 못 가요 (${md(N)})'`, one(await w1.locator('[data-sick-day-rest]').textContent().catch(() => '')) === `남은 날도 못 가요 (${md(N)})`)
     const r1 = w1.locator('[data-sick-day-result]')
     ok(`바뀌는 것: '오늘(${md(T)}) 근무가 빠져요. 남는 근무일: ${md(N)}'`, (await r1.getAttribute('data-sick-day-result')) === 'skip' && one(await r1.textContent()) === `오늘(${md(T)}) 근무가 빠져요. 남는 근무일: ${md(N)}`, one(await r1.textContent()))
@@ -251,7 +251,7 @@ const INJURY = '근로복지공단 1588-0075'
     const x8 = await call(w8, 'worker', 'skipSickToday', [apps[5], '아파서', '', false])
     ok('남의 지원은 막힘', x8.text.includes('지원 내역을 찾을 수 없습니다') && (await appOf(5)).available_dates === null && (await logs(U5)).length === 0)
     const y8 = await call(w8, 'worker', 'skipSickToday', [apps[8], '귀찮아서', '', false])
-    ok('이상한 사유는 막힘', y8.text.includes('아파서인지 다쳐서인지 골라 주세요'))
+    ok('이상한 사유는 막힘', y8.text.includes('까닭을 골라 주세요')) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: '아파서인지 다쳐서인지 골라 주세요'
     await w8.context().close()
 
     // ── 6. 관리자: 출퇴근 탭 오늘 ──
@@ -273,7 +273,7 @@ const INJURY = '근로복지공단 1588-0075'
     ok('360px: 칸을 열어도 옆으로 밀리지 않음', await noSide(ad))
     if (SHOTS) { await f5.scrollIntoViewIfNeeded(); await ad.waitForTimeout(300); await f5.screenshot({ path: `${SHOTS}/557-admin-fold.png` }) }
     const armed5 = await send(ad, f5)
-    ok("한 번 누르면 '아파서 쉼으로 바꿀까요?'", armed5.includes('아파서 쉼으로 바꿀까요?'), armed5)
+    ok("한 번 누르면 '아파서 쉼으로 바꿀까요?'", armed5.includes('쉬는 날로 바꿀까요?'), armed5) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: armed5.includes('아파서 쉼으로 바꿀까요?')
     const a5 = await appOf(5)
     ok('오늘만 빠짐 · 확정 그대로 (어제·내일)', a5.status === 'approved' && JSON.stringify(a5.available_dates) === JSON.stringify([Y, N]), JSON.stringify(a5.available_dates))
     await ad.getByText('쉼으로 바꿨어요', { exact: false }).first().waitFor({ timeout: 8000 }).catch(() => {})

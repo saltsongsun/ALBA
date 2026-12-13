@@ -232,7 +232,8 @@ export const DISMISS_REASONS = ['무단 이탈', '업무 지시 반복 거부', 
  * 아프거나 다쳐서 먼저 집에 간 근무 — 귀가 조치(불성실)와 다르게 신뢰도에 넣지 않음 (메모가 '귀가 조치'로 시작하지 않게)
  * 근무 기록 메모: '아파서 먼저 귀가 · 관리자 기록' (담당자가 대신 기록) / '아파서 먼저 귀가 · 본인' (근무자가 직접)
  */
-export const SICK_REASONS = ['아파서', '다쳐서'] as const
+// ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": '개인 사정으로' 더함 (메모 '개인 사정으로 먼저 귀가 …') — 예전: ['아파서', '다쳐서']
+export const SICK_REASONS = ['아파서', '다쳐서', '개인 사정으로'] as const
 export type SickReason = (typeof SICK_REASONS)[number]
 export const SICK_NOTE = '먼저 귀가'
 /** 담당자가 대신 기록했다는 꼬리말 (경험치 '스스로 종료'에서 빠지게 '관리자'가 들어감) */
@@ -245,12 +246,12 @@ export const SICK_ASK_HEAD = '🤒 먼저 귀가해요'
 export const INJURY_HELP = '일하다 다쳤다면 산재보험으로 치료비와 쉬는 동안의 급여를 받을 수 있어요 · 근로복지공단 1588-0075'
 /** 메모에서 아파서/다쳐서 먼저 귀가한 기록이면 그 사유 */
 export function sickOf(note: string | null | undefined): SickReason | null {
-  const m = note?.match(/(아파서|다쳐서) 먼저 귀가/)
+  const m = note?.match(/(아파서|다쳐서|개인 사정으로) 먼저 귀가/) // ✏️ (3): 개인 사정으로 더함 — 예전: (아파서|다쳐서)
   return m ? (m[1] as SickReason) : null
 }
 /** 담당자가 끝낸 기록 (귀가 조치 · 아파서/다쳐서 대신 기록) — 근무자가 '다시 근무 중으로' 되돌리지 못하게 */
 export const endedByAdmin = (note: string | null | undefined) =>
-  !!note && (note.startsWith(DISMISS_NOTE) || new RegExp(`(아파서|다쳐서) ${SICK_NOTE} · ${SICK_BY_ADMIN}`).test(note))
+  !!note && (note.startsWith(DISMISS_NOTE) || new RegExp(`(아파서|다쳐서|개인 사정으로) ${SICK_NOTE} · ${SICK_BY_ADMIN}`).test(note)) // ✏️ (3): 개인 사정으로 더함
 
 /**
  * ✏️ 사용자 요청 2026-12-13 "근무 상태 전환과 / 첫날은 왔는데 둘째날에는 아파서 못온경우도 대응이 필요해" (새로 추가 · 예전: 없음):
@@ -267,11 +268,18 @@ export const SICK_DAY_TELL_HEAD = '🤒 쉬는 날로 바꿨어요'
 export const sickDayDetail = (jobId: string, days: string[], reason: SickReason) => `${jobId} ${days.join(',')} ${reason}`
 /** 활동 기록 한 줄 → 공고 · 날짜들 · 사유 (모양이 다르면 null) */
 export function parseSickDay(detail: string | null | undefined): { jobId: string; days: string[]; reason: SickReason } | null {
-  const m = detail?.match(/^([0-9a-f-]{36}) ((?:\d{4}-\d{2}-\d{2},?)+) (아파서|다쳐서)$/)
+  const m = detail?.match(/^([0-9a-f-]{36}) ((?:\d{4}-\d{2}-\d{2},?)+) (아파서|다쳐서|개인 사정으로)$/) // ✏️ (3): 개인 사정으로 더함
   return m ? { jobId: m[1], days: m[2].split(',').filter(Boolean), reason: m[3] as SickReason } : null
 }
 /** 아파서/다쳐서 → 사람에게 보이는 짧은 말 */
-export const sickWord = (r: SickReason) => (r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서')
+// ✏️ 사용자 요청 2026-12-13 (3): 개인 사정 → '🙏 사정으로' — 예전: (r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서')
+export const sickWord = (r: SickReason) => (r === '다쳐서' ? '🩹 다쳐서' : r === '개인 사정으로' ? '🙏 사정으로' : '🤒 아파서')
+/** ✏️ 사용자 요청 2026-12-13 (3) (새로 추가): 고르는 칸 이름 (근무자 말투) */
+export const sickChoice = (r: SickReason) => (r === '다쳐서' ? '🩹 다쳤어요' : r === '개인 사정으로' ? '🙏 개인 사정' : '🤒 아파요')
+/** ✏️ (3) (새로 추가): 알림 글 속 사유 ('몸이 아파서 …에 근무를 끝냈어요') */
+export const sickWhy = (r: SickReason) => (r === '다쳐서' ? '다쳐서' : r === '개인 사정으로' ? '개인 사정으로' : '몸이 아파서')
+/** ✏️ (3) (새로 추가): 아프거나 다친 경우만 '몸조리 잘 하세요' (개인 사정이면 빈 글) */
+export const sickCare = (r: SickReason | null | undefined, text = '몸조리 잘 하세요.') => (r && r !== '개인 사정으로' ? text : '')
 
 /**
  * 일찍 끝났지만 근로조건(예정 종료 시각)대로 시간을 인정해 달라는 요청 (사용자 요청 2026-11-07).

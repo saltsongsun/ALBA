@@ -127,7 +127,7 @@ const INJURY = '근로복지공단 1588-0075'
     const ad = await mk(A)
     await ad.goto(ATT, { waitUntil: 'networkidle' })
     ok('근무 중인 사람 줄마다 먼저 귀가 칸 (끝난 사람은 없음)', (await ad.locator(`#att-${U1} [data-att-sick-fold]`).count()) === 1 && (await ad.locator(`#att-${U5} [data-att-sick-fold]`).count()) === 0 && (await ad.locator(`#att-${U6} [data-att-sick-fold]`).count()) === 0)
-    ok("이름 '🤒 아파서·다쳐서 먼저 귀가' · 귀가 조치 칸과 따로", one(await ad.locator(`#att-${U1} [data-att-sick]`).textContent()) === '🤒 아파서·다쳐서 먼저 귀가' && (await ad.locator(`#att-${U1} [data-att-dismiss]`).count()) === 1)
+    ok("이름 '🤒 아프거나 사정이 있어 먼저 귀가' · 귀가 조치 칸과 따로", one(await ad.locator(`#att-${U1} [data-att-sick]`).textContent()) === '🤒 아프거나 사정이 있어 먼저 귀가' && (await ad.locator(`#att-${U1} [data-att-dismiss]`).count()) === 1) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: '🤒 아파서·다쳐서 먼저 귀가'
     const f1 = await openSick(ad, U1)
     const chips1 = await f1.locator('input[name=ago]').evaluateAll((els) => els.map((e) => e.value))
     ok("간 시각 칩 '지금/10분 전/30분 전/1시간 전' (출근 2시간 전)", JSON.stringify(chips1) === '["0","10","30","60"]', JSON.stringify(chips1))
@@ -191,7 +191,7 @@ const INJURY = '근로복지공단 1588-0075'
     const done1 = await call(ad, 'admin', 'sickLeaveByAdmin', [atts[1]], { reason: '아파서', ago: '0' })
     ok('이미 끝난 기록에 또 보내면 막힘', done1.redirect.includes('이미 근무가 끝난 기록이에요') && (await attOf(1)).clock_out === a1.clock_out, done1.redirect.slice(-60))
     const bad1 = await call(ad, 'admin', 'sickLeaveByAdmin', [atts[3]], { reason: '귀찮아서', ago: '0' })
-    ok('이상한 사유는 막힘', bad1.redirect.includes('아파서인지 다쳐서인지 골라 주세요') && (await attOf(3)).clock_out === null, bad1.redirect.slice(-60))
+    ok('이상한 사유는 막힘', bad1.redirect.includes('까닭을 골라 주세요') && (await attOf(3)).clock_out === null, bad1.redirect.slice(-60)) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: '아파서인지 다쳐서인지 골라 주세요'
     await ad.context().close()
 
     // ── 4. 다른 회사 관리자는 억지로 보내도 못 함 · 우리 회사는 됨 ──
@@ -211,12 +211,12 @@ const INJURY = '근로복지공단 1588-0075'
     const w = await mk(U4)
     await w.goto(`${D}/me`, { waitUntil: 'networkidle' })
     const sl = w.locator('[data-sick-leave]')
-    ok("근무 중: '🤒 아파서·다쳐서 먼저 가야 하나요?' 접힌 칸", (await sl.count()) === 1 && (await sl.evaluate((e) => e.open)) === false && one(await sl.locator('summary').textContent()).startsWith('🤒 아파서·다쳐서 먼저 가야 하나요?'))
+    ok("근무 중: '🤒 아파서·다쳐서 먼저 가야 하나요?' 접힌 칸", (await sl.count()) === 1 && (await sl.evaluate((e) => e.open)) === false && one(await sl.locator('summary').textContent()).startsWith('🤒 아프거나 사정이 있어 먼저 가야 하나요?')) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: startsWith('🤒 아파서·다쳐서 먼저 가야 하나요?')
     ok('근무 종료 버튼 아래에 있음', await w.evaluate(() => { const b = document.querySelector('[data-clock-main]'); const s = document.querySelector('[data-sick-leave]'); return !!b && !!s && (b.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) > 0 }))
     await sl.locator('summary').click()
     await w.waitForTimeout(400)
     const go = w.locator('[data-sick-go]')
-    ok("고르기 전엔 버튼이 막혀 있음 '아파요 · 다쳤어요 중에 골라 주세요'", (await go.isDisabled()) && one(await go.textContent()) === '아파요 · 다쳤어요 중에 골라 주세요')
+    ok("고르기 전엔 버튼이 막혀 있음 '아파요 · 다쳤어요 중에 골라 주세요'", (await go.isDisabled()) && one(await go.textContent()) === '까닭을 골라 주세요') // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: === '아파요 · 다쳤어요 중에 골라 주세요'
     await w.locator('[data-sick-reason="다쳐서"]').click()
     await w.waitForTimeout(300)
     const wi = w.locator('[data-sick-injury]')
@@ -270,7 +270,7 @@ const INJURY = '근로복지공단 1588-0075'
     const o7 = await call(w8, 'worker', 'leaveSick', [atts[3], '아파서', ''])
     ok('남의 기록은 막힘', o7.text.includes('근무 기록을 찾을 수 없습니다') && (await attOf(3)).clock_out === null)
     const o8 = await call(w8, 'worker', 'leaveSick', [atts[8], '귀찮아서', ''])
-    ok('이상한 사유는 막힘', o8.text.includes('아파서인지 다쳐서인지 골라 주세요') && (await attOf(8)).clock_out === null)
+    ok('이상한 사유는 막힘', o8.text.includes('까닭을 골라 주세요') && (await attOf(8)).clock_out === null) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: '아파서인지 다쳐서인지 골라 주세요'
     await w8.locator('[data-sick-leave] summary').click()
     await w8.waitForTimeout(300)
     await w8.locator('[data-sick-reason="다쳐서"]').click()

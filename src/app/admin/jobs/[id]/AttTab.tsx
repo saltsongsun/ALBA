@@ -6,6 +6,7 @@ import { sickLeaveByAdmin } from '@/app/actions/admin' // ✏️ 사용자 요�
 import { INJURY_HELP, SICK_REASONS, sickOf } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13
 import { sickDayByAdmin } from '@/app/actions/admin' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 못 온 날 → 쉼으로
 import { parseSickDay, SICK_DAY_ACTION, sickWord, type SickReason } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2)
+
 import { PositionInput, QuickRate } from '@/components/admin'
 import AutoRefresh from '@/components/AutoRefresh'
 import BulkAdjust from '@/components/BulkAdjust'
@@ -35,6 +36,9 @@ import TellPreview from '@/components/TellPreview' // ✏️ 정기 개선 2026-
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 이름 칩 → 그 사람 줄로
 import { wasUndone } from '@/lib/undoOut'
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
+
+// ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 관리자 사유 칸 이름 (새로 추가 · 예전: 아파서·다쳐서 둘만 안에 적혀 있었음)
+const reasonLabel = (r: SickReason) => (r === '다쳐서' ? '🩹 다쳐서' : r === '개인 사정으로' ? '🙏 개인 사정' : '🤒 아파서')
 
 export default async function AttTab({
   job,
@@ -197,6 +201,9 @@ export default async function AttTab({
   // ✏️ 사용자 요청 2026-12-13 (2): 이날 아파서·다쳐서 쉬는 사람 (명단 밖 · 근무일에서 빠짐) · 먼저 귀가한 사람 (종료 기록 메모) — 새로 추가
   const sickRest = [...sickOn.keys()].filter((u) => !roster.includes(u))
   const sickLeft = dayAtts.filter((a) => a.clock_out && sickOf(a.note)).length
+  // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 개인 사정으로 쉬는 사람은 따로 셈 ('🙏 사정으로 쉼 n') — 예전: 모두 '아파서 쉼'
+  const restPersonal = sickRest.filter((u) => sickOn.get(u) === '개인 사정으로').length
+  const restSick = sickRest.length - restPersonal
   // 확정이 취소돼 명단(users)에 없는 사람은 이름만 따로 읽음 (이 공고에 지원했던 사람만 · 활동 기록이 이 회사 것일 때만 여기 옴)
   const sickNames = new Map<string, string>(sickRest.map((u) => [u, users.get(u)?.name ?? ''] as const))
   const nameless = sickRest.filter((u) => !sickNames.get(u))
@@ -252,7 +259,8 @@ export default async function AttTab({
     const absentWord = notYet ? '출근 전' : dayOver ? '기록 없음' : '미출근'
     const head = `[${job.title}] ${fmtDate(date)}${date === today ? ` ${kstTime(new Date().toISOString())}` : ''} 출근 현황`
     // ✏️ 사용자 요청 2026-12-13 (2): 끝에 '· 먼저 귀가 n · 아파서 쉼 n' (있을 때만) — 예전: 지각까지만
-    const nums = `확정 ${roster.length}명 · 근무 중 ${working} · 퇴근 ${done} · ${absentWord} ${absent.length}${lateN ? ` · 지각 ${lateN}` : ''}${sickLeft ? ` · 먼저 귀가 ${sickLeft}` : ''}${sickRest.length ? ` · 아파서 쉼 ${sickRest.length}` : ''}`
+    // ✏️ (3): '아파서 쉼'과 '사정으로 쉼'을 나눠 셈 — 예전: ${sickRest.length ? ` · 아파서 쉼 ${sickRest.length}` : ''}
+    const nums = `확정 ${roster.length}명 · 근무 중 ${working} · 퇴근 ${done} · ${absentWord} ${absent.length}${lateN ? ` · 지각 ${lateN}` : ''}${sickLeft ? ` · 먼저 귀가 ${sickLeft}` : ''}${restSick ? ` · 아파서 쉼 ${restSick}` : ''}${restPersonal ? ` · 사정으로 쉼 ${restPersonal}` : ''}`
     const groups = positions.length ? [...positions, ...(roster.some((u) => !posOf(u)) ? [''] : [])] : []
     const byGroup = groups.map((p) => {
       const g = roster.filter((u) => posOf(u) === p)
@@ -550,9 +558,15 @@ export default async function AttTab({
                       · 🤒 먼저 귀가 {sickLeft}
                     </b>
                   )}
-                  {sickRest.length > 0 && (
+                  {/* ✏️ (3): 개인 사정은 '🙏 사정으로 쉼'으로 따로 (회색 · 같은 줄로) — 예전: sickRest.length 하나로 '🤒 아파서 쉼' */}
+                  {restSick > 0 && (
                     <a href="#sick-rest" className="tap ml-1.5 inline-block whitespace-nowrap font-bold text-sky-700 underline-offset-2 hover:underline" data-att-sick-count="rest">
-                      · 🤒 아파서 쉼 {sickRest.length}
+                      · 🤒 아파서 쉼 {restSick}
+                    </a>
+                  )}
+                  {restPersonal > 0 && (
+                    <a href="#sick-rest" className="tap ml-1.5 inline-block whitespace-nowrap font-bold text-slate-600 underline-offset-2 hover:underline" data-att-sick-count="rest-personal">
+                      · 🙏 사정으로 쉼 {restPersonal}
                     </a>
                   )}
                 </>
@@ -970,8 +984,9 @@ export default async function AttTab({
                       {a.note?.startsWith(DISMISS_NOTE) && <span className="badge bg-rose-600 text-white">{a.note.split(' · ')[0]}</span>}
                       {/* ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가한 기록 (끝난 기록만 · 신뢰도에 안 들어감) — 예전: 없음 */}
                       {a.clock_out && sickOf(a.note) && (
-                        <span className={`badge ${sickOf(a.note) === '다쳐서' ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-700'}`} title={a.note ?? ''} data-att-sick-badge>
-                          {sickOf(a.note) === '다쳐서' ? '🩹 다쳐서 귀가' : '🤒 아파서 귀가'}
+                        // ✏️ (3): 개인 사정은 회색 '🙏 사정으로 귀가' — 예전: 다쳐서 아니면 모두 '🤒 아파서 귀가'
+                        <span className={`badge ${sickOf(a.note) === '다쳐서' ? 'bg-amber-50 text-amber-800' : sickOf(a.note) === '개인 사정으로' ? 'bg-slate-100 text-slate-700' : 'bg-sky-50 text-sky-700'}`} title={a.note ?? ''} data-att-sick-badge>
+                          {sickWord(sickOf(a.note)!)} 귀가
                         </span>
                       )}
                       {/* ✏️ 사용자 요청 2026-12-12: 근무 종료를 되돌린 적이 있는 기록 (담당자 '다시 근무 중으로' 또는 근무자 10분 안 되돌리기 · 메모에 남은 말로) — 예전: 없음 */}
@@ -1141,17 +1156,19 @@ export default async function AttTab({
                   {a && !a.clock_out && (
                     <details className="mt-3 border-t border-line pt-2.5" data-att-sick-fold>
                       <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sick>
-                        🤒 아파서·다쳐서 먼저 귀가
+                        {/* ✏️ (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 먼저 귀가 */}
+                        🤒 아프거나 사정이 있어 먼저 귀가
                       </summary>
                       <form action={sickLeaveByAdmin.bind(null, a.id)} className="group/sick mt-2 space-y-2.5">
                         <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="먼저 귀가한 사유">
                           {SICK_REASONS.map((r, i) => (
                             <label
                               key={r}
-                              className="cursor-pointer rounded-xl bg-white px-3 py-2 text-center text-sm font-semibold text-sub ring-1 ring-line transition-colors duration-150 has-checked:bg-sky-600 has-checked:text-white has-checked:ring-sky-600 motion-reduce:transition-none"
+                              // ✏️ (3): 세 번째 '개인 사정'은 두 칸 너비 — 예전: 두 칸만
+                              className={`cursor-pointer rounded-xl bg-white px-3 py-2 text-center text-sm font-semibold text-sub ring-1 ring-line transition-colors duration-150 has-checked:bg-sky-600 has-checked:text-white has-checked:ring-sky-600 motion-reduce:transition-none ${r === '개인 사정으로' ? 'col-span-2' : ''}`}
                             >
                               <input type="radio" name="reason" value={r} defaultChecked={i === 0} className="sr-only" data-injury={r === '다쳐서' ? '' : undefined} />
-                              {r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'}
+                              {reasonLabel(r) /* ✏️ (3) — 예전: {r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'} */}
                             </label>
                           ))}
                         </div>
@@ -1183,7 +1200,8 @@ export default async function AttTab({
                           🩹 {INJURY_HELP}. 다친 때·곳·까닭을 메모에 남겨 두세요.
                         </p>
                         <input name="sick_memo" maxLength={200} className="input py-2 text-sm" placeholder="상황 메모 (선택) 예: 어지러워서 쉬다가 귀가" />
-                        <p className="hint">고른 시각에 근무가 끝난 것으로 기록하고 근무자에게 ‘몸조리 잘 하세요’ 안내를 보내요. 그때까지 일한 시간 급여는 지급되고, 귀가 조치와 달리 신뢰도에는 들어가지 않아요.</p>
+                        {/* ✏️ (3): 개인 사정이면 몸조리 말이 안 가서 '안내'로 — 예전: 근무자에게 ‘몸조리 잘 하세요’ 안내를 보내요. */}
+                        <p className="hint">고른 시각에 근무가 끝난 것으로 기록하고 근무자에게 안내를 보내요. 그때까지 일한 시간 급여는 지급되고, 귀가 조치와 달리 신뢰도에는 들어가지 않아요.</p>
                         <ConfirmSubmit className="btn-primary btn-sm" confirmText="먼저 귀가로 기록할까요?" track="먼저 귀가 기록">
                           먼저 귀가로 기록
                         </ConfirmSubmit>
@@ -1232,17 +1250,19 @@ export default async function AttTab({
                     return (
                       <details className="mt-3 border-t border-line pt-2.5" data-att-sickday-fold={uid}>
                         <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sickday>
-                          🤒 아파서·다쳐서 못 와요
+                          {/* ✏️ (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 못 와요 */}
+                          🤒 아프거나 사정이 있어 못 와요
                         </summary>
                         <form action={sickDayByAdmin.bind(null, app.id, date)} className="group/sickday mt-2 space-y-2.5">
                           <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="못 오는 사유">
                             {SICK_REASONS.map((r, i) => (
                               <label
                                 key={r}
-                                className="cursor-pointer rounded-xl bg-white px-3 py-2 text-center text-sm font-semibold text-sub ring-1 ring-line transition-colors duration-150 has-checked:bg-sky-600 has-checked:text-white has-checked:ring-sky-600 motion-reduce:transition-none"
+                                // ✏️ (3): 세 번째 '개인 사정'은 두 칸 너비 — 예전: 두 칸만
+                                className={`cursor-pointer rounded-xl bg-white px-3 py-2 text-center text-sm font-semibold text-sub ring-1 ring-line transition-colors duration-150 has-checked:bg-sky-600 has-checked:text-white has-checked:ring-sky-600 motion-reduce:transition-none ${r === '개인 사정으로' ? 'col-span-2' : ''}`}
                               >
                                 <input type="radio" name="reason" value={r} defaultChecked={i === 0} className="sr-only" data-injury={r === '다쳐서' ? '' : undefined} />
-                                {r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'}
+                                {reasonLabel(r) /* ✏️ (3) — 예전: {r === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'} */}
                               </label>
                             ))}
                           </div>
@@ -1261,9 +1281,11 @@ export default async function AttTab({
                             </label>
                           )}
                           <input name="sick_memo" maxLength={100} className="input py-2 text-sm" placeholder="상황 메모 (선택) 예: 독감으로 병원" />
-                          <p className="hint">{fmtDate(date)} 근무를 빼서 결근으로 남지 않고, 근무자에게 ‘몸조리 잘 하세요’ 안내를 보내요. 남는 근무일이 없으면 확정이 취소돼요.</p>
-                          <ConfirmSubmit className="btn-primary btn-sm" confirmText="아파서 쉼으로 바꿀까요?" track="아파서 쉼">
-                            아파서 쉼으로 바꾸기
+                          {/* ✏️ (3): 예전: 근무자에게 ‘몸조리 잘 하세요’ 안내를 보내요. */}
+                          <p className="hint">{fmtDate(date)} 근무를 빼서 결근으로 남지 않고, 근무자에게 안내를 보내요. 남는 근무일이 없으면 확정이 취소돼요.</p>
+                          {/* ✏️ (3): 사유가 셋이라 '쉬는 날로' — 예전: confirmText="아파서 쉼으로 바꿀까요?" · 아파서 쉼으로 바꾸기 */}
+                          <ConfirmSubmit className="btn-primary btn-sm" confirmText="쉬는 날로 바꿀까요?" track="아파서 쉼">
+                            쉬는 날로 바꾸기
                           </ConfirmSubmit>
                         </form>
                       </details>
@@ -1450,7 +1472,8 @@ export default async function AttTab({
       {/* ✏️ 사용자 요청 2026-12-13 (2): 이날 아파서·다쳐서 쉬는 사람 — 이름 · 사유 칩 (새로 추가 · 톡 0.25초 · 움직임 줄이기면 없음) */}
       {sickRest.length > 0 && (
         <div id="sick-rest" className="scroll-mt-24 animate-pop rounded-xl bg-sky-50 px-3.5 py-2.5 text-sm [animation-duration:250ms] motion-reduce:animate-none" data-att-sick-rest>
-          <p className="font-bold text-sky-900">🤒 이날 아파서 쉼 {sickRest.length}명</p>
+          {/* ✏️ (3): 개인 사정이 있으면 '아파서·사정으로 쉼' — 예전: 🤒 이날 아파서 쉼 n명 */}
+          <p className="font-bold text-sky-900">🤒 이날 {restPersonal ? (restSick ? '아파서·사정으로' : '사정으로') : '아파서'} 쉼 {sickRest.length}명</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {sickRest.map((u) => (
               <span key={u} className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-sky-800 ring-1 ring-sky-200" data-att-sick-rest-name={u}>

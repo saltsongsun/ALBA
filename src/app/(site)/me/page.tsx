@@ -24,6 +24,7 @@ import SickLeave from '@/components/SickLeave' // ✏️ 사용자 요청 2026-1
 import { SickDay } from '@/components/SickLeave' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 오늘 못 가요
 import { parseSickDay, SICK_DAY_ACTION, type SickReason } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (2)
 import { endedByAdmin, INJURY_HELP, sickOf } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13
+import { sickCare } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 개인 사정이면 몸조리 말 빼기
 import { isDeleted } from '@/lib/deleted' // ✏️
 import AutoRefresh from '@/components/AutoRefresh'
 import { db, must } from '@/lib/db'
@@ -1550,7 +1551,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                   {notChosen && !todayAtt && !open && sickToday.has(job.id) ? (
                     // ✏️ 사용자 요청 2026-12-13 (2): 오늘 아파서·다쳐서 쉬는 날로 바뀐 근무 — 상태를 바로 알 수 있게 (새로 추가 · 예전: 아래 '오늘은 내 근무일이 아니에요' 카드)
                     <div className="animate-rise space-y-2 rounded-xl bg-sky-50 px-4 py-3 [animation-duration:250ms] motion-reduce:animate-none" data-today-sick={sickToday.get(job.id)}>
-                      <p className="font-bold text-sky-900">{sickToday.get(job.id) === '다쳐서' ? '🩹 오늘은 다쳐서 쉬는 날이에요' : '🤒 오늘은 아파서 쉬는 날이에요'}</p>
+                      {/* ✏️ (3): 개인 사정이면 '🙏 오늘은 개인 사정으로 쉬는 날이에요' — 예전: 다쳐서 아니면 모두 '🤒 오늘은 아파서 쉬는 날이에요' */}
+                      <p className="font-bold text-sky-900">{sickToday.get(job.id) === '다쳐서' ? '🩹 오늘은 다쳐서 쉬는 날이에요' : sickToday.get(job.id) === '개인 사정으로' ? '🙏 오늘은 개인 사정으로 쉬는 날이에요' : '🤒 오늘은 아파서 쉬는 날이에요'}</p>
                       <p className="text-sm text-sub">
                         담당자에게 알렸어요 ·{' '}
                         {(() => {
@@ -1559,7 +1561,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         })()}
                       </p>
                       {sickToday.get(job.id) === '다쳐서' && <p className="text-xs text-amber-800">🩹 {INJURY_HELP}</p>}
-                      <p className="text-xs text-mute">몸조리 잘 하세요. 쉬는 날은 결근으로 남지 않아요.</p>
+                      {/* ✏️ (3): 개인 사정이면 '몸조리 잘 하세요.' 빼기 — 예전: 늘 '몸조리 잘 하세요. 쉬는 날은 …' */}
+                      <p className="text-xs text-mute">{sickCare(sickToday.get(job.id), '몸조리 잘 하세요. ')}쉬는 날은 결근으로 남지 않아요.</p>
                     </div>
                   ) : notChosen && !todayAtt && !open ? (
                     // 오늘은 내 근무일이 아님 (지원할 때 고르지 않았거나 '이날은 못 가요'로 뺀 날): 근무 시작은 접어 둠
@@ -1698,7 +1701,9 @@ export default async function MePage(props: PageProps<'/me'>) {
                         {sickOf(todayAtt.note) && (
                           <div className="mt-2 animate-pop space-y-1 [animation-duration:250ms] motion-reduce:animate-none" data-done-sick>
                             <p className="text-sm font-semibold text-sky-700">
-                              🤒 {endedByAdmin(todayAtt.note) ? '담당자가 먼저 귀가로 기록했어요' : '담당자에게 알렸어요'} · 몸조리 잘 하세요
+                              {/* ✏️ (3): 개인 사정이면 🙏 · '몸조리 잘 하세요' 빼기 — 예전: 🤒 … · 몸조리 잘 하세요 */}
+                              {sickOf(todayAtt.note) === '개인 사정으로' ? '🙏' : '🤒'} {endedByAdmin(todayAtt.note) ? '담당자가 먼저 귀가로 기록했어요' : '담당자에게 알렸어요'}
+                              {sickCare(sickOf(todayAtt.note), ' · 몸조리 잘 하세요')}
                             </p>
                             {sickOf(todayAtt.note) === '다쳐서' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">🩹 {INJURY_HELP}</p>}
                           </div>
