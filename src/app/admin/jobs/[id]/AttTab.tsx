@@ -1471,7 +1471,15 @@ export default async function AttTab({
       </div>
       {/* ✏️ 사용자 요청 2026-12-13 (2): 이날 아파서·다쳐서 쉬는 사람 — 이름 · 사유 칩 (새로 추가 · 톡 0.25초 · 움직임 줄이기면 없음) */}
       {sickRest.length > 0 && (
-        <div id="sick-rest" className="scroll-mt-24 animate-pop rounded-xl bg-sky-50 px-3.5 py-2.5 text-sm [animation-duration:250ms] motion-reduce:animate-none" data-att-sick-rest>
+        // ✏️ 정기 개선 2026-12-13 18:35: 관리자 홈 '오늘 쉼 · 출퇴근 보기 →'로 오면 이 상자를 가운데로 + 테두리 (HashFocus · data-[hash-focus] 0.2초 · 새로 고침·주소로 오면 data-target-land 한 번 퍼짐 · 움직임 줄이기면 퍼짐 없음)
+        //   예전: className="scroll-mt-24 animate-pop rounded-xl bg-sky-50 px-3.5 py-2.5 text-sm [animation-duration:250ms] motion-reduce:animate-none" (data-target-land · HashFocus 없음)
+        <div
+          id="sick-rest"
+          className="scroll-mt-24 animate-pop rounded-xl bg-sky-50 px-3.5 py-2.5 text-sm transition-shadow duration-200 [animation-duration:250ms] data-[hash-focus]:ring-2 data-[hash-focus]:ring-sky-300 motion-reduce:animate-none"
+          data-att-sick-rest
+          data-target-land
+        >
+          <HashFocus prefix="sick-rest" />
           {/* ✏️ (3): 개인 사정이 있으면 '아파서·사정으로 쉼' — 예전: 🤒 이날 아파서 쉼 n명 */}
           <p className="font-bold text-sky-900">🤒 이날 {restPersonal ? (restSick ? '아파서·사정으로' : '사정으로') : '아파서'} 쉼 {sickRest.length}명</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">

@@ -11,6 +11,7 @@ import { isQuietNotice, needsReply, OUT_ASK_HEAD, paidAfterAsk, parsePayday, SIG
 import { paydayDate, paydayGuess } from './payday'
 import { lastNudge } from './nudge' // ✏️ 정기 개선 2026-12-11 00:35: 다른 회사 칩 '일정 변경' (changeUnreadSoon)
 import type { Application, Attendance, CompanySettings, Job, Settings, ShiftChange } from './types' // ✏️ 2026-12-12: ShiftChange 추가
+import { parseSickDay, SICK_DAY_ACTION, sickOf, type SickReason } from './signals' // ✏️ 정기 개선 2026-12-13 18:35: 오늘 아파서·사정으로 쉼 · 먼저 귀가 (sickToday) — 새로 추가
 import { askToText, latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈 · waitingAsk(변경 동의 기다리는 사람은 종료 안 누름에서 뺌) · ✏️ 정기 개선 2026-12-12 21:35: askToText 추가
 
 const COMPANY_COLS =
@@ -332,6 +333,85 @@ async function companyNow(
     // '서명 없이 근무'에서 같은 사람을 두 번 세지 않게 (진행 중 공고의 서명 대기는 '서명 안 함'에만)
     pendingKeys: new Set(pending.map((d) => `${d.job_id}|${d.user_id}`)),
   }
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 아파서·다쳐서·개인 사정으로 쉬는 사람(rest)과 먼저 귀가한 사람(left) — 공고마다 (이 회사 자료만 · company_id).
+ * rest: 활동 기록 attendance.sickday에 오늘이 든 사람 (출퇴근 탭 '이날 아파서 쉼'과 같은 기준 · 같은 사람은 가장 최근 것 · 오늘 그 공고 출근 기록이 있으면 뺌)
+ * left: 오늘 근무를 마쳤고 메모가 '… 먼저 귀가'인 사람
+ * 관리자 홈 '오늘 진행 행사' 카드에 씀 · 읽기에 실패하면 그 부분은 없음 (공고 30개까지)
+ */
+export type SickPerson = { uid: string; name: string; reason: SickReason }
+export async function sickToday(companyId: string, jobIds: string[], today: string): Promise<Record<string, { rest: SickPerson[]; left: SickPerson[] }>> {
+  const ids = [...new Set(jobIds)].slice(0, 30)
+  if (!ids.length) return {}
+  type Log = { target_user_id: string | null; detail: string | null; company_id: string | null }
+  type Att = { job_id: string; user_id: string; clock_out: string | null; note: string | null; company_id: string; work_date: string }
+  const [logs, atts] = await Promise.all([
+    Promise.all(
+      ids.map((id) =>
+        db()
+          .from('audit_logs')
+          .select('target_user_id, detail, company_id')
+          .eq('company_id', companyId)
+          .eq('action', SICK_DAY_ACTION)
+          .like('detail', `${id} %`)
+          .order('created_at', { ascending: false })
+          .limit(200)
+          .then(
+            (r) => (r.data ?? []) as Log[],
+            () => [] as Log[],
+          ),
+      ),
+    ),
+    db()
+      .from('attendance')
+      .select('job_id, user_id, clock_out, note, company_id, work_date')
+      .eq('company_id', companyId)
+      .in('job_id', ids)
+      .eq('work_date', today)
+      .limit(2000)
+      .then(
+        (r) => ((r.data ?? []) as Att[]).filter((a) => a.company_id === companyId && a.work_date === today && ids.includes(a.job_id)),
+        () => [] as Att[],
+      ),
+  ])
+  const came = new Set(atts.map((a) => `${a.job_id}|${a.user_id}`))
+  const out: Record<string, { rest: { uid: string; reason: SickReason }[]; left: { uid: string; reason: SickReason }[] }> = {}
+  ids.forEach((id, i) => {
+    const seen = new Set<string>()
+    for (const r of logs[i]) {
+      const p = parseSickDay(r.detail)
+      // 받은 뒤에도 회사·공고·날짜를 다시 확인 (같은 사람은 가장 최근 것)
+      if (!p || !r.target_user_id || r.company_id !== companyId || p.jobId !== id || !p.days.includes(today) || seen.has(r.target_user_id)) continue
+      seen.add(r.target_user_id)
+      if (!came.has(`${id}|${r.target_user_id}`)) (out[id] ??= { rest: [], left: [] }).rest.push({ uid: r.target_user_id, reason: p.reason })
+    }
+  })
+  for (const a of atts) {
+    const why = a.clock_out ? sickOf(a.note) : null
+    if (why) (out[a.job_id] ??= { rest: [], left: [] }).left.push({ uid: a.user_id, reason: why })
+  }
+  const uids = [...new Set(Object.values(out).flatMap((s) => [...s.rest, ...s.left].map((p) => p.uid)))]
+  if (!uids.length) return {}
+  // 이름은 이 회사 이 공고들에 지원했던 사람 것만 (출퇴근 탭과 같게 · 확정이 취소된 사람도 지원 기록으로 찾음)
+  const names = new Map(
+    await db()
+      .from('applications')
+      .select('user_id, job_id, company_id, user:users(name)')
+      .eq('company_id', companyId)
+      .in('job_id', ids)
+      .in('user_id', uids)
+      .then(
+        (r) =>
+          ((r.data ?? []) as unknown as { user_id: string; job_id: string; company_id: string; user: { name: string | null } | null }[])
+            .filter((w) => w.company_id === companyId && ids.includes(w.job_id) && !!w.user?.name)
+            .map((w) => [w.user_id, w.user!.name as string] as const),
+        () => [] as (readonly [string, string])[],
+      ),
+  )
+  const named = (p: { uid: string; reason: SickReason }): SickPerson => ({ ...p, name: names.get(p.uid) || '근무자' })
+  return Object.fromEntries(Object.entries(out).map(([id, s]) => [id, { rest: s.rest.map(named), left: s.left.map(named) }]))
 }
 
 /**

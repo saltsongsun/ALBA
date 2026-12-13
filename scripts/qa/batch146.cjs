@@ -27,9 +27,10 @@ const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, 
   await rest('jobs', 'POST', { ...j, id: J3, title: '같은 날 다른 행사', applications: [] })
   const [apApp] = await rest(`applications?id=eq.${AP_APP}`)
   const full = { id: J, title: j.title, start_date: j.start_date, end_date: j.end_date, start_time: j.start_time, end_time: j.end_time, status: j.status }
-  await rest(`applications?id=eq.${AP_APP}`, 'PATCH', { job: { ...apApp.job, ...full } })
-  await rest('applications', 'POST', { ...apApp, id: '11111111-0000-4000-8000-0000000014e9', job_id: J3, status: 'approved', job: { ...apApp.job, ...full, id: J3, title: '같은 날 다른 행사' } })
-  await rest('applications', 'POST', { ...apApp, job: { ...apApp.job, ...full }, id: XA, user_id: X, user: { ...apApp.user, id: X, name: '겹침없음' }, created_at: new Date().toISOString() })
+  // ✏️ 정기 개선 2026-12-13 18:35: 지원자 근무 날(available_dates)도 내일로 — 저녁 6시 뒤엔 '오늘 09~18시' 겹침이 이미 지나 빠져서 실패하던 것 (예전: available_dates는 가짜 데이터 그대로 [오늘])
+  await rest(`applications?id=eq.${AP_APP}`, 'PATCH', { available_dates: [tmr], job: { ...apApp.job, ...full } })
+  await rest('applications', 'POST', { ...apApp, available_dates: [tmr], id: '11111111-0000-4000-8000-0000000014e9', job_id: J3, status: 'approved', job: { ...apApp.job, ...full, id: J3, title: '같은 날 다른 행사' } })
+  await rest('applications', 'POST', { ...apApp, available_dates: [tmr], job: { ...apApp.job, ...full }, id: XA, user_id: X, user: { ...apApp.user, id: X, name: '겹침없음' }, created_at: new Date().toISOString() })
 
   const b = await chromium.launch()
   const errs = []

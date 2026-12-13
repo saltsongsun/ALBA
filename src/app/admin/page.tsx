@@ -30,6 +30,8 @@ import { ConfirmSubmit, CopyButton, ShareButton, SubmitButton } from '@/componen
 import { overlapDay } from '@/lib/overlap'
 import { firstClash, type Clash as BusyClash, type OtherApproved } from '@/lib/busy' // ✏️ 정기 개선 2026-12-13 04:35: 확정 대기 카드도 지원자 탭처럼 같은 시간 확정이면 확정 막기 (서버와 같은 규칙)
 import { countApps, getSettings, hasSeal, lapsedWaiting, noReplyThreads, otherCompaniesTodo, replyMinutes, replySpan, soleUnreadThread, unpaidByJob, unreadForAdmins, workedUnsigned, type JobWithAppStatus } from '@/lib/data'
+import { sickToday } from '@/lib/data' // ✏️ 정기 개선 2026-12-13 18:35: 오늘 행사 카드 '오늘 쉼 · 먼저 귀가' 줄 — 새로 추가
+import { sickWord } from '@/lib/signals' // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가
 import { switchCompany } from '@/app/actions/company'
 import { db, must } from '@/lib/db'
 import { recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: templateNeeds 추가 · 예전: recruitText, scheduleText
@@ -443,6 +445,9 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           .then((r) => must(r) as TodayAtt[]),
       ])
     : Promise.resolve([[], []] as [{ job_id: string; user_id: string; available_dates: string[] | null }[], TodayAtt[]])
+  // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 아파서·다쳐서·개인 사정으로 쉬는 사람 · 먼저 귀가한 사람 (이 회사 · 오늘 행사만 · 읽기에 실패하면 줄 없음)
+  type SickBy = Awaited<ReturnType<typeof sickToday>>
+  const sickP: Promise<SickBy> = todayIds.length ? sickToday(admin.companyId, todayIds, today).catch(() => ({}) as SickBy) : Promise.resolve({} as SickBy)
   const started = (j: JobWithAppStatus) => kstAt(today, j.start_time) <= new Date()
 
   const group0 = <T,>(rows: T[], keyOf: (r: T) => string) => {
@@ -742,6 +747,14 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     Promise.all(overJobs.map((j) => lastNudge(admin.companyId, j.id, OUT_ASK_HEAD).then((x) => [j.id, x?.at ?? null, x?.to ?? []] as const).catch(() => [j.id, null, []] as const))),
   ])
   const callUsers = new Map(callRows.map((u) => [u.id, u]))
+  // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 행사 카드의 '오늘 쉼 · 먼저 귀가' 줄 (쉬는 날로 바꾼 뒤 다시 오늘을 근무일로 넣은 사람은 빼서 출퇴근 탭과 같은 기준)
+  const sickBy = await sickP
+  const onRoster = new Set(todayApps.filter((a) => !a.available_dates || a.available_dates.includes(today)).map((a) => `${a.job_id}|${a.user_id}`))
+  const sickOfJob = (jobId: string) => {
+    const rest = (sickBy[jobId]?.rest ?? []).filter((p) => !onRoster.has(`${jobId}|${p.uid}`))
+    const left = sickBy[jobId]?.left ?? []
+    return { rest, left, all: [...rest.map((p) => ({ ...p, left: false })), ...left.map((p) => ({ ...p, left: true }))] }
+  }
   // 오늘 보낸 것만 (어제 보낸 알림은 '보냄'으로 치지 않음)
   const nudgedAt = new Map(nudgedRows.filter(([, at]) => !!at && kstDate(at) === today).map(([id, at]) => [id, at as string]))
   const overNudgedAt = new Map(overNudgedRows.filter(([, at]) => !!at && kstDate(at) === today).map(([id, at]) => [id, at as string]))
@@ -2055,6 +2068,40 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     </div>
                   </div>
                 )}
+                {/* ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 아파서·다쳐서·개인 사정으로 쉬는 사람 · 먼저 귀가한 사람 (이름 · 사유 칩 3명까지 → 출퇴근 탭 '이날 쉼' 상자로)
+                    결근·미출근에는 안 셈 · 칩 톡 0.25초 차례로 · 움직임 줄이기면 없음 */}
+                {sickOfJob(j.id).all.length > 0 &&
+                  (() => {
+                    const sk = sickOfJob(j.id)
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5" data-today-sick>
+                        <span className="text-xs font-semibold whitespace-nowrap text-sky-700" data-today-sick-label>
+                          {[sk.rest.length ? `오늘 쉼 ${sk.rest.length}` : '', sk.left.length ? `먼저 귀가 ${sk.left.length}` : ''].filter(Boolean).join(' · ')}
+                        </span>
+                        {sk.all.slice(0, 3).map((p, i) => (
+                          <span
+                            key={`${p.uid}|${p.left}`}
+                            className="chip animate-pop gap-1 py-1 text-xs [animation-duration:250ms] motion-reduce:animate-none"
+                            style={{ animationDelay: `${i * 40}ms` }}
+                            data-today-sick-name={p.left ? 'left' : 'rest'}
+                          >
+                            {p.name}
+                            <span className={`font-normal whitespace-nowrap ${p.reason === '다쳐서' ? 'text-amber-700' : p.reason === '개인 사정으로' ? 'text-slate-600' : 'text-sky-700'}`}>
+                              {sickWord(p.reason)}
+                              {p.left ? ' 귀가' : ''}
+                            </span>
+                          </span>
+                        ))}
+                        <Link
+                          href={`/admin/jobs/${j.id}?tab=att&date=${today}${sk.rest.length ? '#sick-rest' : ''}`}
+                          className="ml-auto text-xs font-semibold whitespace-nowrap text-brand-600"
+                          data-today-sick-link
+                        >
+                          {sk.all.length > 3 ? `외 ${sk.all.length - 3}명 · ` : ''}출퇴근 보기 →
+                        </Link>
+                      </div>
+                    )
+                  })()}
                 {/* 지금 할 일 큰 버튼 (출석 체크 · 오늘 근무 마무리 · 행사 종료하기) */}
                 <JobActions job={j} today={today} working={workingBy[j.id] ?? 0} compact />
               </div>
