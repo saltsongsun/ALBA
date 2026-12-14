@@ -35,6 +35,8 @@ import EarlyFix from '@/components/EarlyFix'
 import TellPreview from '@/components/TellPreview' // ✏️ 정기 개선 2026-11-27 07:35
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 이름 칩 → 그 사람 줄로
 import { wasUndone } from '@/lib/undoOut'
+import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-14 18:35: 연장 확인 다시 알리기 (새로 추가)
+import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
 // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 관리자 사유 칸 이름 (새로 추가 · 예전: 아파서·다쳐서 둘만 안에 적혀 있었음)
@@ -174,6 +176,13 @@ export default async function AttTab({
       const reason = full ? (raw?.replace(FULL_TIME_MARK, '').replace(/^ · /, '').trim() || null) : raw
       fixOf.set(uid, { ...fix, at: kstTime(req.created_at), reason, full })
     }
+  }
+  // ✏️ 정기 개선 2026-12-14 18:35: 이날 근무의 '연장 확인 다시 알리기'를 마지막으로 보낸 때 (사람마다 · 새로 추가)
+  //   우리가 보낸 글 중 첫 줄이 OT_REMIND_HEAD이고 둘째 줄이 이날 날짜로 시작하는 것 (dayMsgs는 이 회사·이 공고 · 최신순 → 처음 만난 것이 마지막)
+  const otRemindAt = new Map<string, string>()
+  for (const m of dayMsgs) {
+    const [head, second = ''] = m.body.split('\n')
+    if (m.from_admin && head === OT_REMIND_HEAD && second.startsWith(`${fmtDate(date)} `) && !otRemindAt.has(m.thread_user_id)) otRemindAt.set(m.thread_user_id, m.created_at)
   }
   const dayAtts = atts.filter((a) => a.work_date === date)
   // 이날 '시간 인정 요청' (일찍 끝났지만 근로조건대로): 둘 이상이면 위에 '모두 인정' 한 줄 (한 사람씩 누르지 않게 · 지급 전 · 종료 기록 있는 것만)
@@ -330,6 +339,9 @@ export default async function AttTab({
       {/* ✏️ 정기 개선 2026-12-14 14:35: '#att-사람'으로 오면(주간 근무 '고치기' · 정산 탭 · 문의 · 근무자 화면 · 정산·신고의 고치기 링크) 그 사람 카드 머리까지 내려감 (새로 더함)
           예전: 앱 안에서 넘어오면 공고 맨 위에 멈춰 있어 고치기 칸이 열린 카드를 직접 찾아 내려가야 했음 (브라우저는 앱 안 이동에선 #으로 안 내려 줌) */}
       <HashFocus key={`${date}|${fix ?? ''}`} prefix="att-" block="start" />
+      {/* ✏️ 정기 개선 2026-12-14 18:35: 정산 탭 '연장 확인 전 · 확인 ›'으로 오면 그 사람 연장 칸(#ot-사람) / '확정 전 · 그날 ›'이면 '이날 근무 확정' 버튼(#confirm-day)으로 (새로 추가) */}
+      <HashFocus key={`ot|${date}`} prefix="ot-" />
+      <HashFocus key={`cd|${date}`} prefix="confirm-day" />
       {/* 날짜 (행사가 여러 날이면 옆으로 넘김) */}
       <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
         {dates.map((d) => {
@@ -645,7 +657,13 @@ export default async function AttTab({
             </form>
           )}
           {done > 0 && (
-            <form action={confirmDay.bind(null, job.id, date)} className="shrink-0">
+            // ✏️ 정기 개선 2026-12-14 18:35: id="confirm-day" + 정산 탭에서 오면 둘레 테두리 (0.2초 · 주소로 바로 오면 한 번 퍼짐 · 움직임 줄이기면 퍼짐 없음) — 예전: className="shrink-0"
+            <form
+              action={confirmDay.bind(null, job.id, date)}
+              id="confirm-day"
+              className="shrink-0 rounded-full transition-shadow duration-200 data-[hash-focus]:ring-2 data-[hash-focus]:ring-brand-400 data-[hash-focus]:ring-offset-1"
+              data-target-land
+            >
               <SubmitButton className="chip" pendingText="확정 중…">
                 이날 근무 확정
               </SubmitButton>
@@ -1099,7 +1117,14 @@ export default async function AttTab({
 
                   {/* 계약 종료 시각 이후 기록: 서로 확인해야 금액에 들어감 */}
                   {a && pay && pay.afterMin >= OT_ASK_MIN && (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-sm">
+                    // ✏️ 정기 개선 2026-12-14 18:35: id="ot-사람" (정산 탭 '연장 확인 전 · 확인 ›'이 여기로) + 그렇게 오면 테두리 0.2초 · 주소로 오면 한 번 퍼짐 (움직임 줄이기면 퍼짐 없음)
+                    //   예전: <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-sm">
+                    <div
+                      id={`ot-${uid}`}
+                      className="mt-2 flex scroll-mt-24 flex-wrap items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-sm transition-shadow duration-200 data-[hash-focus]:ring-2 data-[hash-focus]:ring-amber-400"
+                      data-att-ot={a.ot_status ?? 'open'}
+                      data-target-land
+                    >
                       <span className="font-semibold text-amber-800">계약 후 {minutesText(pay.afterMin)}</span>
                       <span className="text-amber-700">
                         {a.ot_status === 'agreed'
@@ -1112,8 +1137,33 @@ export default async function AttTab({
                                 ? '· 인정함, 근무자 확인 대기'
                                 : '· 금액 미포함'}
                       </span>
+                      {/* ✏️ 정기 개선 2026-12-14 18:35: 다시 알린 때 '· 방금/n분 전/HH:MM 다시 알림' (10분 안은 진하게 · 방금이면 톡 0.25초 · 움직임 줄이기면 없음 · 새로 추가) */}
+                      {a.ot_status === 'pending' &&
+                        a.ot_by === 'admin' &&
+                        otRemindAt.has(uid) &&
+                        (() => {
+                          const at = otRemindAt.get(uid)!
+                          const min = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60_000))
+                          const when = min < 1 ? '방금' : min < 60 ? `${min}분 전` : kstDate(at) === today ? kstTime(at) : fmtDate(kstDate(at))
+                          return (
+                            <span
+                              className={`text-xs whitespace-nowrap ${min < 10 ? 'font-semibold text-amber-800' : 'text-amber-700/80'} ${min < 1 ? 'inline-block animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                              data-ot-reminded={min < 1 ? 'now' : 'old'}
+                            >
+                              · {when} 다시 알림
+                            </span>
+                          )
+                        })()}
                       {!a.paid && a.ot_status !== 'agreed' && (
                         <span className="ml-auto flex gap-1">
+                          {/* ✏️ 정기 개선 2026-12-14 18:35: 내가 인정했는데 근무자가 아직 확인 안 함 → '다시 알리기' (문의함 + 휴대폰 알림 · 10분에 한 번 · 새로 추가) */}
+                          {a.ot_status === 'pending' && a.ot_by === 'admin' && (
+                            <form action={remindOvertime.bind(null, a.id)} data-ot-remind>
+                              <SubmitButton className="chip-primary h-7 px-2.5 text-xs" pendingText="…" track="연장 확인 다시 알리기">
+                                다시 알리기
+                              </SubmitButton>
+                            </form>
+                          )}
                           {!(a.ot_status === 'pending' && a.ot_by === 'admin') && (
                             <form action={decideOvertime.bind(null, a.id, 'approve')}>
                               <SubmitButton className="chip-primary h-7 px-2.5 text-xs" pendingText="…">

@@ -40,6 +40,8 @@ import { bool, formatRrn, int, isDate, isTime, isUuid, line, normalizePhone, one
 import type { FormState } from './auth'
 import { buttonToken } from '@/lib/chatButtons'
 import { UNDO_OUT_NOTE } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12: 종료 취소 메모 앞말
+import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35: 연장 확인 다시 알리기 (새로 추가)
+import { minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-14 18:35: 위 알림 글의 '1시간 24분' (새로 추가)
 import { overlapAll } from '@/lib/overlap' // ✏️ 사용자 요청 2026-12-12: 한 번에 고른 공고끼리 겹침
 import { approvedClashes, attendanceClashes, clashText } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정·기록이 있으면 다른 근무에 투입 막기
 
@@ -2293,6 +2295,38 @@ export async function decideOvertime(attendanceId: string, decision: 'approve' |
         : '담당자가 연장 근무를 인정했어요. 맞으면 앱에서 확인해 주세요.'
   after(() => sendPush([att.user_id], { title: '⏱ 연장 근무', body: msg, url: '/me', tag: `ot-${attendanceId}` }))
   revalidatePath(`/admin/jobs/${att.job_id}`)
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-14 18:35: 담당자가 연장을 인정했는데(ot_by admin · pending) 근무자가 아직 '맞아요, 확인'을 안 눌렀을 때
+ * 그 사람에게 확인을 다시 알림 (문의함 + 휴대폰 알림 · 새로 추가). 연장 상태·금액 계산은 그대로 — 알리기만
+ * 회사 확인은 위 decideOvertime과 같음 (기록·공고 모두 우리 회사) · 같은 근무는 10분에 한 번
+ */
+export async function remindOvertime(attendanceId: string) {
+  const admin = await requireAdmin()
+  if (!isUuid(attendanceId)) return
+  const { data } = await db().from('attendance').select('*, job:jobs(*)').eq('id', attendanceId).maybeSingle()
+  const att = data as (Attendance & { job: Job | null }) | null
+  if (!att || !att.job || att.paid || att.company_id !== admin.companyId || att.job.company_id !== admin.companyId) return
+  if (att.ot_status !== 'pending' || att.ot_by !== 'admin') return
+  const { afterMin } = calcDay(att.job, att)
+  if (afterMin < OT_ASK_MIN) return
+  // 돌아갈 때 그 사람 연장 칸(#ot-사람)으로 (back()은 주소 끝에 m=을 붙여 #을 못 씀)
+  const backTo = (msg: string): never => redirect(`/admin/jobs/${att.job_id}?tab=att&date=${att.work_date}&m=${encodeURIComponent(msg)}#ot-${att.user_id}`)
+  if (await overLimit(`ot-remind:${att.id}`, 1, 600)) backTo('방금 알렸어요. 10분 뒤에 다시 보낼 수 있어요.')
+  await tellWorkers([att.user_id], {
+    senderId: admin.id,
+    companyId: att.job.company_id,
+    jobId: att.job_id,
+    title: OT_REMIND_HEAD,
+    // 둘째 줄 맨 앞 '{M/D(요일)} '로 출퇴근 탭이 그날 보낸 알림을 알아봄 (lib/signals OT_REMIND_HEAD)
+    text: `${fmtDate(att.work_date)} ${att.job.title} · 담당자가 연장 ${minutesText(Math.min(att.ot_minutes ?? 0, afterMin))}을 인정했어요. 맞으면 앱의 내 근무에서 ‘맞아요, 확인’을 눌러 주세요.`,
+    url: '/me',
+    tag: `ot-${att.id}`,
+  })
+  await audit(admin.id, 'overtime.remind', att.user_id, `${att.work_date} ${afterMin}분`, admin.companyId)
+  revalidatePath(`/admin/jobs/${att.job_id}`)
+  backTo('연장 확인을 다시 알렸어요.')
 }
 
 /**

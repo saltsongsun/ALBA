@@ -136,6 +136,17 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
   // 지난날 퇴근 기록이 없는 근무 → 출퇴근 탭의 그 날짜·그 사람으로 바로 가서 고치기
   const missing = atts.filter((a) => a.clock_in && !a.clock_out && a.work_date !== todayKst).sort((a, b) => a.work_date.localeCompare(b.work_date))
   const fixHref = missing[0] ? `/admin/jobs/${job.id}?tab=att&date=${missing[0].work_date}&fix=${missing[0].user_id}#att-${missing[0].user_id}` : null
+  // ✏️ 정기 개선 2026-12-14 18:35: 노란 '정리할 근무' 상자를 줄마다 바로 가는 줄로 (새로 추가 · 세는 기준은 위 otWaiting·unconfirmed·missing 그대로 · 계산 규칙 그대로)
+  //   연장 확인 전: 내가 정할 것(인정·불인정)을 먼저, 없으면 근무자 확인을 기다리는 것 → 출퇴근 탭 그날 · 그 사람 연장 칸(#ot-사람)
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+  const nameOf = (uid: string) => users.get(uid)?.name ?? '근무자'
+  const otList = atts.filter((a) => a.clock_out && calcDay(job, a).otOpen).sort((a, b) => a.work_date.localeCompare(b.work_date))
+  const otWait = otList.filter((a) => a.ot_status === 'pending' && a.ot_by === 'admin') // 내가 인정함 · 근무자 확인 기다림
+  const otMine = otList.filter((a) => !(a.ot_status === 'pending' && a.ot_by === 'admin')) // 내가 정할 것
+  const otFirst = otMine[0] ?? otWait[0]
+  const otHref = otFirst ? `/admin/jobs/${job.id}?tab=att&date=${otFirst.work_date}#ot-${otFirst.user_id}` : null
+  //   확정 전: 날짜마다 몇 건 → 그날 출퇴근 탭 '이날 근무 확정' 버튼(#confirm-day)으로 (앞 3일 · 나머지는 '+n일')
+  const unconfDays = [...atts.filter((a) => a.clock_out && !a.confirmed).reduce((m, a) => m.set(a.work_date, (m.get(a.work_date) ?? 0) + 1), new Map<string, number>())].sort((a, b) => a[0].localeCompare(b[0]))
   // ✏️ 정기 개선 2026-11-27 03:36: 시작보다 1시간 넘게 일찍 찍힌 출근 (밤에 잘못 눌렀거나 미리 누른 경우)
   //   '시작 전 근무는 급여에 안 넣기'를 켜지 않은 공고라 그 시간이 급여에 그대로 들어감 → 지급 전에 한 번 보게 (계산 규칙은 그대로 · 알리기만)
   //   출퇴근 탭의 '조기' 배지와 같은 기준(그 기록의 시작 시각) · 이미 고친 기록(보정)·지급 끝난 기록은 뺌
@@ -340,21 +351,72 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           오늘 근무 중 {live}명은 퇴근하면 금액에 들어가요.
         </p>
       )}
+      {/* ✏️ 정기 개선 2026-12-14 18:35: 한 문단 → 줄마다 '무엇 n건 / 어떻게 되는지 · 누구' + 오른쪽 바로 가기 (누름 반응 0.15초 · 줄이 차례로 0.25초 · 움직임 줄이기면 없음)
+          예전: <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800" data-pay-warn> 안에
+            '계약 종료 시각 이후 근무 n건은 아직 서로 확인되지 않아 종료 시각까지만 계산돼 있어요.' (바로 가기 없음)
+            '퇴근 기록이 없는 근무 n건은 금액에서 빠져 있어요. 출퇴근에서 고치기 →'
+            '아직 확정하지 않은 근무 n건이 있어요. 출퇴근 탭에서 확인해 주세요.' (바로 가기 없음) */}
       {(missing.length > 0 || unconfirmed > 0 || otWaiting > 0) && (
-        <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800" data-pay-warn>
-          {otWaiting > 0 && `계약 종료 시각 이후 근무 ${otWaiting}건은 아직 서로 확인되지 않아 종료 시각까지만 계산돼 있어요. `}
-          {missing.length > 0 && (
-            <>
-              퇴근 기록이 없는 근무 {missing.length}건은 금액에서 빠져 있어요.{' '}
-              {fixHref && (
-                <Link href={fixHref} className="font-bold whitespace-nowrap underline-offset-2 hover:underline" data-fix-link>
-                  출퇴근에서 고치기 →
-                </Link>
-              )}{' '}
-            </>
+        <div className="divide-y divide-amber-200/70 overflow-hidden rounded-xl bg-amber-50 text-sm text-amber-900" data-pay-warn>
+          {otWaiting > 0 && otFirst && otHref && (
+            <Link
+              href={otHref}
+              className="flex animate-rise items-center gap-3 px-4 py-2.5 transition-colors duration-150 [animation-duration:250ms] hover:bg-amber-100/60 active:bg-amber-100 motion-reduce:animate-none"
+              data-pay-todo="ot"
+            >
+              <span className="min-w-0 flex-1">
+                <b className="block">연장 확인 전 {otWaiting}건</b>
+                <span className="block text-xs text-amber-800/90 break-keep" data-pay-todo-sub>
+                  종료 시각까지만 계산돼 있어요 · {nameOf(otFirst.user_id)} {md(otFirst.work_date)}
+                  {otList.length > 1 && ` 외 ${otList.length - 1}건`}
+                  {otWait.length > 0 && otMine.length > 0 && ` · 근무자 확인 기다림 ${otWait.length}`}
+                </span>
+              </span>
+              <span className="shrink-0 font-bold whitespace-nowrap" data-pay-todo-go>
+                {otMine.length > 0 ? '확인 ›' : '다시 알리기 ›'}
+              </span>
+            </Link>
           )}
-          {unconfirmed > 0 && `아직 확정하지 않은 근무 ${unconfirmed}건이 있어요. 출퇴근 탭에서 확인해 주세요.`}
-        </p>
+          {missing.length > 0 && fixHref && (
+            <Link
+              href={fixHref}
+              className="flex animate-rise items-center gap-3 px-4 py-2.5 transition-colors duration-150 [animation-delay:40ms] [animation-duration:250ms] hover:bg-amber-100/60 active:bg-amber-100 motion-reduce:animate-none"
+              data-pay-todo="missing"
+              data-fix-link
+            >
+              <span className="min-w-0 flex-1">
+                <b className="block">퇴근 기록 없음 {missing.length}건</b>
+                <span className="block text-xs text-amber-800/90 break-keep" data-pay-todo-sub>
+                  퇴근 기록이 없는 근무 {missing.length}건은 금액에서 빠져 있어요 · {nameOf(missing[0].user_id)} {md(missing[0].work_date)}
+                </span>
+              </span>
+              <span className="shrink-0 font-bold whitespace-nowrap" data-pay-todo-go>
+                고치기 ›
+              </span>
+            </Link>
+          )}
+          {unconfirmed > 0 && (
+            <div className="flex animate-rise flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 [animation-delay:80ms] [animation-duration:250ms] motion-reduce:animate-none" data-pay-todo="unconfirmed">
+              <span className="min-w-0 flex-1">
+                <b className="block whitespace-nowrap">확정 전 근무 {unconfirmed}건</b>
+                <span className="block text-xs text-amber-800/90">날짜를 누르면 그날 확정해요</span>
+              </span>
+              <span className="flex shrink-0 flex-wrap gap-1.5">
+                {unconfDays.slice(0, 3).map(([d, n]) => (
+                  <Link
+                    key={d}
+                    href={`/admin/jobs/${job.id}?tab=att&date=${d}#confirm-day`}
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-white px-3 text-xs font-bold text-amber-900 ring-1 ring-amber-200 transition duration-150 active:scale-95 motion-reduce:transition-none"
+                    data-pay-unconf-day={d}
+                  >
+                    {md(d)} · {n}건 <span aria-hidden>›</span>
+                  </Link>
+                ))}
+                {unconfDays.length > 3 && <span className="inline-flex h-8 items-center text-xs font-semibold text-amber-800">+{unconfDays.length - 3}일</span>}
+              </span>
+            </div>
+          )}
+        </div>
       )}
       {/* ✏️ 정기 개선 2026-11-27 03:36: 시작보다 한참 일찍 찍힌 출근 → 그 기록 고치는 칸으로 바로 (고친 뒤 정산 탭으로 돌아옴)
           두 줄로 짧게: 몇 건 · 무슨 일인지 / 가장 이른 사람 · 얼마나 일찍 (나머지는 출퇴근 탭 '조기' 배지) */}
