@@ -21,6 +21,18 @@ const STATUS: Record<WeekCheck['status'], { label: string; tone: string; bar: st
 // 주휴 기준 시간 (한 주 15시간) — 근무자 줄의 막대가 여기까지 차면 시간 요건은 채운 것
 const WEEK_MIN = 15 * 60
 
+// ✏️ 정기 개선 2026-12-14 14:35: 근무자 줄 월~일 7칸 — 그날 칸 색 (새로 더함 · 예전: 없음)
+//   done 일함(근무 종료까지) · open 근무 시작만 찍히고 종료가 없는 지난 날 · missed 기록 없이 지난 날(결근) · plan 아직 안 끝난 날 · none 근무 없는 날
+type DayState = 'done' | 'open' | 'missed' | 'plan' | 'none'
+const CELL: Record<DayState, { tone: string; label: string }> = {
+  done: { tone: 'bg-emerald-500 text-white', label: '일함' },
+  open: { tone: 'bg-amber-400 text-white', label: '종료 없음' },
+  missed: { tone: 'bg-rose-500 text-white', label: '결근' },
+  plan: { tone: 'bg-brand-50 text-brand-700 ring-1 ring-brand-200 ring-inset', label: '예정' },
+  none: { tone: 'bg-bg text-mute/60', label: '' },
+}
+const WEEKDAY = '월화수목금토일'
+
 type WApp = { job_id: string; user_id: string; status: string; available_dates: string[] | null; held_at?: string | null }
 
 /**
@@ -142,6 +154,27 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
     if (c.status === 'short') return `${hoursText(c.minutes)} · 15시간까지 ${hoursText(WEEK_MIN - c.minutes)}`
     return `${hoursText(c.minutes)}${jobsN > 1 ? ` · 공고 ${jobsN}개` : ''}${c.status === 'pending' ? ` · 남은 ${new Set(c.days.filter((d) => !d.done).map((d) => d.date)).size}일` : ''}`
   }
+  // ✏️ 정기 개선 2026-12-14 14:35: 근무자 줄 월~일 7칸 (이 회사 공고의 그 주 근무만 · 같은 날 공고 둘이면 결근 > 종료 없음 > 예정 > 일함 순으로 보여 줌) — 새로 더함
+  const dayStates = (c: WeekCheck): DayState[] =>
+    days.map((d) => {
+      const ds = c.days.filter((x) => x.date === d)
+      if (!ds.length) return 'none'
+      if (ds.some((x) => x.missed)) return 'missed'
+      if (ds.some((x) => !x.done && x.attId && d < today)) return 'open'
+      return ds.every((x) => x.done) ? 'done' : 'plan'
+    })
+  // ✏️ 정기 개선 2026-12-14 14:35: 고칠 날 바로가기 (새로 더함 · 예전: 줄을 누르면 근무자 화면으로만 → 공고 → 출퇴근 탭 → 날짜 → 사람을 다시 찾아야 했음)
+  //   · 지난 날인데 근무 시작만 찍히고 종료가 없음 (모든 줄 · 그날 급여가 계산되지 않음)
+  //   · '결근' 줄: 기록 없이 지난 날 (실제로 일했는데 안 찍었으면 고쳐야 주휴가 맞음)
+  //   → 그 공고 출퇴근 탭 그날 · 그 사람 고치기 칸이 열린 채로 (?fix · 예전부터 있던 열기 방법 그대로)
+  const fixOf = (c: WeekCheck) => {
+    const open = c.days.filter((d) => !d.done && !d.missed && d.attId && d.date < today)
+    if (open.length) return { day: open[0], more: new Set(open.map((d) => d.date)).size - 1, kind: 'open' as const }
+    const missed = c.status === 'absent' ? c.days.filter((d) => d.missed) : []
+    if (missed.length) return { day: missed[0], more: new Set(missed.map((d) => d.date)).size - 1, kind: 'missed' as const }
+    return null
+  }
+  const anyOpen = sorted.some((c) => dayStates(c).includes('open'))
   const Row = ({ href, title, sub: s2, right, data }: { href: string; title: string; sub: string; right: React.ReactNode; data: Record<string, string> }) => (
     <li>
       <Link href={href} className="flex items-center gap-3 px-4 py-2.5 active:bg-bg" {...data}>
@@ -226,19 +259,55 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
 
       {/* 근무자별 주휴 */}
       <section id="weekly-people" className="card scroll-mt-20 p-0" data-weekly-people data-target-flash>
-        <h2 className="px-4 pt-3.5 pb-2 font-bold">근무자 {sorted.length}명</h2>
+        {/* ✏️ 정기 개선 2026-12-14 14:35: 제목 오른쪽에 7칸 색 안내 (근무자가 있을 때만 · 종료 없음은 그런 날이 있을 때만) — 예전: <h2 className="px-4 pt-3.5 pb-2 font-bold">근무자 {sorted.length}명</h2> */}
+        <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2">
+          <h2 className="shrink-0 font-bold">근무자 {sorted.length}명</h2>
+          {sorted.length > 0 && (
+            <span className="flex min-w-0 flex-wrap justify-end gap-x-2 gap-y-0.5 text-[11px] font-semibold text-mute" data-weekly-legend>
+              {(['done', 'plan', ...(anyOpen ? ['open' as const] : []), 'missed'] as DayState[]).map((s) => (
+                <span key={s} className="flex items-center gap-1 whitespace-nowrap">
+                  <i aria-hidden className={`block size-2 rounded-[3px] ${CELL[s].tone}`} />
+                  {CELL[s].label}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
         {sorted.length === 0 ? (
           <p className="border-t border-line px-4 py-3 text-sm text-sub">이 주에 잡힌 근무가 없어요</p>
         ) : (
           <ul className="divide-y divide-line border-t border-line">
             {sorted.map((c) => {
               const st = STATUS[c.status]
+              // ✏️ 정기 개선 2026-12-14 14:35: 7칸 · 고칠 날 (새로 더함)
+              const states = dayStates(c)
+              const fx = fixOf(c)
               return (
                 <li key={c.userId} data-weekly-person data-status={c.status}>
                   <Link href={`/admin/workers/${c.userId}`} className="flex items-center gap-3 px-4 py-2.5 active:bg-bg">
                     <span className="min-w-0 flex-1">
                       <b className="block truncate text-sm">{names.get(c.userId) ?? '근무자'}</b>
                       <span className="block truncate text-xs text-sub">{sub(c)}</span>
+                      {/* ✏️ 정기 개선 2026-12-14 14:35: 월~일 7칸 (일함 초록 · 예정 연파랑 · 종료 없음 주황 · 결근 빨강 · 오늘 테두리) — 칸이 왼쪽부터 0.2초씩 톡 (움직임 줄이기면 없음) · 새로 더함 */}
+                      <span
+                        className="mt-1 flex gap-[3px]"
+                        role="img"
+                        aria-label={states.map((s, i) => (s === 'none' ? '' : `${WEEKDAY[i]} ${CELL[s].label}`)).filter(Boolean).join(' · ')}
+                        data-weekly-days
+                      >
+                        {states.map((s, i) => (
+                          <span
+                            key={days[i]}
+                            className={`grid size-4 animate-[pop_0.2s_var(--ease-spring)_both] place-items-center rounded-[5px] text-[9px] leading-none font-bold motion-reduce:animate-none ${CELL[s].tone} ${days[i] === today ? 'outline outline-offset-1 outline-ink/40' : ''}`}
+                            style={{ animationDelay: `${i * 30}ms` }}
+                            data-day={days[i]}
+                            data-day-state={s}
+                            data-today={days[i] === today || undefined}
+                          >
+                            {WEEKDAY[i]}
+                          </span>
+                        ))}
+                      </span>
                       {/* 15시간까지 얼마나 찼는지 (꽉 차면 시간 요건 충족) */}
                       <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-line" data-weekly-bar>
                         <span
@@ -256,6 +325,20 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
                       )}
                     </span>
                   </Link>
+                  {/* ✏️ 정기 개선 2026-12-14 14:35: 고칠 날 바로가기 — 줄 아래 한 줄 (그 공고 출퇴근 탭 그날 · 그 사람 고치기 칸이 열린 채로 · 누르면 살짝 눌림 0.15초) · 새로 더함
+                      종료 없음: 'M/D(요일) 근무 종료 안 찍힘 · 고치기 ›' (주황) · 결근: '일했다면 M/D(요일) 기록 고치기 ›' (빨강) · 여러 날이면 '외 n일' (첫날로 감) */}
+                  {fx && (
+                    <Link
+                      href={`/admin/jobs/${fx.day.jobId}?tab=att&date=${fx.day.date}&fix=${c.userId}#att-${c.userId}`}
+                      className={`-mt-1.5 flex animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 px-4 pb-2.5 text-xs font-bold transition-transform duration-150 active:scale-[0.98] motion-reduce:animate-none ${fx.kind === 'open' ? 'text-amber-800' : 'text-rose-700'}`}
+                      data-weekly-fix={fx.kind}
+                    >
+                      <span className="min-w-0 truncate">
+                        {fx.kind === 'open' ? `${fmtDate(fx.day.date)}${fx.more > 0 ? ` 외 ${fx.more}일` : ''} 근무 종료 안 찍힘` : `일했다면 ${fmtDate(fx.day.date)}${fx.more > 0 ? ` 외 ${fx.more}일` : ''} 기록`}
+                      </span>
+                      <span className="shrink-0">{fx.kind === 'open' ? '· 고치기 ›' : '고치기 ›'}</span>
+                    </Link>
+                  )}
                 </li>
               )
             })}

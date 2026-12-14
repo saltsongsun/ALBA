@@ -327,6 +327,9 @@ export default async function AttTab({
 
   return (
     <div className="space-y-4">
+      {/* ✏️ 정기 개선 2026-12-14 14:35: '#att-사람'으로 오면(주간 근무 '고치기' · 정산 탭 · 문의 · 근무자 화면 · 정산·신고의 고치기 링크) 그 사람 카드 머리까지 내려감 (새로 더함)
+          예전: 앱 안에서 넘어오면 공고 맨 위에 멈춰 있어 고치기 칸이 열린 카드를 직접 찾아 내려가야 했음 (브라우저는 앱 안 이동에선 #으로 안 내려 줌) */}
+      <HashFocus key={`${date}|${fix ?? ''}`} prefix="att-" block="start" />
       {/* 날짜 (행사가 여러 날이면 옆으로 넘김) */}
       <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
         {dates.map((d) => {

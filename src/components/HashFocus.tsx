@@ -7,7 +7,9 @@ import { useEffect } from 'react'
  * 앱 안에서 화면을 옮기면 브라우저가 #이름으로 내려 주지 않고 :target도 걸리지 않아 직접 함.
  * prefix: 이 화면에서 다루는 이름 머리말 (예: 'app-' → 지원자 카드). 안 보이는 칸(넓은 화면에서 숨긴 휴대폰용 카드)은 건너뜀
  */
-export default function HashFocus({ prefix }: { prefix: string }) {
+// ✏️ 정기 개선 2026-12-14 14:35: block — 내려갈 때 칸을 어디에 둘지 (기본 'center' = 예전 그대로 · 출퇴근 탭 사람 카드처럼 긴 칸은 'start'로 머리부터 보이게)
+//   예전: export default function HashFocus({ prefix }: { prefix: string }) { (늘 가운데)
+export default function HashFocus({ prefix, block = 'center' }: { prefix: string; block?: 'center' | 'start' }) {
   useEffect(() => {
     let later: ReturnType<typeof setTimeout> | undefined // ✏️ 정기 개선 2026-12-05 17:36: 펼친 뒤 내려가기 (아래)
     // ✏️ 정기 개선 2026-12-10 00:35: 펼칠 때 그리는 접힌 묶음(LazyDetails · 예: 지원자 탭의 접힌 '확정') 안의 칸이면 아직 화면에 없음
@@ -44,8 +46,9 @@ export default function HashFocus({ prefix }: { prefix: string }) {
       if (!el || el.offsetParent === null) return
       el.setAttribute('data-hash-focus', '')
       // 방금 펼쳤으면 높이가 늘어나는 0.28초(globals.css details-content)가 끝난 뒤에 내려감 — 바로 하면 아직 낮은 칸이라 안 내려감 (움직임 줄이기면 거의 바로 끝남)
-      if (opened) later = setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'instant' }), 320)
-      else el.scrollIntoView({ block: 'center', behavior: 'instant' })
+      // ✏️ 정기 개선 2026-12-14 14:35: block: 'center' → block (기본값이 'center'라 예전 화면은 그대로)
+      if (opened) later = setTimeout(() => el.scrollIntoView({ block, behavior: 'instant' }), 320)
+      else el.scrollIntoView({ block, behavior: 'instant' })
     }
     // ✏️ 정기 개선 2026-12-10 00:35: 새로 찾을 때마다 다시 세기 (예전: go를 바로 씀)
     const start = () => {
@@ -67,6 +70,6 @@ export default function HashFocus({ prefix }: { prefix: string }) {
       clearTimeout(later) // ✏️ 정기 개선 2026-12-05 17:36
       window.removeEventListener('hashchange', onHash)
     }
-  }, [prefix])
+  }, [prefix, block]) // ✏️ 정기 개선 2026-12-14 14:35: block 더함 (예전: [prefix])
   return null
 }
