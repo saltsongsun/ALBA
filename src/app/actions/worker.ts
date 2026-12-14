@@ -1074,7 +1074,8 @@ export async function answerOvertime(attendanceId: string, choice: 'request' | '
       sendAdminPush(job.company_id, {
         title: '⏱ 연장 근무 확인 요청',
         body: `${user.name} · ${job.title} · ${minutesText(afterMin)}`,
-        url: `/admin/jobs/${job.id}?tab=att&date=${att.work_date}`,
+        // ✏️ 정기 개선 2026-12-15 02:35: 알림을 누르면 그날 출퇴근 탭에서 그 사람 연장 칸(#ot-사람)으로 바로 (예전: url: `/admin/jobs/${job.id}?tab=att&date=${att.work_date}` — 그날 맨 위에서 찾아 내려가야 했음)
+        url: `/admin/jobs/${job.id}?tab=att&date=${att.work_date}#ot-${user.id}`,
       }),
     )
   }
