@@ -5,7 +5,7 @@ import { scheduleText } from '@/lib/docs'
 import { won } from '@/lib/format'
 import { headcountTbd, shows } from '@/lib/jobFields'
 import { estimateDay, workOver } from '@/lib/pay'
-import { fmtDateRange, kstAt, kstDate, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-07 17:35: minutesText 추가 (예전: fmtDateRange, kstAt, kstDate)
+import { fmtDate, fmtDateRange, kstAt, kstDate, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-07 17:35: minutesText 추가 (예전: fmtDateRange, kstAt, kstDate) · ✏️ 2026-12-14 07:35: fmtDate 추가
 import type { Job } from '@/lib/types'
 import { CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 + 부르는 이름 (예전: 없음)
 
@@ -43,6 +43,7 @@ export default function JobCard({
   anchorId,
   worked = false,
   myField = [],
+  seat,
 }: {
   /** company: 공고를 낸 회사 (여러 회사가 함께 쓰므로 카드에 표시) */
   job: Job & { company?: { company_name: string; verified?: boolean | null } | null }
@@ -68,6 +69,8 @@ export default function JobCard({
   worked?: boolean
   /** ✏️ 정기 개선 2026-12-01 15:36: 전문가 의뢰 홈 — 이 의뢰 글에 들어 있는 내 전문 분야 (있으면 '내 분야 · 음향' 칩 + 카드 둘레) */
   myField?: string[]
+  /** ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 여러 날 행사에서 확정 인원은 다 찼지만 자리가 남은 가장 이른 날 (more: 그 밖에 자리 남은 날 수 · 홈 공고 목록) */
+  seat?: { date: string; seats: number; more: number }
 }) {
   const full = approved >= job.headcount
   const when = dday(job, kstDate())
@@ -79,6 +82,9 @@ export default function JobCard({
   const tbd = headcountTbd(job)
   const showCount = shows(job, 'headcount') && !tbd
   const dayEst = job.pay_type !== 'daily' && job.hourly_wage > 0 && shows(job, 'estimate') ? estimateDay(job).gross : null
+  // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 다 찬 공고라도 자리 남은 날이 있으면 '정원 마감' 대신 그날을 보여 줌 (지원은 원래도 받고 있음)
+  const seatDay = showCount && full && job.status === 'open' && !over && seat && seat.seats > 0 ? seat : null
+  const seatWhen = seatDay ? (seatDay.date === kstDate() ? '오늘' : dday({ start_date: seatDay.date, end_date: seatDay.date } as Job, kstDate()) === '내일' ? '내일' : fmtDate(seatDay.date)) : ''
   return (
     <Link
       href={`/jobs/${job.id}`}
@@ -126,6 +132,11 @@ export default function JobCard({
         ) : over ? (
           <span className="badge bg-gray-100 text-mute" data-over-today>
             오늘 {job.audience === 'expert' ? '일정' : '근무'} 종료
+          </span>
+        ) : seatDay ? (
+          // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 다 찼지만 자리 남은 날이 있는 여러 날 행사 (예전: 이때도 '정원 마감 · 대기 접수')
+          <span className="badge bg-brand-50 text-brand-700" data-card-seat-badge>
+            일부 날 모집중
           </span>
         ) : full ? (
           <span className="badge bg-gray-100 text-sub">정원 마감 · 대기 접수</span>
@@ -204,6 +215,15 @@ export default function JobCard({
             ) : (
               <span className="mb-0.5 shrink-0 text-xs font-semibold text-brand-700 tabular-nums">{job.headcount - approved}자리 남음</span>
             )
+          ) : seatDay ? (
+            // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: '12/16 1자리 남음 +1일' (0.25초 톡 · 움직임 줄이기면 없음) · 예전: 이때도 'n/n명 확정'(회색)
+            <span
+              className="mb-0.5 shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] text-right text-xs font-semibold whitespace-nowrap text-brand-700 tabular-nums motion-reduce:animate-none"
+              data-card-seat={seatDay.date}
+            >
+              {seatWhen} {seatDay.seats}자리 남음
+              {seatDay.more > 0 && <span className="ml-1 font-normal text-mute">+{seatDay.more}일</span>}
+            </span>
           ) : (
             <span className="mb-0.5 shrink-0 text-xs font-semibold text-mute tabular-nums">
               {approved}/{job.headcount}명 확정

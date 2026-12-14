@@ -695,6 +695,12 @@ export default async function AppsTab({
             <p className="flex items-center justify-between gap-2 rounded-xl bg-brand-50 px-3 py-2 text-sm text-brand-700">
               <span>
                 <b>{fmtDate(shownDay)}</b>에 근무할 수 있는 사람만 보는 중 · 대기 {waitByDay[shownDay]}명
+                {/* ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 고른 날이 모자라면 '· n명 부족' (켜진 칩에는 부족 수가 안 보여서 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+                {!tbd && shownDay >= today && byDay[shownDay] < job.headcount && (
+                  <b className="ml-1 inline-block animate-[pop_0.25s_var(--ease-spring)_both] text-rose-600 tabular-nums motion-reduce:animate-none" data-day-short={job.headcount - byDay[shownDay]}>
+                    · {job.headcount - byDay[shownDay]}명 부족
+                  </b>
+                )}
               </span>
               <Link href={`/admin/jobs/${job.id}?tab=apps`} scroll={false} className="shrink-0 font-semibold underline">
                 전체 보기

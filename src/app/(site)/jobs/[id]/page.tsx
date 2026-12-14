@@ -35,6 +35,7 @@ import JobViewBeacon from '@/components/JobViewBeacon'
 import ApplySteps from '@/components/ApplySteps'
 import ApplyDays from '@/components/ApplyDays'
 import DateChange from '@/components/DateChange' // ✏️ 정기 개선 2026-12-12 05:35: 근무 가능한 날 바꾸기 폼 (예전: 없음)
+import { daySeats, openSeatDays } from '@/lib/fullness' // ✏️ 정기 개선 2026-12-14 07:35: 여러 날 행사 날마다 남은 자리 (새로 추가)
 import { CancelReasons, CancelScope, SkipDays } from '@/components/CancelWork' // ✏️ 정기 개선 2026-12-12 08:35: 확정 근무 취소 칸 돕는 부품 (예전: 없음)
 import { canApplyTo, contractNameOf, specialtyMatch } from '@/lib/members'
 import ProMode from '@/components/ProMode'
@@ -235,7 +236,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
     .order('start_date')
     .limit(3)
     .then((r) => (must(r) as JobWithAppStatus[]).filter((j) => j.id !== job.id && j.status === 'open' && j.end_date >= kstDate()))
-  const [counts, app, docs, mine, myDocs, company, me, coInfo, others, myAtt, jobNotes, lastMessage] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-14 07:35: 끝에 seatApps 추가 (여러 날 행사 날마다 남은 자리 · 예전: … jobNotes, lastMessage])
+  const [counts, app, docs, mine, myDocs, company, me, coInfo, others, myAtt, jobNotes, lastMessage, seatApps] = await Promise.all([
     approvedCounts([job.id]),
     user
       ? db().from('applications').select('*').eq('job_id', job.id).eq('user_id', user.id).maybeSingle().then((r) => r.data as Application | null)
@@ -359,6 +361,15 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             return rows.sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.message?.trim() ?? null
           })
       : null,
+    // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 여러 날 행사 확정자의 근무 가능한 날 (날마다 남은 자리만 셈 · 사람 정보는 읽지 않음)
+    job.start_date !== job.end_date
+      ? db()
+          .from('applications')
+          .select('status, available_dates')
+          .eq('job_id', job.id)
+          .eq('status', 'approved')
+          .then((r) => (r.data ?? []) as { status: string; available_dates: string[] | null }[])
+      : null,
   ])
   const lastChange = jobNotes.change
   // ✏️ 정기 개선 2026-12-10 18:35: 맨 위 '일정이 바뀌었어요' 알림과 같은 조건일 때만 아래 칸에 '바뀜' 표시 (새 줄 · 예전: 없음)
@@ -380,6 +391,10 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // 마지막 날 근무 시간까지 끝났으면 (오늘 끝난 근무) 더 지원받지 않음 — 끝난 근무에 지원하는 실수 막기
   const overToday = !ended && job.status === 'open' && workOver(job, job.end_date)
   const canApply = job.status === 'open' && !ended && !overToday
+  // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 확정 인원은 다 찼지만 자리가 남은 날 (여러 날 행사 · 모집 중 · 지난 날·오늘 끝난 날 뺌)
+  //   'n명 모집 · n명 확정'만 보고 다 찬 줄 알던 것 → 인원 줄에 '자리 남은 날' · 날짜 칩에 'n자리 / 다 참'
+  const seats = seatApps && shows(job, 'headcount') ? daySeats({ ...job, applications: seatApps }, kstDate()) : null
+  const seatOpen = openSeatDays(seats)
   // 하루짜리 근무가 이미 시작했으면 지원 칸에 한 줄 안내 (지원은 받음: 급히 사람을 구하는 경우)
   const startedToday = canApply && job.start_date === job.end_date && job.start_date === kstDate() && Date.now() >= kstAt(job.start_date, job.start_time).getTime()
   // 오늘 3시간 안에 시작하는 근무: 지원 칸에 '곧 시작' 한 줄 (늦지 않게 갈 수 있을 때만 지원하게 — 지각·노쇼 막기)
@@ -785,6 +800,24 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               {job.headcount}명 모집 · {approved}명 확정
               {/* 모집 인원만큼 칸 (확정된 만큼 참) */}
               <SlotBar value={approved} max={job.headcount} color={approved >= job.headcount ? 'bg-mute' : 'bg-brand-500'} height="h-1.5" className="mt-1.5 max-w-60" overflow={false} />
+              {/* ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 확정 인원은 다 찼지만 자리가 남은 날 (가장 이른 날 · 외 n일) — 지원할 수 있으면 누르면 지원 칸으로
+                  처음 보일 때 0.25초 톡 (움직임 줄이기면 없음) */}
+              {seatOpen.length > 0 && (
+                <a
+                  href={canApply && !activeApp ? '#apply' : undefined}
+                  className="mt-1.5 flex w-fit max-w-full animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-lg bg-brand-50 px-2 py-0.5 text-[13px] font-semibold text-brand-700 ring-1 ring-brand-100 motion-reduce:animate-none"
+                  data-seat-open={seatOpen.length}
+                >
+                  <span className="min-w-0 truncate">
+                    자리 남은 날 · {seatOpen[0].date === kstDate() ? '오늘' : fmtDate(seatOpen[0].date)} {seatOpen[0].seats}자리
+                  </span>
+                  {seatOpen.length > 1 && (
+                    <span className="shrink-0 whitespace-nowrap" data-seat-more={seatOpen.length - 1}>
+                      · 외 {seatOpen.length - 1}일
+                    </span>
+                  )}
+                </a>
+              )}
             </Row>
           )}
           {job.task && <Row k="업무">{job.task}</Row>}
@@ -1388,7 +1421,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               {timingNote}
               {dates.length > 1 && (
                 <ApplyDays
-                  days={dates.map((d) => ({ value: d, label: fmtDate(d), past: d < kstDate(), busy: busyOn(d) }))}
+                  // ✏️ 정기 개선 2026-12-14 07:35: seats 추가 (확정 인원이 다 찬 여러 날 행사만 · 날마다 남은 자리) — 예전: ({ value: d, label: fmtDate(d), past: d < kstDate(), busy: busyOn(d) })
+                  days={dates.map((d) => ({ value: d, label: fmtDate(d), past: d < kstDate(), busy: busyOn(d), seats: seats ? seats[d] : undefined }))}
                   perDay={shows(job, 'estimate') ? est.gross : null}
                 />
               )}

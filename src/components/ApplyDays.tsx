@@ -55,7 +55,8 @@ export default function ApplyDays({
   days,
   perDay,
 }: {
-  days: { value: string; label: string; past: boolean; busy?: 'approved' | 'applied' }[]
+  // ✏️ 정기 개선 2026-12-14 07:35: seats 추가 — 확정 인원이 다 찬 여러 날 행사에서 그날 남은 자리 (없으면 숫자를 보이지 않음) · 예전: { value, label, past, busy? }
+  days: { value: string; label: string; past: boolean; busy?: 'approved' | 'applied'; seats?: number }[]
   /** 하루 예상 금액 (공고에서 금액을 보여 주게 했을 때만) */
   perDay: number | null
 }) {
@@ -96,6 +97,10 @@ export default function ApplyDays({
   const weeks = free.filter((d) => !isWeekend(d.value)).map((d) => d.value)
   const quick = open.length >= 3 && ends.length > 0 && weeks.length > 0
   const same = (xs: string[]) => xs.length === picked.length && xs.every((x) => picked.includes(x))
+  // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 자리가 다 찬 날을 골랐는데 자리 남은 날이 있으면 한 줄 + '자리 남은 날만' (확정된 다른 근무와 겹치는 날은 처음처럼 뺌)
+  //   고르는 건 막지 않음 (누가 빠지면 담당자가 그날도 확정할 수 있어서) · 처음 고른 날도 예전 그대로
+  const fullPicked = open.filter((d) => d.seats === 0 && picked.includes(d.value))
+  const seatFree = free.filter((d) => (d.seats ?? 0) > 0).map((d) => d.value)
   const quickBtn = (key: 'weekend' | 'weekday', label: string, xs: string[]) => {
     const on = same(xs)
     return (
@@ -159,6 +164,12 @@ export default function ApplyDays({
                 {/* ✏️ 정기 개선 2026-12-12 05:35: 요일만 색 (토 파랑 · 일 빨강) · 예전: {d.label} */}
                 <DayChipLabel value={d.value} label={d.label} />
                 {d.past && ' (지남)'}
+                {/* ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 그날 남은 자리 ('1자리' 파랑 · '다 참' 흐리게) — 확정 인원이 다 찬 여러 날 행사만 */}
+                {!d.past && d.seats !== undefined && (
+                  <span className={`ml-1 text-[11px] ${d.seats > 0 ? 'font-bold text-brand-600' : 'font-medium text-mute'}`} data-day-seats={d.seats}>
+                    {d.seats > 0 ? `${d.seats}자리` : '다 참'}
+                  </span>
+                )}
               </span>
               {d.busy && !d.past && (
                 <span
@@ -177,6 +188,20 @@ export default function ApplyDays({
           <span className="min-w-0 flex-1">‘모든 날짜 가능’인데 {picked.length}일만 골랐어요</span>
           <button type="button" onClick={() => setPicked(open.map((d) => d.value))} className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 whitespace-nowrap text-amber-900 transition active:scale-95" data-says-all-fix>
             모두 고르기
+          </button>
+        </p>
+      )}
+      {/* ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 다 찬 날을 골랐을 때 한 줄 + '자리 남은 날만' (톡 0.25초 · 움직임 줄이기면 바로) */}
+      {fullPicked.length > 0 && seatFree.length > 0 && (
+        <p key={fullPicked.length} className="mt-2 flex animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-2 text-xs font-semibold text-sub motion-reduce:animate-none" data-seat-full={fullPicked.length}>
+          <span className="min-w-0 flex-1">{daysText(fullPicked.map((d) => d.label))} 자리가 다 찼어요</span>
+          <button
+            type="button"
+            onClick={() => setPicked(seatFree)}
+            className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 whitespace-nowrap text-brand-700 ring-1 ring-brand-100 transition duration-150 active:scale-95"
+            data-seat-pick
+          >
+            자리 남은 날만
           </button>
         </p>
       )}

@@ -5,6 +5,7 @@ import Empty from '@/components/Empty'
 import Flash from '@/components/Flash'
 import JobCard from '@/components/JobCard'
 import { countApps, JOB_WITH_APP_STATUS, overdueShiftFor, type JobWithAppStatus } from '@/lib/data' // ✏️ 정기 개선 2026-12-13 01:35: overdueShiftFor 추가
+import { daySeats, JOB_WITH_APP_DATES, openSeatDays } from '@/lib/fullness' // ✏️ 정기 개선 2026-12-14 07:35: 여러 날 행사 날마다 남은 자리 (새로 추가)
 import { db, must } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { getUser } from '@/lib/session'
@@ -74,7 +75,9 @@ export default async function HomePage(props: PageProps<'/'>) {
   // 운영자가 '공고에 회사 후기 보이기'를 끄면 별점·후기 거르기를 숨김
   const reviewsOn = await featureOn('job_reviews')
   const rating = company && me && reviewsOn ? await companyRating(company.id).catch(() => null) : null
-  const jobsQuery = db().from('jobs').select(JOB_WITH_APP_STATUS).eq('audience', 'worker').in('status', ['open', 'closed']).gte('end_date', today)
+  // ✏️ 정기 개선 2026-12-14 07:35: JOB_WITH_APP_STATUS → JOB_WITH_APP_DATES (지원의 근무 가능한 날도 읽어 날마다 남은 자리를 셈 · 서버에서만 쓰고 카드에는 숫자만 넘김)
+  //   예전: db().from('jobs').select(JOB_WITH_APP_STATUS)…
+  const jobsQuery = db().from('jobs').select(JOB_WITH_APP_DATES).eq('audience', 'worker').in('status', ['open', 'closed']).gte('end_date', today)
   // 여러 회사 공고가 쌓여도 끝까지 볼 수 있게: 50개씩 '공고 더 보기' (?n=100 …, 한 번에 최대 500개)
   // 하나 더 읽어서 더 있는지 앎 · 같은 날 시작하는 공고끼리도 순서가 바뀌지 않게 id로 한 번 더 정렬
   const shown = Math.min(MORE_MAX, Math.max(MORE_STEP, Math.ceil((Number(sp.n) || MORE_STEP) / MORE_STEP) * MORE_STEP))
@@ -113,6 +116,11 @@ export default async function HomePage(props: PageProps<'/'>) {
     : [{} as Awaited<ReturnType<typeof companyRatings>>, {} as Record<string, number>]
   // 오늘이 마지막 날이고 근무 시간까지 끝난 공고 (지원 버튼이 없음 · 목록 맨 아래로 · '모집 중' 수에서 뺌)
   const doneToday = (j: Pick<JobWithAppStatus, 'start_date' | 'end_date' | 'start_time' | 'end_time'>) => j.end_date === today && workOver(j, j.end_date)
+  // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 확정 인원은 다 찼지만 자리가 남은 날 (여러 날 행사 · 가장 이른 날 하나) → 카드 'M/D 1자리 남음' · '지원 가능만'에 남김
+  const seatOf = (j: JobWithAppStatus) => {
+    const open = openSeatDays(daySeats(j, today))
+    return open.length ? { date: open[0].date, seats: open[0].seats, more: open.length - 1 } : undefined
+  }
   // 회사 공고 모음: 지금 지원받는 공고 수 (모집 마감 · 오늘 근무가 끝난 공고는 빼고)
   const openCount = jobs.filter((j) => j.status === 'open' && !doneToday(j)).length
   const mine: Record<string, string> = {}
@@ -194,7 +202,8 @@ export default async function HomePage(props: PageProps<'/'>) {
     if (w === 'soon' && !overlaps(j, today, plus(1))) return false
     if (w === 'weekend' && !overlaps(j, dow === 0 ? today : sat, sun)) return false
     if (w === 'week' && !overlaps(j, today, plus(7))) return false
-    if (a && (j.status !== 'open' || (counts[j.id] ?? 0) >= j.headcount || (mine[j.id] && mine[j.id] !== 'cancelled') || (j.end_date === today && workOver(j, j.end_date)))) return false
+    // ✏️ 정기 개선 2026-12-14 07:35: '(counts >= headcount && !seatOf(j))' — 다 찼어도 자리 남은 날이 있으면 지원 가능 (예전: … || (counts[j.id] ?? 0) >= j.headcount || …)
+    if (a && (j.status !== 'open' || ((counts[j.id] ?? 0) >= j.headcount && !seatOf(j)) || (mine[j.id] && mine[j.id] !== 'cancelled') || (j.end_date === today && workOver(j, j.end_date)))) return false
     if (a && c && fullClash(j)) return false // ✏️ 정기 개선 2026-12-11 00:35: 남은 날이 모두 내 확정 근무와 겹치면 '지원 가능'이 아님
     if (g && !((ratings[j.company_id]?.avg ?? 0) >= 4)) return false
     if (k && !workedCos.has(j.company_id)) return false
@@ -218,6 +227,7 @@ export default async function HomePage(props: PageProps<'/'>) {
       myStatus={mine[j.id]}
       clash={clashes(j)}
       near={nearOf(j) /* ✏️ 정기 개선 2026-12-07 17:35 */}
+      seat={seatOf(j) /* ✏️ 정기 개선 2026-12-14 07:35: 자리 남은 날 (새로 추가) */}
       showNew
       rating={ratings[j.company_id]}
       pals={palCounts[j.id] ?? 0}
