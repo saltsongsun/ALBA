@@ -2293,7 +2293,8 @@ export async function decideOvertime(attendanceId: string, decision: 'approve' |
       : patch.ot_status === 'agreed'
         ? '연장 근무가 확정돼 급여에 들어갔어요.'
         : '담당자가 연장 근무를 인정했어요. 맞으면 앱에서 확인해 주세요.'
-  after(() => sendPush([att.user_id], { title: '⏱ 연장 근무', body: msg, url: '/me', tag: `ot-${attendanceId}` }))
+  // ✏️ 정기 개선 2026-12-14 22:35: 알림을 누르면 내 근무의 연장 확인 카드로 바로 (url '/me#ot-confirm' — 예전: '/me')
+  after(() => sendPush([att.user_id], { title: '⏱ 연장 근무', body: msg, url: '/me#ot-confirm', tag: `ot-${attendanceId}` }))
   revalidatePath(`/admin/jobs/${att.job_id}`)
 }
 
@@ -2321,7 +2322,8 @@ export async function remindOvertime(attendanceId: string) {
     title: OT_REMIND_HEAD,
     // 둘째 줄 맨 앞 '{M/D(요일)} '로 출퇴근 탭이 그날 보낸 알림을 알아봄 (lib/signals OT_REMIND_HEAD)
     text: `${fmtDate(att.work_date)} ${att.job.title} · 담당자가 연장 ${minutesText(Math.min(att.ot_minutes ?? 0, afterMin))}을 인정했어요. 맞으면 앱의 내 근무에서 ‘맞아요, 확인’을 눌러 주세요.`,
-    url: '/me',
+    // ✏️ 정기 개선 2026-12-14 22:35: 내 근무의 연장 확인 카드로 바로 (예전: url: '/me')
+    url: '/me#ot-confirm',
     tag: `ot-${att.id}`,
   })
   await audit(admin.id, 'overtime.remind', att.user_id, `${att.work_date} ${afterMin}분`, admin.companyId)

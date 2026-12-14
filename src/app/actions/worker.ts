@@ -1079,6 +1079,16 @@ export async function answerOvertime(attendanceId: string, choice: 'request' | '
     )
   }
   revalidatePath('/me')
+  // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 누른 뒤 한 줄 안내 + 연장 확인 카드 자리로 (예전: 안내 없이 화면만 다시 그림 — '맞아요, 확인'·'아니요'를 누르면 줄이 말없이 사라졌음)
+  //   저장하는 값·급여 계산은 위 그대로 · 화면 이동만
+  const end = hhmm(shiftOf(att.job, att).end_time)
+  const done =
+    choice === 'request'
+      ? `담당자에게 연장 ${minutesText(afterMin)} 확인을 요청했어요.`
+      : choice === 'decline'
+        ? `${end}까지로 정리했어요.`
+        : `연장 ${minutesText(Math.min(att.ot_minutes ?? 0, afterMin))}을 확인했어요. 급여에 들어가요.`
+  redirect(`/me?m=${encodeURIComponent(done)}#ot-confirm`)
 }
 
 // ───────────── 전자서명 ─────────────

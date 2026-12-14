@@ -98,6 +98,62 @@ function ContractNote({ job, received, compact = false }: { job: Job; received: 
   )
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 연장 확인 카드의 시간 막대 — 계산된 시간(청록)과 계약 종료 뒤 더 기록된 시간(주황)을 한 줄로
+ *   담당자가 일부만 인정했으면 인정한 만큼 진한 주황 · 나머지는 연한 주황 / 인정 안 됨이면 연한 빨강
+ *   아래 작은 줄: '계산 09:00~18:00' · '확인 전 ~18:40'(실제 퇴근 시각 — 위 글에는 없던 정보) · 막대는 0.25초 자라남 (움직임 줄이기면 없음)
+ *   시각은 담당자가 고친 것이 있으면 그것 · 계산은 calcDay와 같은 기준으로 보여 주기만 함 (금액·규칙은 그대로)
+ */
+function OtBar({ job, a, afterMin }: { job: Job; a: Attendance; afterMin: number }) {
+  const sh = shiftOf(job, a)
+  const p0 = kstAt(a.work_date, sh.start_time).getTime()
+  const p1 = scheduledEnd(sh, a.work_date).getTime()
+  const inRaw = Date.parse(a.adj_in ?? a.clock_in)
+  const w1 = Date.parse((a.adj_out ?? a.clock_out) ?? '')
+  // 이른 출근을 시작 시각부터 세는 공고면 막대도 그렇게 (calcDay와 같음)
+  const w0 = job.early_clamp && !a.adj_in && inRaw < p0 ? p0 : inRaw
+  if (!(p1 > p0) || !(w1 > p1) || !(p1 > w0)) return null
+  const lo = w0
+  const hi = w1
+  const pct = (t: number) => ((t - lo) / (hi - lo)) * 100
+  const okMin = a.ot_status === 'pending' && a.ot_by === 'admin' ? Math.min(Math.max(0, a.ot_minutes ?? 0), afterMin) : 0
+  const okEnd = p1 + okMin * 60_000
+  const no = a.ot_status === 'rejected'
+  const label = `계산된 시간 ${kstTime(w0)}~${kstTime(p1)}, 계약 종료 뒤 ${minutesText(afterMin)} 더 기록${okMin > 0 ? `, 그중 담당자 인정 ${minutesText(okMin)}` : ''}${no ? ', 인정 안 됨' : ''}`
+  return (
+    <div data-ot-bar>
+      <div className="relative flex h-2 overflow-hidden rounded-full bg-bg ring-1 ring-line" role="img" aria-label={label}>
+        <span
+          className="h-full origin-left animate-grow bg-brand-500 [animation-delay:0ms] [animation-duration:250ms] motion-reduce:animate-none"
+          style={{ width: `${pct(p1).toFixed(2)}%` }}
+          data-ot-bar-paid
+        />
+        {okMin > 0 && (
+          <span
+            className="h-full origin-left animate-grow bg-amber-500 [animation-delay:120ms] [animation-duration:250ms] motion-reduce:animate-none"
+            style={{ width: `${(pct(okEnd) - pct(p1)).toFixed(2)}%` }}
+            data-ot-bar-ok
+          />
+        )}
+        <span
+          className={`h-full flex-1 origin-left animate-grow ${no ? 'bg-rose-200' : 'bg-amber-300/70'} [animation-delay:120ms] [animation-duration:250ms] motion-reduce:animate-none`}
+          data-ot-bar-extra
+        />
+      </div>
+      <p className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-[11px] text-mute tabular-nums">
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <span aria-hidden className="size-2 rounded-full bg-brand-500" />
+          계산 {kstTime(w0)}~{kstTime(p1)}
+        </span>
+        <span className="flex items-center gap-1 whitespace-nowrap" data-ot-bar-out>
+          <span aria-hidden className={`size-2 rounded-full ${no ? 'bg-rose-200' : okMin > 0 ? 'bg-amber-500' : 'bg-amber-300'}`} />
+          {no ? '빠짐' : '확인 전'} ~{kstTime(w1)}
+        </span>
+      </p>
+    </div>
+  )
+}
+
 type AppWithJob = Application & { job: Job & { company?: { company_name: string } | null } }
 
 /** 어느 회사 근무인지 (해피워크는 여러 회사가 공고를 올리므로, 여러 회사 일을 하는 근무자가 헷갈리지 않게) */
@@ -654,6 +710,8 @@ export default async function MePage(props: PageProps<'/me'>) {
       return d.afterMin >= OT_ASK_MIN && (d.otOpen || recentReject) ? { a, job, afterMin: d.afterMin } : null
     })
     .filter((x) => x !== null)
+  // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 연장 확인 카드 — 내가 일한 회사가 두 곳 이상이면 줄마다 어느 회사 근무인지 (짧은 이름 · 한 회사면 예전 그대로)
+  const otCoMany = new Set([...jobsById.values()].map((j) => j?.company_id ?? '')).size > 1
 
   // 근무 내역: 공고별 정산 (주휴수당 포함 · 회사가 정산할 금액과 같게)
   const [attsPay, pd] = await Promise.all([attsPayP, paydaysP])
@@ -1132,14 +1190,27 @@ export default async function MePage(props: PageProps<'/me'>) {
       )}
 
       {/* 계약 종료 시각 이후로 기록된 근무: 서로 확인해야 급여에 들어감 */}
+      {/* ✏️ 정기 개선 2026-12-14 22:35: id="ot-confirm" — 홈 인사 줄 '연장 확인 n건'·담당자 알림(다시 알리기)에서 바로 이 카드로 · 담당자가 인정한 줄을 번쩍여 어디를 누를지 보이게 (예전: id 없음 · 알림은 내 근무 맨 위로) */}
+      {otItems.length > 0 && <HashFlash id="ot-confirm" pick="[data-ot-item='admin']" />}
       {otItems.length > 0 && (
-        <section className="card animate-pop space-y-3 bg-amber-50/50 ring-amber-200/70">
+        <section id="ot-confirm" className="card animate-pop scroll-mt-20 space-y-3 bg-amber-50/50 ring-amber-200/70" data-ot-card>
           <div>
             <h2 className="font-bold">⏱ 계약 시간 이후 근무 확인</h2>
             <p className="text-sm text-sub">계약 종료 시각 이후 시간은 담당자와 서로 확인한 뒤에만 급여에 들어가요.</p>
           </div>
           {otItems.map(({ a, job, afterMin }) => (
-            <div key={a.id} className="space-y-2 rounded-xl bg-white p-3.5 text-sm">
+            // ✏️ 정기 개선 2026-12-14 22:35: data-ot-item — 이 줄이 지금 누구 차례인지 (ask 내가 고를 차례 · admin 담당자가 인정해 내 확인 차례 · wait 담당자 확인 기다림 · no 인정 안 됨) — 예전: 속성 없음
+            <div
+              key={a.id}
+              className="space-y-2 rounded-xl bg-white p-3.5 text-sm"
+              data-ot-item={!a.ot_status ? 'ask' : a.ot_status === 'pending' ? (a.ot_by === 'admin' ? 'admin' : 'wait') : 'no'}
+            >
+              {/* ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 여러 회사에서 일했으면 어느 회사 근무인지 (첫 글자 표시 + 짧은 이름 · 법인 표시는 1px 안쪽) */}
+              {otCoMany && job.company?.company_name && (
+                <p className="flex min-w-0 text-xs font-semibold text-sub" data-ot-company>
+                  <CompanyLabel name={job.company.company_name} />
+                </p>
+              )}
               <p className="font-semibold">
                 {fmtDate(a.work_date)} · {job.title}
               </p>
@@ -1147,6 +1218,7 @@ export default async function MePage(props: PageProps<'/me'>) {
                 계약 종료 {hhmm(shiftOf(job, a).end_time)} 이후 <b className="text-ink">{minutesText(afterMin)}</b>이 더 기록됐어요. 지금은{' '}
                 {hhmm(shiftOf(job, a).end_time)}까지만 계산돼 있어요.
               </p>
+              <OtBar job={job} a={a} afterMin={afterMin} />
               {!a.ot_status ? (
                 <div className="flex flex-wrap gap-2">
                   <form action={answerOvertime.bind(null, a.id, 'request')}>
@@ -1171,7 +1243,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         맞아요, 확인
                       </SubmitButton>
                     </form>
-                    <Link href="/me/chat" className="btn-gray btn-sm">
+                    {/* ✏️ 정기 개선 2026-12-14 22:35: 그 회사 문의 대화로 바로 (여러 회사면 목록에서 다시 고르지 않게) — 예전: href="/me/chat" */}
+                    <Link href={`/me/chat?co=${job.company_id}`} className="btn-gray btn-sm" data-ot-ask-link>
                       다르면 문의하기
                     </Link>
                   </div>
@@ -1179,7 +1252,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               ) : (
                 <p className="text-rose-600">
                   담당자가 연장을 인정하지 않았어요.{' '}
-                  <Link href="/me/chat" className="font-semibold underline">
+                  {/* ✏️ 정기 개선 2026-12-14 22:35: 그 회사 문의 대화로 바로 — 예전: href="/me/chat" */}
+                  <Link href={`/me/chat?co=${job.company_id}`} className="font-semibold underline" data-ot-ask-link>
                     문의하기
                   </Link>
                 </p>
