@@ -1,6 +1,6 @@
 // ✏️ 새 파일 · 묶음 563 (정기 개선 2026-12-14 07:35)
 // ① 여러 날 행사에서 확정 인원은 다 찼지만 자리가 남은 날 — 근무자에게도 보이게
-//    · 공고 화면 인원 줄 '자리 남은 날 · M/D(요일) 1자리 · 외 n일' (지원할 수 있으면 누르면 지원 칸 #apply · 이미 지원했으면 링크 없음)
+//    · 공고 화면 인원 줄 '자리 남은 날 · M/D(요일) 1자리 · 외 n일' (지원할 수 있으면 누르면 지원 칸 #apply · 이미 지원했으면 '근무 가능한 날 바꾸기' #change-dates — ✏️ 2026-12-14 10:35, 예전: 이미 지원했으면 링크 없음)
 //    · 지원 칸 날짜 칩 '1자리'(파랑) / '다 참'(흐리게) · 다 찬 날을 고르면 'M/D 자리가 다 찼어요' + '자리 남은 날만'
 //    · 홈 공고 카드 '일부 날 모집중' + '내일 1자리 남음 +1일' (예전: '2/2명 확정' · '정원 마감 · 대기 접수') · '지원 가능만'에도 남음
 //    · 안 보이는 경우: 덜 찬 공고(예전 '마감 임박') · 다 찬 공고 · 하루짜리 · 인원 미정 · 마감 · 지난 날만 빈 공고
@@ -171,7 +171,8 @@ const anim = (loc) => loc.evaluate((e) => { const s = getComputedStyle(e); retur
     // ── 2. 이미 지원한 사람: 링크 없이 보이기만 ──
     const q = await mk(WK2)
     await q.goto(`${D}/jobs/${J1.id}`, { waitUntil: 'networkidle' })
-    ok('이미 지원했으면 인원 줄은 보이되 링크 없음', (await seatLine(q).count()) === 1 && (await seatLine(q).getAttribute('href')) === null)
+    // ✏️ 정기 개선 2026-12-14 10:35: 지원하고 기다리는 여러 날 근무면 '근무 가능한 날 바꾸기' 칸으로 (batch564) — 예전: '이미 지원했으면 인원 줄은 보이되 링크 없음' (href === null)
+    ok("이미 지원했으면 인원 줄은 '근무 가능한 날 바꾸기'로 (#change-dates)", (await seatLine(q).count()) === 1 && (await seatLine(q).getAttribute('href')) === '#change-dates')
     await q.goto(`${D}/?avail=1&n=500`, { waitUntil: 'networkidle' })
     ok("'지원 가능만': 내가 지원한 공고는 예전처럼 빠짐", (await card(q, J1.id).count()) === 0 && (await card(q, J2.id).count()) === 1)
     await q.context().close()

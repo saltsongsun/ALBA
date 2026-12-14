@@ -27,6 +27,7 @@ export default function DateChange({
   skip,
   toCancel,
   worked,
+  seats,
 }: {
   action: (form: FormData) => void | Promise<void>
   /** 행사 모든 날 */
@@ -42,6 +43,8 @@ export default function DateChange({
   toCancel?: boolean
   /** ✏️ 사용자 요청 2026-12-13 (2) "첫날은 왔는데 둘째날에는 아파서 못온경우도": 확정 근무에서 이미 일한 지난 날이 있음 → 남은 날을 모두 빼도 됨 (서버도 같은 기준 · 새로 추가) */
   worked?: boolean
+  /** ✏️ 정기 개선 2026-12-14 10:35 — 새로 추가: 지원하고 기다리는 여러 날 근무에서 날마다 남은 자리 (확정 인원이 다 찬 행사 · 인원 공개 공고만 · 지원 칸 ApplyDays와 같은 숫자) */
+  seats?: Record<string, number>
 }) {
   // ✏️ 정기 개선 2026-12-12 08:35: skip 날은 처음부터 뺀 채로 — 예전: dates.filter((d) => mine.includes(d))
   const [picked, setPicked] = useState<string[]>(dates.filter((d) => mine.includes(d) && d !== skip))
@@ -52,6 +55,9 @@ export default function DateChange({
   const left = live.filter((d) => picked.includes(d))
   // ✏️ 사용자 요청 2026-12-13 (2): 일한 날이 있는 확정 근무는 남은 날을 모두 빼도 'changed' — 예전: 남는 날이 없으면 언제나 'empty'
   const state = !left.length && !(approved && worked && removed.length) ? 'empty' : added.length || removed.length ? 'changed' : 'same'
+  // ✏️ 정기 개선 2026-12-14 10:35 — 새로 추가: 자리가 다 찬 날을 골라 두었는데 자리 남은 날이 있으면 한 줄 + '자리 남은 날만' (지원 칸 ApplyDays와 같은 말 · 고르는 건 막지 않음)
+  const fullPicked = seats ? live.filter((d) => seats[d] === 0 && picked.includes(d)) : []
+  const seatFree = seats ? live.filter((d) => (seats[d] ?? 0) > 0) : []
   const toggle = (d: string) => setPicked((p) => (p.includes(d) ? p.filter((x) => x !== d) : [...p, d]))
   const block = () => {
     haptic([10, 40, 10])
@@ -88,11 +94,35 @@ export default function DateChange({
                   </span>
                 )}
                 <DayChipLabel value={d} label={fmtDate(d)} />
+                {/* ✏️ 정기 개선 2026-12-14 10:35 — 새로 추가: 그날 남은 자리 'n자리'(파랑) / '다 참'(흐리게) — ApplyDays 칩과 같은 모양 */}
+                {seats && !locked && seats[d] !== undefined && (
+                  <span className={`ml-1 inline-block text-[11px] ${seats[d] > 0 ? 'font-bold text-brand-600' : 'font-medium text-mute'}`} data-dc-seats={seats[d]}>
+                    {seats[d] > 0 ? `${seats[d]}자리` : '다 참'}
+                  </span>
+                )}
               </span>
             </label>
           )
         })}
       </div>
+      {/* ✏️ 정기 개선 2026-12-14 10:35 — 새로 추가: 다 찬 날을 골라 두었을 때 한 줄 + '자리 남은 날만' (톡 0.25초 · 움직임 줄이기면 바로) */}
+      {fullPicked.length > 0 && seatFree.length > 0 && (
+        <p
+          key={fullPicked.join()}
+          className="flex animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-2 text-xs font-semibold text-sub motion-reduce:animate-none"
+          data-dc-seat-full={fullPicked.length}
+        >
+          <span className="min-w-0 flex-1">{daysText(fullPicked)} 자리가 다 찼어요</span>
+          <button
+            type="button"
+            onClick={() => setPicked(seatFree)}
+            className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 whitespace-nowrap text-brand-700 ring-1 ring-brand-100 transition duration-150 active:scale-95"
+            data-dc-seat-pick
+          >
+            자리 남은 날만
+          </button>
+        </p>
+      )}
       {/* 바뀌는 것 한눈에: 바뀔 때마다 톡 (0.2초), 막힐 때는 흔들림 (0.25초) · 움직임 줄이기면 둘 다 없음 */}
       <div
         key={`${state}-${removed.join()}-${added.join()}-${shake}`}

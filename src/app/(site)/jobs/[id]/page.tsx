@@ -503,6 +503,10 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // ✏️ 정기 개선 2026-12-12 08:35: '못 가요'로 온 날 (?skip=날짜 · 내 남은 근무일일 때만) → '근무일 빼기' 칸을 열고 그날 체크를 풀어 둠 (새로 추가)
   const skipDay =
     typeof sp.skip === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sp.skip) && dates.length > 1 && myLive.length > 1 && myLive.includes(sp.skip) ? sp.skip : undefined
+  // ✏️ 정기 개선 2026-12-14 10:35 — 새로 추가: 지원하고 확정을 기다리는 여러 날 근무 — 날마다 남은 자리(위 seats · 인원 공개 공고 · 숫자만)를 '근무 가능한 날 바꾸기'에도
+  //   myFull: 내가 고른 남은 날 중 확정 인원이 다 찬 날 → 칸 제목에 'M/D 다 참' · 칸 안 날짜 칩에 'n자리 / 다 참' · '자리 남은 날만'
+  const waitSeats = app?.status === 'applied' && dates.length > 1 && !ended && !lapsed ? seats : null
+  const myFull = waitSeats ? myLive.filter((d) => waitSeats[d] === 0) : []
   // ✏️ 오늘 할 출퇴근이 없음: 오늘 근무를 이미 마침 · 오늘이 내 근무일이 아님 · 기록 없이 오늘 근무 시간이 지남
   //   → 아래 버튼을 '오늘 출퇴근하러 가기' 대신 '내 근무 보기'로 (정기 개선 2026-11-26 23:35)
   const noClockToday =
@@ -804,7 +808,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   처음 보일 때 0.25초 톡 (움직임 줄이기면 없음) */}
               {seatOpen.length > 0 && (
                 <a
-                  href={canApply && !activeApp ? '#apply' : undefined}
+                  // ✏️ 정기 개선 2026-12-14 10:35: 지원하고 기다리는 중이면 '근무 가능한 날 바꾸기' 칸으로 (펼치고 테두리) — 예전: canApply && !activeApp ? '#apply' : undefined
+                  href={canApply && !activeApp ? '#apply' : waitSeats ? '#change-dates' : undefined}
                   className="mt-1.5 flex w-fit max-w-full animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-lg bg-brand-50 px-2 py-0.5 text-[13px] font-semibold text-brand-700 ring-1 ring-brand-100 motion-reduce:animate-none"
                   data-seat-open={seatOpen.length}
                 >
@@ -1312,6 +1317,15 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               >
                 <summary className="cursor-pointer py-1 font-semibold text-sub">
                   📅 {app.status === 'approved' ? '이날은 못 가요 · 근무일 빼기' : '근무 가능한 날 바꾸기'}
+                  {/* ✏️ 정기 개선 2026-12-14 10:35 — 새로 추가: 내가 고른 날 중 자리가 다 찬 날 (자리 남은 날이 따로 있을 때만 · 톡 0.25초 · 움직임 줄이기면 없음) */}
+                  {myFull.length > 0 && seatOpen.length > 0 && (
+                    <span
+                      className="ml-1.5 inline-block animate-[pop_0.25s_var(--ease-spring)_both] rounded-md bg-amber-50 px-1.5 py-px align-[1px] text-[12px] font-bold whitespace-nowrap text-amber-800 ring-1 ring-amber-100 motion-reduce:animate-none"
+                      data-wait-full={myFull.length}
+                    >
+                      {myFull.length === myLive.length ? '고른 날 다 참' : `${fmtDate(myFull[0])}${myFull.length > 1 ? ` 외 ${myFull.length - 1}일` : ''} 다 참`}
+                    </span>
+                  )}
                 </summary>
                 {/* ✏️ 정기 개선 2026-12-12 05:35: 폼을 DateChange로 옮김 — 누르는 대로 빼는 날·더하는 날·남는 날을 보여 주고, 바뀐 게 없거나 남는 날이 없으면 보내지 않음 (같은 안내 글·같은 칸 이름, 서버 확인 그대로)
                     예전: <form action={changeDates…}> 안에 안내 글 + 체크 칩(defaultChecked) + 사유 칸 + '바꾼 날로 저장' (누른 뒤에야 서버가 거절) */}
@@ -1324,6 +1338,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   skip={skipDay /* ✏️ 정기 개선 2026-12-12 08:35: 새로 추가 */}
                   toCancel={app.status === 'approved' && !worked /* ✏️ 정기 개선 2026-12-12 08:35: 새로 추가 */}
                   worked={app.status === 'approved' && myWork.some((w) => w.work_date < kstDate()) /* ✏️ 사용자 요청 2026-12-13 (2): 일한 날이 있으면 남은 날을 모두 빼도 됨 */}
+                  seats={waitSeats ?? undefined /* ✏️ 정기 개선 2026-12-14 10:35: 새로 추가 (지원 중인 근무만 · 확정 뒤에는 날을 더할 수 없어서 안 넘김) */}
                 />
               </details>
             )}

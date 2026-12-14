@@ -14,6 +14,7 @@ export default function HashFocus({ prefix }: { prefix: string }) {
     //   → data-hash-ids로 그 묶음을 찾아 펼치고, 그려지면(0.05초마다 · 최대 1초) 다시 찾음. 예전: 칸이 없으면 그냥 끝(안 내려감)
     let tries = 0
     let lazyOpened = false
+    let selfOpen = false // ✏️ 정기 개선 2026-12-14 10:35: 이 화면 안에서 #이름 링크를 눌렀을 때만(hashchange) 찾는 칸 자신(details)도 펼침 — 처음 열 때는 예전처럼 화면이 정함 (예: ?skip=이 이상하면 안 펼침)
     const go = () => {
       const id = decodeURIComponent(location.hash.slice(1))
       if (!id.startsWith(prefix)) return
@@ -34,7 +35,8 @@ export default function HashFocus({ prefix }: { prefix: string }) {
       }
       // ✏️ 정기 개선 2026-12-05 17:36: 접힌 묶음(details) 안의 칸이면 먼저 펼침 (예: 대금 지급의 접힌 달) — 예전: 접혀 있으면 안 보이는 칸으로 보고 건너뜀
       let opened = lazyOpened // ✏️ 정기 개선 2026-12-10 00:35: 방금 펼쳐 그린 묶음이면 높이가 다 늘어난 뒤 내려감 — 예전: false
-      for (let up = el?.parentElement; up; up = up.parentElement)
+      // ✏️ 정기 개선 2026-12-14 10:35: 화면 안에서 링크를 눌러 왔고 찾는 칸이 접힌 칸(details) 자신이면 그것도 펼침 (예: 공고의 인원 줄 → '근무 가능한 날 바꾸기' #change-dates) — 예전: let up = el?.parentElement (감싼 칸만 펼침)
+      for (let up: HTMLElement | null = selfOpen ? el : el?.parentElement; up; up = up.parentElement)
         if (up instanceof HTMLDetailsElement && !up.open) {
           up.open = true
           opened = true
@@ -52,13 +54,18 @@ export default function HashFocus({ prefix }: { prefix: string }) {
       lazyOpened = false
       go()
     }
+    // ✏️ 정기 개선 2026-12-14 10:35: 화면 안 링크로 #이름이 바뀌면 칸 자신도 펼치도록 표시하고 찾음 (예전: hashchange → start 그대로)
+    const onHash = () => {
+      selfOpen = true
+      start()
+    }
     // 화면 전환·다른 스크롤 맞춤이 끝난 뒤에 (바로 하면 다시 위로 올라감)
     const t = setTimeout(start, 150)
-    window.addEventListener('hashchange', start)
+    window.addEventListener('hashchange', onHash)
     return () => {
       clearTimeout(t)
       clearTimeout(later) // ✏️ 정기 개선 2026-12-05 17:36
-      window.removeEventListener('hashchange', start)
+      window.removeEventListener('hashchange', onHash)
     }
   }, [prefix])
   return null
