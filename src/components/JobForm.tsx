@@ -8,6 +8,7 @@ import { estimateDay, MIN_WAGE_2026, type PayRule } from '@/lib/pay'
 import { fmtDate, kstDate, minutesText } from '@/lib/time'
 import { headcountTbd, JOB_FIELDS, shows } from '@/lib/jobFields'
 import { mapLinks } from '@/lib/map'
+import { checkCoords, parseCoords, walkMin } from '@/lib/coords' // ✏️ 정기 개선 2026-12-15 22:35: 지도 링크·도분초 좌표 붙여넣기 · 한국 밖 좌표 확인 · 반경 걸어서 몇 분 (새 파일)
 import type { Job, JobCondition } from '@/lib/types'
 import Fold from './Fold'
 import { onPhoneInput, phoneShown } from './phoneTyping'
@@ -352,6 +353,92 @@ function PremiumOff({ formRef, onPick }: { formRef: React.RefObject<HTMLFormElem
   )
 }
 
+// ✏️ 정기 개선 2026-12-15 22:35 — 새 부품: 허용 반경 빠른 고르기 (100·300·500m·1km) + 지금 반경이 걸어서 몇 분인지
+//   · 누르면 '허용 반경' 칸 값만 바뀜 (고친 것으로 쳐서 나갈 때 한 번 멈춤) · 지금 값과 같은 칩은 진하게 · 누른 칩 ✓ 0.2초 톡 (움직임 줄이기면 그냥)
+const RADII = [100, 300, 500, 1000]
+function RadiusQuick({ value, formRef, onPick }: { value: string; formRef: React.RefObject<HTMLFormElement | null>; onPick: (el: HTMLInputElement) => void }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const n = Number(value)
+  const okN = value.trim() !== '' && Number.isFinite(n) && n >= 50 && n <= 5000
+  const m = (r: number) => (r >= 1000 ? `${r / 1000}km` : `${r}m`)
+  return (
+    <div className="-mt-1 flex flex-wrap items-center gap-1.5" data-radius-quick>
+      <span className="shrink-0 text-xs font-semibold text-mute">반경</span>
+      {RADII.map((r) => {
+        const on = okN && n === r
+        return (
+          <button
+            key={r}
+            type="button"
+            aria-pressed={on}
+            data-radius={r}
+            className={`rounded-full border px-3 py-1.5 text-[13px] font-semibold tabular-nums transition duration-150 active:scale-95 motion-reduce:transition-none ${
+              on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line text-sub hover:border-brand-500 hover:text-brand-700'
+            }`}
+            onClick={() => {
+              const el = formRef.current?.elements.namedItem('gps_radius_m')
+              if (!(el instanceof HTMLInputElement)) return
+              el.value = String(r)
+              el.dispatchEvent(new Event('input', { bubbles: true }))
+              setPicked(r)
+              onPick(el)
+            }}
+          >
+            {on && picked === r && (
+              <>
+                <span className="inline-block animate-pop [animation-duration:200ms] motion-reduce:animate-none" data-radius-check>
+                  ✓
+                </span>{' '}
+              </>
+            )}
+            {m(r)}
+          </button>
+        )
+      })}
+      <span className={`basis-full text-xs ${okN ? 'text-sub' : 'font-semibold text-amber-700'}`} data-radius-walk>
+        {okN ? `${m(n)} · 행사장에서 걸어서 약 ${walkMin(n)}분 거리` : '허용 반경은 50~5000m로 넣어 주세요'}
+      </span>
+    </div>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-15 22:35 — 새 부품: 좌표 확인 한 줄 (노란 줄이 먼저: 순서 바뀜 > 한국 밖 > 숫자 아님 > 좌표 없는 링크 · 그다음 붙여넣기 결과 초록 줄)
+function CoordLine({ note, check, onSwap }: { note: 'link' | 'dms' | 'swap' | 'swapped' | 'nolink' | null; check: ReturnType<typeof checkCoords>; onSwap: () => void }) {
+  const warn =
+    check === 'swap'
+      ? '위도·경도 순서가 바뀐 것 같아요'
+      : check === 'out'
+        ? '한국 밖 위치예요 · 좌표를 확인해 주세요'
+        : check === 'bad'
+          ? '위도·경도는 35.1890처럼 숫자로 넣어 주세요'
+          : note === 'nolink'
+            ? '이 링크에는 좌표가 없어요 · 지도에서 행사장을 길게 눌러 좌표를 복사해 주세요'
+            : null
+  const done =
+    !warn && check === 'ok' && note && note !== 'nolink'
+      ? { link: '✓ 지도 링크에서 좌표를 찾아 넣었어요', dms: '✓ 도·분·초 좌표를 숫자로 바꿔 넣었어요', swapped: '✓ 위도·경도 순서를 바로잡아 넣었어요', swap: '✓ 위도·경도 순서를 바꿨어요' }[note]
+      : null
+  const text = warn ?? done
+  if (!text) return null
+  return (
+    <p
+      key={text}
+      role="status"
+      data-coord-line={warn ? (check === 'swap' || check === 'out' || check === 'bad' ? check : 'nolink') : note!}
+      className={`flex animate-pop items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold [animation-duration:200ms] motion-reduce:animate-none ${
+        warn ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'
+      }`}
+    >
+      <span className="min-w-0 flex-1">{text}</span>
+      {check === 'swap' && (
+        <button type="button" className="btn btn-sm shrink-0 bg-white text-amber-800 transition active:scale-95" onClick={onSwap} data-coord-swap>
+          순서 바꾸기
+        </button>
+      )}
+    </p>
+  )
+}
+
 /** '최근 값' 칩: 이 회사가 지난 공고에 쓴 값을 눌러서 넣음 (고른 칩은 ✓ · 값이 없으면 줄 자체가 없음) */
 function RecentChips({ name, label, items, onPick, className = '' }: { name: string; label: string; items: { key: string; text: string }[]; onPick: (i: number) => void; className?: string }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -594,14 +681,30 @@ export default function JobForm({
     setEst(preview(f))
     setFd(new FormData(f))
   }
+  // ✏️ 정기 개선 2026-12-15 22:35: 붙여 넣은 글에서 좌표 찾기를 넓힘 (lib/coords) — 지도 링크(구글·카카오·lat=…&lng=…)·도분초·순서가 바뀐 좌표도 두 칸에
+  //   · 좌표가 없는 짧은 링크면 그대로 붙이지 않고 '이 링크에는 좌표가 없어요' · 어떻게 채웠는지 한 줄(coordNote)
+  //   예전: '숫자, 숫자' 모양만 그대로 두 칸에 (링크·도분초는 위도 칸에 글자 그대로 붙음, 순서가 바뀌어도 그대로)
+  const [coordNote, setCoordNote] = useState<'link' | 'dms' | 'swap' | 'swapped' | 'nolink' | null>(null)
   const pasteCoords = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const m = e.clipboardData.getData('text').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
-    if (m) {
+    const r = parseCoords(e.clipboardData.getData('text'))
+    if (r.ok) {
       e.preventDefault()
-      latRef.current!.value = m[1]
-      lngRef.current!.value = m[2]
+      latRef.current!.value = r.lat
+      lngRef.current!.value = r.lng
+      setCoordNote(r.swapped ? 'swapped' : r.from === 'link' ? 'link' : r.from === 'dms' ? 'dms' : null)
       coordsFilled()
+    } else if (r.reason === 'link') {
+      e.preventDefault()
+      setCoordNote('nolink')
     }
+  }
+  // 위도·경도가 서로 바뀌어 들어간 것 같을 때 '순서 바꾸기' (두 칸 값을 맞바꿈)
+  const swapCoords = () => {
+    const la = latRef.current!.value
+    latRef.current!.value = lngRef.current!.value
+    lngRef.current!.value = la
+    setCoordNote('swap')
+    coordsFilled()
   }
   const fillHere = () => {
     if (!navigator.geolocation) {
@@ -616,6 +719,7 @@ export default function JobForm({
         lngRef.current!.value = p.coords.longitude.toFixed(6)
         setLocating(false)
         setLocMsg('현재 위치를 넣었습니다.')
+        setCoordNote(null) // ✏️ 2026-12-15 22:35: 붙여넣기 안내 줄은 지움
         coordsFilled()
       },
       () => {
@@ -822,11 +926,12 @@ export default function JobForm({
           {recent && <RecentChips name="meeting_point" label="최근" items={(recent.meetings ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ meeting_point: recent.meetings![i] })} className="mt-1.5" />}
         </Field>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {/* ✏️ 정기 개선 2026-12-15 22:35: 손으로 고치면 붙여넣기 안내 줄(coordNote)은 지움 — onInput만 더함 (예전: onPaste만) */}
           <Field label="위도">
-            <input ref={latRef} name="lat" className="input" inputMode="decimal" defaultValue={job?.lat ?? ''} onPaste={pasteCoords} placeholder="35.1890" />
+            <input ref={latRef} name="lat" className="input" inputMode="decimal" defaultValue={job?.lat ?? ''} onPaste={pasteCoords} onInput={() => setCoordNote(null)} placeholder="35.1890" />
           </Field>
           <Field label="경도">
-            <input ref={lngRef} name="lng" className="input" inputMode="decimal" defaultValue={job?.lng ?? ''} onPaste={pasteCoords} placeholder="128.0814" />
+            <input ref={lngRef} name="lng" className="input" inputMode="decimal" defaultValue={job?.lng ?? ''} onPaste={pasteCoords} onInput={() => setCoordNote(null)} placeholder="128.0814" />
           </Field>
           <Field label="허용 반경(m)">
             <input type="number" name="gps_radius_m" className="input" defaultValue={job?.gps_radius_m ?? 300} min={50} max={5000} />
@@ -837,8 +942,22 @@ export default function JobForm({
             </button>
           </div>
         </div>
+        {/* ✏️ 정기 개선 2026-12-15 22:35: 허용 반경 빠른 고르기 + '걸어서 약 n분' (새로 더함 · 값은 위 '허용 반경' 칸 그대로 · 저장 규칙 그대로) */}
+        <RadiusQuick
+          value={fd ? v('gps_radius_m') : String(job?.gps_radius_m ?? 300)}
+          formRef={formRef}
+          onPick={(el) => {
+            setFd(new FormData(formRef.current!))
+            flash(el)
+          }}
+        />
+        {/* ✏️ 정기 개선 2026-12-15 22:35: 좌표 확인 한 줄 (새로 더함) — 붙여 넣은 링크·도분초에서 찾았는지 / 순서를 바로잡았는지 /
+            한국 밖이면 노란 줄 + 바꾸면 한국 안일 때 '순서 바꾸기' / 숫자가 아니면 / 좌표 없는 링크면 · 줄이 나올 때 0.2초 톡 (움직임 줄이기면 그냥) */}
+        <CoordLine note={coordNote} check={fd ? checkCoords(v('lat'), v('lng')) : 'empty'} onSwap={swapCoords} />
+        {/* ✏️ 정기 개선 2026-12-15 22:35: 안내 글을 휴대폰에 맞게 — 지도 링크도 되고, 휴대폰은 길게 눌러 좌표를 복사
+            예전: '구글 지도에서 행사장을 오른쪽 클릭하면 나오는 좌표(예: 35.1890, 128.0814)를 위도 칸에 붙여넣으면 두 칸이 한 번에 채워집니다.' */}
         <p className="hint">
-          {locMsg || '구글 지도에서 행사장을 오른쪽 클릭하면 나오는 좌표(예: 35.1890, 128.0814)를 위도 칸에 붙여넣으면 두 칸이 한 번에 채워집니다.'}
+          {locMsg || '좌표(예: 35.1890, 128.0814)나 지도 링크를 위도 칸에 붙여 넣으면 두 칸이 한 번에 채워져요. 구글 지도에서 행사장을 길게 누르면(PC는 오른쪽 클릭) 좌표가 나와요.'}
         </p>
         {/* 넣은 주소·좌표가 맞는지 지도로 확인 (근무자 공고 화면에 나오는 지도와 같음) */}
         <div className="space-y-2">
