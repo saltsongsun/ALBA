@@ -190,7 +190,25 @@ export function ClockPanel({
   paidFrom,
   outAskedAt = null,
   changeAskTo = null,
+  askedIso = null,
+  waitHelp = null,
+  arriveOk = false,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 오늘 보낸 출근 확인 요청의 정확한 시각(ISO) — 기다리는 상자에 '방금'/'n분째' (30초마다 갱신)
+   * 예전: '11:42 출근 확인 요청함'만 (얼마나 기다렸는지는 직접 셈)
+   */
+  askedIso?: string | null
+  /**
+   * ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 10분 넘게 기다리면 같은 카드의 연락처 줄로 가는 안내 ('오래 걸리면 현장 담당에게 전화해 주세요 ↑')
+   * href: 그 줄의 #주소 · who: '현장 담당' / '회사 담당' (연락처가 없으면 null → 안내 없음)
+   */
+  waitHelp?: { href: string; who: string } | null
+  /**
+   * ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 지금 근무가 담당자가 출근 확인 요청을 승인해 시작된 것 (내 출근 기록의 source·note로 판단)
+   * 근무 중 줄 아래 '✓ 담당자 확인 · 출근 확인 요청한 시각으로 시작했어요' + 이 휴대폰에서 기다리던 화면이었으면 출근 성공 효과 한 번
+   */
+  arriveOk?: boolean
   /**
    * ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 오늘 근무시간을 바꿔 답을 기다리는 중이면 바뀌는 시간 ('18:30까지로')
    * 종료 시각이 지난 상자에 '근무 종료를 눌러 주세요' 대신 '변경 동의를 기다려요 · … 위에서 답해 주세요' (누르면 위 변경 카드로)
@@ -422,6 +440,34 @@ export function ClockPanel({
 
   // 요청해 둔 것 (서버 기록 또는 방금 보낸 것)
   const waiting = !open && (!!askedAt || !!asked?.ok)
+  // ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 기다리는 동안 'n분째'가 바뀌게 30초마다 · 기다리던 화면이었다는 표시를 이 휴대폰에 잠깐 남김 (승인돼 근무 중으로 바뀌면 효과 한 번)
+  const waitKey = `arrive-wait:${jobId}:${kstDate()}`
+  useEffect(() => {
+    if (!waiting) return
+    try {
+      sessionStorage.setItem(waitKey, '1')
+    } catch {}
+    if (!askedIso) return
+    setNow(Date.now())
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [waiting, askedIso, waitKey])
+  useEffect(() => {
+    if (!open || !arriveOk) return
+    let seen = false
+    try {
+      seen = sessionStorage.getItem(waitKey) === '1'
+      sessionStorage.removeItem(waitKey)
+    } catch {}
+    if (!seen) return
+    haptic(10)
+    const id = Date.now()
+    setCelebrate(id)
+    const t = setTimeout(() => setCelebrate((c) => (c === id ? 0 : c)), 1500)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open?.id, arriveOk])
+  const waitMin = waiting && askedIso ? Math.max(0, Math.floor((now - Date.parse(askedIso)) / 60_000)) : null
   // 출근 확인 요청 칸: 위치에 막혔을 때, 또는 현장 확인이 필요한 공고인데 위치 권한이 꺼진 걸 미리 알 때 (누르기 전부터)
   const showAsk = !open && !pending && !waiting && (!!result?.gps || (gpsRequired && geo === 'denied'))
   // 위치 확인에 두 번 연달아 막히면: 큰 버튼을 '담당자에게 출근 확인 요청'으로 바꿈
@@ -467,6 +513,12 @@ export function ClockPanel({
       {open?.fixedFrom && (
         <p className="-mt-1 animate-pop px-1 text-xs text-sub [animation-duration:250ms]" data-start-fixed>
           <span className="rounded-full bg-amber-50 px-1.5 py-px text-[11px] font-semibold text-amber-700">담당자가 고침</span> 출근 {open.fixedFrom} → {open.startText}
+        </p>
+      )}
+      {/* ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 출근 확인 요청을 담당자가 승인해 시작된 근무 — 왜 그 시각으로 시작됐는지 한 줄 (위 '담당자가 고침'과 같은 모양 · 고친 시각이 있으면 그 줄만) */}
+      {open && arriveOk && !open.fixedFrom && (
+        <p className="-mt-1 animate-pop px-1 text-xs text-sub [animation-duration:250ms] motion-reduce:animate-none" data-arrive-ok>
+          <span className="rounded-full bg-emerald-50 px-1.5 py-px text-[11px] font-semibold text-emerald-700">✓ 담당자 확인</span> 출근 확인 요청한 시각으로 시작했어요
         </p>
       )}
       {open && paidFrom && (
@@ -532,8 +584,24 @@ export function ClockPanel({
               <span className="relative inline-flex size-2.5 rounded-full bg-brand-500" />
             </span>
             {askedAt ? `${askedAt} 출근 확인 요청함` : '출근 확인 요청함'}
+            {/* ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 얼마나 기다렸는지 — 분이 바뀌면 0.25초 톡 · 10분 넘으면 주황 (담당자 화면의 'n분째 기다려요'와 같은 기준) */}
+            {waitMin != null && (
+              <span
+                key={waitMin}
+                className={`ml-auto shrink-0 animate-pop whitespace-nowrap rounded-full px-2 py-px text-xs font-bold tabular-nums [animation-duration:250ms] motion-reduce:animate-none ${waitMin >= 10 ? 'bg-amber-100 text-amber-800' : 'bg-white text-brand-700'}`}
+                data-arrive-wait-min={waitMin}
+              >
+                {waitMin < 1 ? '방금' : `${waitMin}분째`}
+              </span>
+            )}
           </p>
           <p className="mt-0.5">담당자가 확인하면 요청한 시각으로 출근 처리되고, 이 화면도 저절로 바뀌어요.</p>
+          {/* ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 10분 넘게 확인이 없으면 같은 카드의 연락처 줄로 (전화 버튼은 거기 그대로 · 한 번만 보이게) */}
+          {waitMin != null && waitMin >= 10 && waitHelp && (
+            <a href={waitHelp.href} className="mt-1.5 block animate-pop text-xs font-bold text-amber-800 underline decoration-amber-300 underline-offset-2 [animation-duration:250ms] motion-reduce:animate-none" data-arrive-wait-help>
+              오래 걸리면 {waitHelp.who}에게 전화해 주세요 <span aria-hidden>↑</span>
+            </a>
+          )}
           {/* ✏️ 담당자가 요청을 봤는지·답장 (화면을 다시 그릴 때 · 정기 개선 2026-11-26 19:35) */}
           {askedAt && askSeen && <SeenLine seen={askSeen} className="mt-1.5 text-xs" />}
         </div>

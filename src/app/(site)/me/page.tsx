@@ -1722,7 +1722,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           : null
                       if (!who && !map) return null
                       return (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                      // ✏️ 정기 개선 2026-12-15 12:35: 출근 확인을 10분 넘게 기다리면 아래 상자의 '오래 걸리면 … 전화해 주세요 ↑'가 이 줄로 (id·scroll-mt·내려앉으면 테두리 한 번 · 예전: id 없음)
+                      <div id={`contact-${job.id}`} data-target-land className="mt-2 flex scroll-mt-24 flex-wrap items-center gap-2 rounded-lg text-sm">
                         {who && (
                           <>
                             <span className="text-sub" data-today-contact={who.kind}>
@@ -1794,6 +1795,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         gpsRequired={job.gps_required}
                         serverNow={Date.now()}
                         paidFrom={paidFromOf(job, open)}
+                        // ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 담당자가 내 출근 확인 요청을 승인해 시작된 근무 (내 기록의 source·note) → '✓ 담당자 확인' 줄 + 기다리던 화면이었으면 효과 한 번
+                        arriveOk={open.source === 'admin' && !!open.note?.includes('출근 확인 요청 승인')}
                         // ✏️ 정기 개선 2026-11-29 02:36: 오늘 출근한 뒤 이 공고 담당자가 보낸 '🏁 근무 종료 확인' (가장 최근 것 · 내 문의함 최근 30개 안)
                         outAskedAt={(() => {
                           const m = adminJobMsgs.find((x) => x.job_id === job.id && x.body.startsWith(OUT_ASK_HEAD) && x.created_at > open.clock_in)
@@ -2071,6 +2074,10 @@ export default async function MePage(props: PageProps<'/me'>) {
                         useLocation={job.lat != null}
                         gpsRequired={job.gps_required}
                         askedAt={arriveSent.get(job.id)} askSeen={seenOf(job.company_id, arriveMeta.get(job.id))}
+                        // ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 기다리는 상자의 'n분째' (서버 시각으로 처음 그림) + 10분 넘으면 위 연락처 줄로 가는 안내 (그 줄이 있을 때만)
+                        askedIso={arriveMeta.get(job.id)?.iso ?? null}
+                        serverNow={Date.now()}
+                        waitHelp={job.manager_phone ? { href: `#contact-${job.id}`, who: '현장 담당' } : coContact.has(job.company_id) ? { href: `#contact-${job.id}`, who: '회사 담당' } : null}
                         startAt={kstAt(today, todayShift(job).start_time).toISOString()}
                         paidFrom={job.early_clamp ? hhmm(todayShift(job).start_time) : undefined}
                       />
