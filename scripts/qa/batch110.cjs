@@ -29,7 +29,9 @@ const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
   const [w1] = await rest(`users?id=eq.${W}`)
   const base = { ...j1, applications: [], required_docs: [], pay_type: 'hourly', hourly_wage: 10320, tax_type: 'daily', employment_insurance: true, premium_enabled: false, allowance: 0, break_mode: 'auto', round_unit: 1, early_clamp: false, status: 'open', audience: 'worker', start_time: '09:00:00', end_time: '18:00:00', headcount: 5 }
   const jobs = [
-    { ...base, id: J1, title: '월요일 무대 설치', start_date: NEXT, end_date: NEXT },
+    // ✏️ (사용자 요청 2026-12-15 주휴 요건 ③ 계약 7일 이상 · 그 주 일요일까지) 공고1 계약을 월~일로 · 근무는 월요일만 (available_dates)
+    //    예전: end_date: NEXT (월 하루 계약 → 새 규칙에선 '짧은 계약')
+    { ...base, id: J1, title: '월요일 무대 설치', start_date: NEXT, end_date: addDays(NEXT, 6) },
     { ...base, id: J2, title: '화요일 행사 안내', start_date: addDays(NEXT, 1), end_date: addDays(NEXT, 1) },
     { ...base, id: J3, title: '수요일 철수', start_date: addDays(NEXT, 2), end_date: addDays(NEXT, 2) },
   ]
@@ -42,15 +44,15 @@ const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
     await rest('users', 'POST', u)
   }
   let n = 0
-  const app = (uid, job, status) => {
+  const app = (uid, job, status, days = null) => { // ✏️ days = available_dates (예전: 늘 null)
     const u = { ...people.get(uid) }
     delete u.attendance
     delete u.ratings
-    return rest('applications', 'POST', { id: `11111111-0000-4000-8000-000000000a${String(++n).padStart(2, '0')}`, company_id: C, job_id: job.id, user_id: uid, status, available_dates: null, held_at: null, message: null, position: null, created_at: new Date(Date.now() - n * 60e3).toISOString(), job: lite(job), user: u })
+    return rest('applications', 'POST', { id: `11111111-0000-4000-8000-000000000a${String(++n).padStart(2, '0')}`, company_id: C, job_id: job.id, user_id: uid, status, available_dates: days, held_at: null, message: null, position: null, created_at: new Date(Date.now() - n * 60e3).toISOString(), job: lite(job), user: u })
   }
-  await app(UX, jobs[0], 'approved'); await app(UX, jobs[1], 'applied')
+  await app(UX, jobs[0], 'approved', [NEXT]); await app(UX, jobs[1], 'applied') // ✏️ 공고1은 월요일만 (예전: available_dates 없음)
   await app(UY, jobs[1], 'applied')
-  await app(UZ, jobs[0], 'approved'); await app(UZ, jobs[2], 'approved'); await app(UZ, jobs[1], 'applied')
+  await app(UZ, jobs[0], 'approved', [NEXT]); await app(UZ, jobs[2], 'approved'); await app(UZ, jobs[1], 'applied') // ✏️ 공고1은 월요일만
 
   const b = await chromium.launch()
   const errs = []

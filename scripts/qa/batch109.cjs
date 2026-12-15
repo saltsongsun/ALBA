@@ -38,9 +38,12 @@ const won = (n) => `${n.toLocaleString('ko-KR')}원`
   const [j1] = await rest(`jobs?id=eq.${J}`)
   const [w1] = await rest(`users?id=eq.${W}`)
   const base = { ...j1, applications: [], required_docs: [], pay_type: 'hourly', hourly_wage: 10320, tax_type: 'daily', employment_insurance: true, premium_enabled: false, allowance: 0, break_mode: 'auto', round_unit: 1, early_clamp: false, status: 'closed', audience: 'worker' }
-  const ja = { ...base, id: JA, title: '주휴 테스트 공고A', start_date: W0, end_date: addDays(W0, 1), start_time: '09:00:00', end_time: '18:00:00', headcount: 3 }
+  // ✏️ (사용자 요청 2026-12-15 주휴 요건 ③ 계약 7일 이상 · 그 주 일요일까지) 공고A 계약을 월~일로 · 가·나는 월·화만 근무 (available_dates)
+  //    예전: end_date: addDays(W0, 1) (월·화 2일 계약 → 새 규칙에선 '짧은 계약')
+  const ja = { ...base, id: JA, title: '주휴 테스트 공고A', start_date: W0, end_date: addDays(W0, 6), start_time: '09:00:00', end_time: '18:00:00', headcount: 3 }
   const jb = { ...base, id: JB, title: '주휴 테스트 공고B', start_date: addDays(W0, 2), end_date: addDays(W0, 2), start_time: '10:00:00', end_time: '14:00:00', headcount: 3 }
-  const jn = { ...base, id: JN, title: '다음 주 공고', start_date: NEXT, end_date: addDays(NEXT, 1), start_time: '09:00:00', end_time: '18:00:00', headcount: 2, status: 'open' }
+  // ✏️ 다음 주 공고도 월~일 계약 · 라는 월·화만 (예전: end_date: addDays(NEXT, 1))
+  const jn = { ...base, id: JN, title: '다음 주 공고', start_date: NEXT, end_date: addDays(NEXT, 6), start_time: '09:00:00', end_time: '18:00:00', headcount: 2, status: 'open' }
   const jx = { ...base, id: JX, title: '3.3% 용역 공고', tax_type: 'business', start_date: W0, end_date: addDays(W0, 3), start_time: '09:00:00', end_time: '18:00:00', headcount: 1 }
   for (const j of [ja, jb, jn, jx]) await rest('jobs', 'POST', j)
   const lite = (j) => { const x = { ...j }; delete x.applications; return x }
@@ -58,11 +61,11 @@ const won = (n) => `${n.toLocaleString('ko-KR')}원`
   }
   let n = 0
   // (가짜 DB는 지원에 공고·사람을 함께 붙여 둬야 화면이 이름을 읽음)
-  const app = (uid, job) => {
+  const app = (uid, job, days = null) => { // ✏️ days = available_dates (예전: 늘 null)
     const u = { ...people.get(uid) }
     delete u.attendance
     delete u.ratings
-    return rest('applications', 'POST', { id: `11111111-0000-4000-8000-0000000009${String(++n).padStart(2, '0')}`, company_id: C, job_id: job.id, user_id: uid, status: 'approved', available_dates: null, created_at: new Date().toISOString(), job: lite(job), user: u })
+    return rest('applications', 'POST', { id: `11111111-0000-4000-8000-0000000009${String(++n).padStart(2, '0')}`, company_id: C, job_id: job.id, user_id: uid, status: 'approved', available_dates: days, created_at: new Date().toISOString(), job: lite(job), user: u })
   }
   const att = (uid, job, date, inT, outT) =>
     rest('attendance', 'POST', {
@@ -72,15 +75,16 @@ const won = (n) => `${n.toLocaleString('ko-KR')}원`
       in_lat: null, in_lng: null, out_lat: null, out_lng: null, in_distance_m: null, out_distance_m: null,
     })
   // 가: A 월·화 + B 수 (20시간 개근) · 3.3% 용역 공고도 함께 (주휴 계산에서 빠져야 함)
-  await app(GA, ja); await app(GA, jb); await app(GA, jx)
+  const monTue = [W0, addDays(W0, 1)] // ✏️ 공고A에서 가·나는 월·화만
+  await app(GA, ja, monTue); await app(GA, jb); await app(GA, jx)
   await att(GA, ja, W0, '09:00', '18:00'); await att(GA, ja, addDays(W0, 1), '09:00', '18:00'); await att(GA, jb, addDays(W0, 2), '10:00', '14:00')
   await att(GA, jx, addDays(W0, 3), '09:00', '18:00')
   // 나: A 월·화 확정, 월만 출근
-  await app(NA, ja); await att(NA, ja, W0, '09:00', '18:00')
+  await app(NA, ja, monTue); await att(NA, ja, W0, '09:00', '18:00') // ✏️ 예전: app(NA, ja)
   // 다: B만 4시간
   await app(DA, jb); await att(DA, jb, addDays(W0, 2), '10:00', '14:00')
   // 라: 다음 주 월·화
-  await app(RA, jn)
+  await app(RA, jn, [NEXT, addDays(NEXT, 1)]) // ✏️ 예전: app(RA, jn)
 
   const b = await chromium.launch()
   const errs = []

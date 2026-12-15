@@ -68,7 +68,9 @@ const call = async (uid, path, { company } = {}) => {
   const pay = { pay_type: 'hourly', hourly_wage: 10320, tax_type: 'daily', employment_insurance: true, premium_enabled: false, allowance: 0, break_mode: 'auto', round_unit: 1, early_clamp: false, audience: 'worker' }
   // 우리 회사: 지난 주 월~목 10~14시 (4시간 × 4일 = 16시간 → 15시간 넘음) · 둘째 회사: 지난 주 금·토 · 이번 주: 오늘 하루
   const jobs = [
-    [JA, C1, TITLE.A, W0, addDays(W0, 3), 'closed'],
+    // ✏️ (사용자 요청 2026-12-15 주휴 요건 ③ 계약 7일 이상 · 그 주 일요일까지) 우리 회사 공고 계약을 월~일로 · 근무는 월~목만 (available_dates)
+    //    예전: [JA, C1, TITLE.A, W0, addDays(W0, 3), 'closed'] (월~목 4일 계약 → 새 규칙에선 '짧은 계약')
+    [JA, C1, TITLE.A, W0, addDays(W0, 6), 'closed'],
     [JM, C2, TITLE.M, addDays(W0, 4), addDays(W0, 5), 'closed'],
     [JT, C1, TITLE.T, today, today, 'open'],
   ]
@@ -78,8 +80,8 @@ const call = async (uid, path, { company } = {}) => {
   const full = {}
   for (const jid of [JA, JM, JT]) full[jid] = (await rest(`jobs?id=eq.${jid}`))[0]
   const appRows = [[APPS[0], JA, C1, P, NAME.P], [APPS[1], JA, C1, Q, NAME.Q], [APPS[2], JA, C1, R, NAME.R], [APPS[3], JM, C2, P, NAME.P], [APPS[4], JT, C1, R, NAME.R]]
-  for (const [aid, jid, co, uid, name] of appRows) {
-    await rest('applications', 'POST', { id: aid, company_id: co, job_id: jid, user_id: uid, status: 'approved', available_dates: null, position: null, contract_received_at: null, message: '', admin_memo: null, decided_at: at, created_at: at, job: full[jid], user: { id: uid, name, phone: '0105650000' } })
+  for (const [aid, jid, co, uid, name] of appRows) { // ✏️ 우리 회사 공고(JA)는 월~목만 근무 (예전: available_dates 늘 null)
+    await rest('applications', 'POST', { id: aid, company_id: co, job_id: jid, user_id: uid, status: 'approved', available_dates: jid === JA ? [0, 1, 2, 3].map((n) => addDays(W0, n)) : null, position: null, contract_received_at: null, message: '', admin_memo: null, decided_at: at, created_at: at, job: full[jid], user: { id: uid, name, phone: '0105650000' } })
   }
   // 출퇴근: P 월·화 (수·목 없음) · Q 월·화·수 + 목은 시작만 · R 월~목
   const d = (n) => addDays(W0, n)

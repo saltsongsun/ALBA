@@ -358,6 +358,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     const replyP: Promise<number | null> = pendingApps.length ? replyMinutes(admin.companyId).catch(() => null) : Promise.resolve(null)
     // 추가 근로 → 주휴수당 (관리자에게만): 확정하면 같은 회사 다른 공고와 합쳐 한 주 15시간을 넘는 지원자
     const weeklyOf = new Map<string, WeekImpact>()
+    // ✏️ (사용자 요청 2026-12-15) 15시간을 넘어도 짧은 계약이라 주휴가 없는 지원자 — 흐린 '짧은 계약 · 주휴 없음' 칩용 (새로 더함 · 확정 버튼 경고에는 안 씀)
+    const briefOf = new Map<string, WeekImpact>()
     const weeklyP = Promise.all(
       [...new Set(pendingApps.map((p) => p.job.id))].map(async (jid) => {
         const job = activeJobs.find((j) => j.id === jid)
@@ -367,9 +369,12 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           pendingApps.filter((p) => p.job.id === jid).map((p) => ({ user_id: p.user.id, status: 'applied', available_dates: p.available_dates })),
         ).catch(() => new Map<string, WeekImpact>())
         for (const [uid, w] of m) if (w.kind === 'becomes') weeklyOf.set(`${jid}|${uid}`, w)
+        // ✏️ (새로 더함) 짧은 계약
+        for (const [uid, w] of m) if (w.kind === 'brief') briefOf.set(`${jid}|${uid}`, w)
       }),
     )
     const weeklyFor = (p: (typeof pendingApps)[number]) => weeklyOf.get(`${p.job.id}|${p.user.id}`)
+    const briefFor = (p: (typeof pendingApps)[number]) => briefOf.get(`${p.job.id}|${p.user.id}`)
     // 같은 사람이 같은 날 다른 공고에 이미 확정돼 있으면 (이 회사 안에서만) 확정 전에 한 번 더 — 지원자 탭과 같게
     type Other = { user_id: string; available_dates: string[] | null; job: { id: string; title: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string } | null }
     const othersP: Promise<Other[]> = pendingApps.length
@@ -409,7 +414,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       : Promise.resolve(false)
     const [pendingLv, pendingTotal, , others, [rel, scores], replyMin, noted, firstConfirm] = await Promise.all([pendingLvP, pendingTotalP, weeklyP, othersP, relP, replyP, notedP, firstP])
     const pendingMore = pendingTotal - pendingApps.length
-    return { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, others, rel, scores, replyMin, noted, firstConfirm }
+    return { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm }
   })()
   pendingExtrasP.catch(() => {})
   // 곧(모레까지) 시작하거나 진행 중인데 확정 인원이 모자란 행사: 취소로 빈자리가 생겼을 때 바로 보이게
@@ -1105,7 +1110,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const todoTplRows = todos.filter((t) => t.unit === '칸').length
   const todoTotal = todos.reduce((t, x) => t + (x.unit === '칸' ? 1 : x.n), 0)
   const todoTone: keyof typeof TODO_BADGE = todos.some((t) => t.tone === 'text-rose-600') ? 'rose' : todos.some((t) => t.tone === 'text-amber-700') ? 'amber' : 'calm'
-  const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, others, rel, scores, replyMin, noted, firstConfirm } = await pendingExtrasP
+  const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm } = await pendingExtrasP
   // '보통 3시간 내 답변 · 가장 오래 기다린 지원 2일째' (한 시간 넘게 기다린 지원자가 있을 때만 뒤쪽)
   const oldestMin = pendingApps.length ? (Date.now() - Math.min(...pendingApps.map((p) => Date.parse(p.created_at)))) / 60_000 : 0
   const waitLine = [
@@ -1205,6 +1210,19 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               : null
   const WeeklyNote = ({ p }: { p: (typeof pendingApps)[number] }) => {
     const w = weeklyFor(p)
+    // ✏️ (사용자 요청 2026-12-15) 15시간을 넘어도 짧은 계약이면 흐린 '짧은 계약 · 주휴 없음' (예전: 짧은 계약도 '확정하면 주휴 대상'으로 보였음)
+    const bw = w ? null : briefFor(p)
+    if (bw)
+      return (
+        <Link
+          href={`/admin/weekly?w=${bw.weekStart}`}
+          title={bw.contract ? `${hoursText(bw.after)} · 계약 ${bw.contract.days}일 · 7일 이상 이어지고 그 주 일요일까지 계약이 있어야 주휴` : hoursText(bw.after)}
+          className="inline-block max-w-full truncate rounded-full bg-bg px-2.5 py-0.5 text-xs font-semibold text-mute"
+          data-weekly-impact="brief"
+        >
+          짧은 계약 · 주휴 없음
+        </Link>
+      )
     if (!w) return null
     return (
       <Link

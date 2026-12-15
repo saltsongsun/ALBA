@@ -17,6 +17,8 @@ const STATUS: Record<WeekCheck['status'], { label: string; tone: string; bar: st
   pending: { label: '개근하면 대상', tone: 'bg-brand-50 text-brand-700', bar: 'bg-brand-500', order: 1 },
   absent: { label: '결근', tone: 'bg-rose-50 text-rose-700', bar: 'bg-rose-400', order: 2 },
   short: { label: '15시간 미만', tone: 'bg-bg text-sub', bar: 'bg-brand-300', order: 3 },
+  // ✏️ (사용자 요청 2026-12-15) 15시간 이상이어도 계약이 7일 미만이거나 그 주 일요일 전에 끝나면 '짧은 계약' (흐리게 · 금액 없음) — 새로 더함
+  brief: { label: '짧은 계약', tone: 'bg-bg text-mute', bar: 'bg-mute/40', order: 4 },
 }
 // 주휴 기준 시간 (한 주 15시간) — 근무자 줄의 막대가 여기까지 차면 시간 요건은 채운 것
 const WEEK_MIN = 15 * 60
@@ -152,6 +154,8 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
     const jobsN = new Set(c.days.map((d) => d.jobId)).size
     if (c.status === 'absent') return `${hoursText(c.minutes)} · ${c.reason}`
     if (c.status === 'short') return `${hoursText(c.minutes)} · 15시간까지 ${hoursText(WEEK_MIN - c.minutes)}`
+    // ✏️ (사용자 요청 2026-12-15) 짧은 계약: '16시간 · 계약 3일 (12/11~12/13) · 7일 미만' (새로 더함)
+    if (c.status === 'brief') return `${hoursText(c.minutes)} · ${c.reason}`
     return `${hoursText(c.minutes)}${jobsN > 1 ? ` · 공고 ${jobsN}개` : ''}${c.status === 'pending' ? ` · 남은 ${new Set(c.days.filter((d) => !d.done).map((d) => d.date)).size}일` : ''}`
   }
   // ✏️ 정기 개선 2026-12-14 14:35: 근무자 줄 월~일 7칸 (이 회사 공고의 그 주 근무만 · 같은 날 공고 둘이면 결근 > 종료 없음 > 예정 > 일함 순으로 보여 줌) — 새로 더함
@@ -379,6 +383,8 @@ function Rule() {
       <summary className="cursor-pointer font-semibold">주휴수당 계산 방법</summary>
       <ul className="mt-2 list-disc space-y-1 pl-5">
         <li>같은 회사 공고를 합쳐 한 주(월~일) 15시간 이상 + 그 주 근무일 개근</li>
+        {/* ✏️ (사용자 요청 2026-12-15) 요건 ③ 안내 — 새로 더함 */}
+        <li data-weekly-rule-contract>계약(공고 기간을 이어 붙인 것)이 7일 이상이고 그 주 일요일까지 이어져야 해요 · 1~3일 행사 계약은 15시간을 넘어도 주휴 없음</li>
         <li>소정시간(40시간까지) ÷ 40 × 8시간 × 시급 · 근로소득 알바 공고만</li>
         <li>그 주 마지막 근무일 정산에 자동으로 들어가요 (명세서·정산표·신고자료)</li>
         <li>예상 인건비: 확정된 사람이 예정대로 일했을 때의 세전 금액</li>

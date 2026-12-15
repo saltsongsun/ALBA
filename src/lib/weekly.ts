@@ -11,6 +11,11 @@ import type { Job } from './types'
  *  · 대상: 근로자로 일한 알바 공고 (일용근로소득) — 사업소득 3.3%·기타소득 8.8%·전문가 의뢰는 근로자가 아니라 빼고, 취소·임시 공고도 빼고
  *  · 요건 ① 그 회사에서 한 주 소정근로시간(공고·변경된 근무시간에서 휴게를 뺀 시간, 하루 8시간까지) 합이 15시간 이상
  *          ② 그 주에 잡힌 근무일을 모두 나옴 (출근·퇴근 기록이 있음 = 개근)
+ *          ③ ✏️ (사용자 요청 2026-12-15 "7일이상고용이 아니면 주휴수당 15시간 이상 일해도 주휴수당 대상이 아닌거 아니야" → "대상 판단에 조건을 넣어줘")
+ *             근로 관계가 그 주 끝까지 이어짐 — 그 회사 근로자 공고의 계약 기간(공고 시작일~종료일 = 근로계약서의 근로계약기간)을 이어 붙여
+ *             7일 이상이고 그 주 일요일까지 이어질 때만 (고용노동부 2021.8 해석: 1주간 근로관계가 존속되고 개근해야 주휴수당 발생)
+ *             · 공고 둘이 하루도 비지 않고 이어지면(앞 공고 종료일 다음 날 시작) 한 기간으로 봄 · 못 채우면 '짧은 계약' (주휴 없음)
+ *             (예전: ③ 없음 — 1~3일 행사 계약도 15시간 이상 + 개근이면 대상으로 봤음)
  *  · 금액: 한 주 소정근로시간(40시간까지) ÷ 40 × 8시간 × 시급 (일급 공고는 일급 ÷ 그날 소정시간으로 시급 환산 · 연장·야간·수당은 빼고 기본 임금만)
  *  · 그 주 마지막 근무일 기록에 붙어 그 공고의 정산(명세서·정산표·신고자료)에 '주휴수당'으로 들어감
  *  · 자동 포함은 WEEKLY_PAY_FROM 주부터 (그 전 주는 이미 정산·지급이 끝나 금액을 바꾸지 않고, 관리자 화면에서 확인용으로만 보임)
@@ -85,7 +90,8 @@ function plannedDay(job: WeekJob, date: string, att?: Pick<WeekAtt, 'sched_start
 }
 
 export type WeekDay = { date: string; jobId: string; title: string; minutes: number; done: boolean; missed: boolean; attId: string | null }
-export type WeekStatus = 'eligible' | 'pending' | 'short' | 'absent'
+// ✏️ (사용자 요청 2026-12-15) 'brief' = 짧은 계약 (15시간 이상이어도 계약이 7일 미만이거나 그 주 일요일 전에 끝나 주휴 없음) · 예전: 'eligible' | 'pending' | 'short' | 'absent'
+export type WeekStatus = 'eligible' | 'pending' | 'short' | 'absent' | 'brief'
 export type WeekCheck = {
   userId: string
   weekStart: string
@@ -108,9 +114,35 @@ export type WeekCheck = {
   attachTo: string | null
   /** 자동 포함 전 주 (확인용) */
   before: boolean
+  /** ✏️ (사용자 요청 2026-12-15) 그 주 근무가 들어 있는 계약 기간(이어 붙인 공고 시작~종료일) · 요건 ③ 확인용 (예전: 없음) */
+  contract: { from: string; to: string; days: number } | null
 }
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+
+/** ✏️ 주휴 요건 ③ (사용자 요청 2026-12-15): 근로 관계가 7일 이상 이어지고 그 주 일요일까지 계속되는지 (새로 더함) */
+export const WEEKLY_MIN_CONTRACT_DAYS = 7
+const dayCount = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) + 1
+
+/**
+ * ✏️ (사용자 요청 2026-12-15 · 새로 더함) 한 사람의 그 회사 계약 기간들 — 근로자 공고마다 공고 시작일~종료일(근로계약서의 근로계약기간)을
+ * 하루도 비지 않고 이어지면(겹치거나 다음 날 시작) 하나로 이어 붙임. 확정된 지원 + 출퇴근 기록이 있는 공고 (취소·임시·근로자 아닌 공고는 빼고)
+ */
+export function contractSpans(jobs: Map<string, WeekJob>, jobIds: Iterable<string>): { from: string; to: string }[] {
+  const ranges = [...new Set(jobIds)]
+    .map((id) => jobs.get(id))
+    .filter((j): j is WeekJob => !!j && weeklyJob(j))
+    .map((j) => ({ from: j.start_date, to: j.end_date }))
+    .sort((a, b) => a.from.localeCompare(b.from))
+  const out: { from: string; to: string }[] = []
+  for (const r of ranges) {
+    const last = out[out.length - 1]
+    if (last && r.from <= addDays(last.to, 1)) {
+      if (r.to > last.to) last.to = r.to
+    } else out.push({ ...r })
+  }
+  return out
+}
 
 /**
  * 한 사람·한 회사의 주별 주휴 확인 (계산만 · DB를 읽지 않음).
@@ -145,6 +177,8 @@ export function checkWeeks(
     const job = jobs.get(a.job_id)
     if (job && weeklyJob(job) && a.work_date >= ws && a.work_date <= we) planned.set(`${job.id}|${a.work_date}`, { job, date: a.work_date })
   }
+  // ✏️ 요건 ③ (사용자 요청 2026-12-15 · 새로 더함): 이 사람의 이 회사 계약 기간 (확정된 지원 + 기록이 있는 근로자 공고의 시작~종료일을 이어 붙임)
+  const spans = contractSpans(jobs, [...apps.map((a) => a.job_id), ...mine.map((a) => a.job_id)])
   const byWeek = new Map<string, WeekDay[]>()
   const meta = new Map<string, { hourly: number; minutes: number; end: number }>()
   for (const [key, { job, date }] of planned) {
@@ -169,12 +203,25 @@ export function checkWeeks(
     const holidayMin = Math.floor((Math.min(minutes, 2400) / 2400) * 480)
     const amount = Math.floor((holidayMin / 60) * hourly)
     const missed = days.filter((d) => d.missed)
+    // ✏️ 요건 ③ (새로 더함): 그 주 근무가 들어 있는 계약 기간 중 7일 이상이고 그 주 일요일까지 이어지는 것이 있는지
+    const weekEnd = addDays(w, 6)
+    const inWeek = spans.filter((s) => days.some((d) => d.date >= s.from && d.date <= s.to)).sort((a, b) => b.to.localeCompare(a.to))
+    const fits = inWeek.find((s) => s.to >= weekEnd && dayCount(s.from, s.to) >= WEEKLY_MIN_CONTRACT_DAYS)
+    const span = fits ?? inWeek[0] ?? null
     const left = days.filter((d) => !d.done)
     let status: WeekStatus
     let reason: string
     if (minutes < WEEKLY_MIN_MINUTES) {
       status = 'short'
       reason = `한 주 ${hoursText(minutes)} · 15시간 미만`
+    } else if (!fits) {
+      // ✏️ (사용자 요청 2026-12-15 · 새로 더함) 15시간 이상이어도 짧은 계약이면 주휴 없음 — 예전: 이 경우도 결근·개근으로 판단했음
+      status = 'brief'
+      reason = !span
+        ? '계약 기간을 확인할 수 없어요'
+        : dayCount(span.from, span.to) < WEEKLY_MIN_CONTRACT_DAYS
+          ? `계약 ${dayCount(span.from, span.to)}일 (${md(span.from)}~${md(span.to)}) · 7일 미만`
+          : `${md(span.to)}에 계약 끝 · 그 주 일요일 전`
     } else if (missed.length) {
       status = 'absent'
       reason = `${missed.map((d) => md(d.date)).join('·')} 결근`
@@ -196,11 +243,13 @@ export function checkWeeks(
       hourly: Math.round(hourly),
       holidayMin,
       amount: status === 'eligible' || status === 'pending' ? amount : 0,
-      potential: minutes >= WEEKLY_MIN_MINUTES ? amount : 0,
+      // ✏️ 짧은 계약(brief)은 0 (예전: minutes >= WEEKLY_MIN_MINUTES ? amount : 0)
+      potential: minutes >= WEEKLY_MIN_MINUTES && status !== 'brief' ? amount : 0,
       status,
       reason,
       attachTo: status === 'eligible' && !before ? last.attId : null,
       before,
+      contract: span ? { ...span, days: dayCount(span.from, span.to) } : null,
     })
   }
   return out.sort((a, b) => a.weekStart.localeCompare(b.weekStart))
@@ -220,6 +269,10 @@ type WeekData = { ws: string; we: string; apps: WeekApp[]; atts: WeekAtt[]; jobs
 async function loadWeekData(companyId: string, from: string, to: string, userIds?: string[]): Promise<WeekData> {
   const ws = weekStart(from)
   const we = addDays(weekStart(to), 6)
+  // ✏️ 요건 ③ (사용자 요청 2026-12-15): 계약 기간을 이어 붙이려고 공고·확정 지원은 앞뒤 6일까지 더 읽음 (근무일·출퇴근 계산은 예전처럼 ws~we만)
+  //    — 이어진 계약이 이 창 끝에 닿으면 이미 7일을 넘으므로 6일이면 충분 · 예전: 공고·지원도 ws~we에 걸친 것만
+  const cs = addDays(ws, -6)
+  const ce = addDays(we, 6)
   // 빠짐없이 읽기 (주휴 규칙은 그대로 · 읽는 방법만 바꿈):
   // 예전엔 이 회사의 모든 확정 지원을 한 번에 읽어서, 1000줄이 넘으면 DB가 말없이 잘라 그 주 확정이 빠질 수 있었음.
   // 이제 그 주에 걸친 공고만 먼저 고르고 그 공고들의 확정만 읽음 · 출퇴근도 1000줄이 넘으면 끝까지 나눠 받음 · 사람이 많으면 100명씩
@@ -250,12 +303,12 @@ async function loadWeekData(companyId: string, from: string, to: string, userIds
   byUserApps?.catch(() => {})
   // 못 읽으면 예전처럼 빈 것으로 (화면을 막지 않음)
   const [jobRows, attRows] = await Promise.all([
-    allPages<WeekJob>((a, b) => db().from('jobs').select(JOB_COLS).eq('company_id', companyId).lte('start_date', we).gte('end_date', ws).order('id').range(a, b)).catch(
+    allPages<WeekJob>((a, b) => db().from('jobs').select(JOB_COLS).eq('company_id', companyId).lte('start_date', ce).gte('end_date', cs).order('id').range(a, b)).catch(
       () => [] as WeekJob[],
     ),
     Promise.all(groups.map((g) => attsOf(g))).then((r) => r.flat(), () => [] as WeekAtt[]),
   ])
-  const winJobs = new Map(jobRows.filter((j) => j.company_id === companyId && j.start_date <= we && j.end_date >= ws).map((j) => [j.id, j]))
+  const winJobs = new Map(jobRows.filter((j) => j.company_id === companyId && j.start_date <= ce && j.end_date >= cs).map((j) => [j.id, j]))
   const appRows = !winJobs.size
     ? []
     : byUserApps
@@ -278,7 +331,7 @@ async function loadWeekData(companyId: string, from: string, to: string, userIds
         () => [] as WeekApp[],
       )
   const apps = appRows.filter(
-    (a) => a.status === 'approved' && !!a.job && a.job.company_id === companyId && a.job.start_date <= we && a.job.end_date >= ws && (!userIds || userIds.includes(a.user_id)),
+    (a) => a.status === 'approved' && !!a.job && a.job.company_id === companyId && a.job.start_date <= ce && a.job.end_date >= cs && (!userIds || userIds.includes(a.user_id)),
   )
   const atts = attRows.filter((a) => a.work_date >= ws && a.work_date <= we && (!userIds || userIds.includes(a.user_id)))
   const jobs = new Map(apps.map((a) => [a.job!.id, a.job!]))
@@ -319,8 +372,11 @@ export type WeekImpact = {
   after: number
   /** 확정 뒤 그 주 주휴수당 (요건대로 개근하면) */
   amount: number
-  /** becomes: 확정하면 15시간을 넘어 주휴수당을 줘야 함 · already: 이미 대상인 주에 시간이 늘어남 */
-  kind: 'becomes' | 'already'
+  /** becomes: 확정하면 15시간을 넘어 주휴수당을 줘야 함 · already: 이미 대상인 주에 시간이 늘어남
+   *  ✏️ brief (사용자 요청 2026-12-15 · 새로 더함): 15시간을 넘어도 짧은 계약(7일 미만이거나 그 주 일요일 전에 끝남)이라 주휴 없음 (amount 0) */
+  kind: 'becomes' | 'already' | 'brief'
+  /** ✏️ (새로 더함) 짧은 계약일 때 계약 기간 (설명용) */
+  contract?: { from: string; to: string; days: number } | null
 }
 
 /**
@@ -344,12 +400,18 @@ export async function weeklyImpact(
     const before = checkWeeks(a.user_id, jobs, base, data.atts, data.ws, data.we, now)
     const after = checkWeeks(a.user_id, jobs, [...base, mine], data.atts, data.ws, data.we, now)
     let best: WeekImpact | null = null
+    // ✏️ (사용자 요청 2026-12-15) 고른 순서: becomes > already > brief (예전: becomes > already · brief 없음)
+    const rank = { becomes: 2, already: 1, brief: 0 } as const
     for (const w of after) {
       if (w.before || w.minutes < WEEKLY_MIN_MINUTES) continue
-      const b = before.find((x) => x.weekStart === w.weekStart)?.minutes ?? 0
+      const bw = before.find((x) => x.weekStart === w.weekStart)
+      const b = bw?.minutes ?? 0
       if (b === w.minutes) continue // 이 공고가 그 주에 시간을 더하지 않음
-      const imp: WeekImpact = { weekStart: w.weekStart, before: b, after: w.minutes, amount: w.potential, kind: b < WEEKLY_MIN_MINUTES ? 'becomes' : 'already' }
-      if (!best || (imp.kind === 'becomes' && best.kind !== 'becomes')) best = imp
+      // ✏️ 짧은 계약이면 'brief'(주휴 없음) · 확정 전에 이미 대상(15시간 이상 + 짧은 계약 아님)이었으면 'already' — 예전: b < 15시간이면 becomes, 아니면 already
+      const wasOk = !!bw && bw.minutes >= WEEKLY_MIN_MINUTES && bw.status !== 'brief'
+      const kind: WeekImpact['kind'] = w.status === 'brief' ? 'brief' : wasOk ? 'already' : 'becomes'
+      const imp: WeekImpact = { weekStart: w.weekStart, before: b, after: w.minutes, amount: w.potential, kind, contract: kind === 'brief' ? w.contract : null }
+      if (!best || rank[imp.kind] > rank[best.kind]) best = imp
     }
     if (best) out.set(a.user_id, best)
   }

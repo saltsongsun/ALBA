@@ -306,13 +306,19 @@ export default async function AppsTab({
   const Weekly = ({ a }: { a: AppRow }) => {
     const w = impact.get(a.user_id)
     if (!w || (a.status !== 'applied' && a.status !== 'approved')) return null
-    const text = a.status === 'approved' ? `주휴 대상 · 약 ${won(w.amount)}` : w.kind === 'becomes' ? `확정하면 주휴 대상 · 약 ${won(w.amount)}` : '이미 주휴 대상 주'
+    // ✏️ (사용자 요청 2026-12-15) 짧은 계약(7일 미만 · 그 주 일요일 전에 끝남)이면 '짧은 계약 · 주휴 없음' (흐리게) — 예전: 15시간만 넘으면 '주휴 대상'
+    const brief = w.kind === 'brief'
+    const text = brief ? '짧은 계약 · 주휴 없음' : a.status === 'approved' ? `주휴 대상 · 약 ${won(w.amount)}` : w.kind === 'becomes' ? `확정하면 주휴 대상 · 약 ${won(w.amount)}` : '이미 주휴 대상 주'
     return (
       <Link
         href={`/admin/weekly?w=${w.weekStart}`}
-        title={`${fmtDate(w.weekStart)} 주 ${hoursText(w.before)} → ${hoursText(w.after)}`}
-        className={`mt-1 inline-block max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-semibold ${becomes(a) ? 'bg-emerald-50 text-emerald-800' : 'bg-bg text-sub'}`}
-        data-weekly-impact={a.status === 'approved' ? 'approved' : w.kind}
+        title={
+          brief && w.contract
+            ? `${fmtDate(w.weekStart)} 주 ${hoursText(w.after)} · 계약 ${w.contract.days}일 (${fmtDate(w.contract.from)}~${fmtDate(w.contract.to)}) · 7일 이상 이어지고 그 주 일요일까지 계약이 있어야 주휴`
+            : `${fmtDate(w.weekStart)} 주 ${hoursText(w.before)} → ${hoursText(w.after)}`
+        }
+        className={`mt-1 inline-block max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-semibold ${brief ? 'bg-bg text-mute' : becomes(a) ? 'bg-emerald-50 text-emerald-800' : 'bg-bg text-sub'}`}
+        data-weekly-impact={brief ? 'brief' : a.status === 'approved' ? 'approved' : w.kind}
       >
         {text}
       </Link>

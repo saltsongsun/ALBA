@@ -85,7 +85,9 @@ const DAY = 82560 // 09:00~18:00 · 시급 10,320원 · 휴게 60분 → 8시간
     const btn = p.locator(`${sel} form button`, { hasText: '확정' }).first()
     await btn.click()
     await p.waitForTimeout(250)
-    if ((await btn.getAttribute('data-confirm').catch(() => null)) === 'armed') await btn.click()
+    // ✏️ (사용자 요청 2026-12-15) 1~3일 행사는 이제 '주휴 대상이 돼요'를 묻지 않고 한 번에 확정 → 확정된 카드는 사라지므로 짧게만 기다림
+    //    예전: if ((await btn.getAttribute('data-confirm').catch(() => null)) === 'armed') await btn.click()  (버튼이 없으면 기본 30초를 기다려 떠 있는 안내가 사라짐)
+    if ((await btn.getAttribute('data-confirm', { timeout: 500 }).catch(() => null)) === 'armed') await btn.click()
     await p.waitForTimeout(1500)
   }
 
@@ -125,11 +127,11 @@ const DAY = 82560 // 09:00~18:00 · 시급 10,320원 · 휴게 60분 → 8시간
   const allBtn = a.locator('[data-approve-all] button')
   await allBtn.click()
   await a.waitForTimeout(300)
-  if (!(await a.url().includes('m='))) {
-    // 한 번 더 묻는 버튼이면 다시
-    if ((await allBtn.count()) && !(await allBtn.innerText()).startsWith('대기')) await allBtn.click()
-  }
-  await a.waitForURL((u) => u.searchParams.has('m'), { timeout: 15000 }).catch(() => {})
+  // ✏️ (사용자 요청 2026-12-15) 1~3일 행사는 '주휴 대상 n명 생겨요'를 묻지 않아 한 번에 확정될 수 있음 → 한 번 더 묻는 버튼(armed)일 때만 다시 누르고,
+  //    주소의 m=은 안내를 띄운 뒤 곧바로 지워지므로 주소 대신 안내 글자를 기다림
+  //    예전: if (!url m=) { if (버튼 글자가 '대기'로 시작 안 하면) 다시 누름 } → waitForURL(m=, 15초)
+  if ((await allBtn.getAttribute('data-confirm', { timeout: 500 }).catch(() => null)) === 'armed') await allBtn.click()
+  await a.locator('[role=status]', { hasText: '명을 확정했어요' }).first().waitFor({ timeout: 15000 }).catch(() => {})
   const f3 = await flash(a)
   ok('한꺼번에 확정은 위쪽 안내 하나만 (떠 있는 안내와 겹치지 않음)', (await a.locator('[data-plan-toast]').count()) === 0)
   const batch = DAY * 1 + DAY * 3 + DAY * 3 // 근무자2(하루) · 근무자3 · 근무자4 (사흘씩)
