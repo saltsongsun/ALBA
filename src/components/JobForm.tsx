@@ -208,6 +208,26 @@ function PostingEditor({ initial, hidden, recent = [] }: { initial: JobCondition
 /** 분 → '8시간' · '7.5시간' */
 const hoursOf = (m: number) => `${Number((m / 60).toFixed(1))}시간`
 
+// ✏️ 정기 개선 2026-12-15 18:35: 급여 칸 아래 주휴 안내 한 줄용 (새로 더함 · 계산 규칙은 바꾸지 않고 보여 주기만)
+//   lib/weekly는 서버 전용이라 같은 숫자를 여기 둠: WEEKLY_MIN_CONTRACT_DAYS 7일 · WEEKLY_MIN_MINUTES 15시간 · 하루 소정 8시간까지
+//   · 기간 7일 미만 → 'brief' (이 공고만으론 주휴 없음)
+//   · 7일 이상 → 그 주 일요일까지 이어지는 주 가운데 근무일이 가장 많은 주 × 하루 시간(8시간까지)이 15시간 이상이면 'maybe', 아니면 'short'
+function weeklyHint(sd: string, ed: string, spanDays: number, paidMin: number): { kind: 'brief' | 'maybe' | 'short'; best: number } | null {
+  if (!sd) return null
+  if (spanDays < 7) return { kind: 'brief', best: 0 }
+  if (!(paidMin > 0)) return null
+  const day = 86_400_000
+  const t1 = Date.parse(ed)
+  let best = 0
+  for (let t = Date.parse(sd); t <= t1; ) {
+    const sunday = t + (6 - ((new Date(t).getUTCDay() + 6) % 7)) * day
+    if (sunday <= t1) best = Math.max(best, Math.round((sunday - t) / day) + 1)
+    t = sunday + day
+  }
+  const weekMin = best * Math.min(480, paidMin)
+  return { kind: weekMin >= 900 ? 'maybe' : 'short', best: weekMin }
+}
+
 function Field({ label, children, hint, warn, className = '' }: { label: string; children: React.ReactNode; hint?: React.ReactNode; warn?: boolean; className?: string }) {
   return (
     <div className={className}>
@@ -531,6 +551,8 @@ export default function JobForm({
   const endBefore = !!sd && !!ed && ed < sd
   const spanDays = sd && ed && !endBefore ? Math.round((Date.parse(ed) - Date.parse(sd)) / 86_400_000) + 1 : 1
   const overnight = !!st && !!et && et <= st
+  // ✏️ 정기 개선 2026-12-15 18:35: 주휴 안내 한 줄 (근로소득 알바 공고만 · 새로 더함)
+  const weekly = audience === 'worker' && taxType === 'daily' && !endBefore ? weeklyHint(sd, ed || sd, spanDays, est?.paidMin ?? 0) : null
   // 최저임금 확인 (쓰는 대로 · 저장할 때 서버가 막는 것과 같은 기준)
   const hourlyNow = Number(fd ? v('hourly_wage') : (job?.hourly_wage ?? defaults.hourly_wage))
   const dailyNow = Number(fd ? v('daily_wage') : job?.daily_wage || 100_000)
@@ -960,6 +982,23 @@ export default function JobForm({
             {est.overtimePay ? `, 연장 ${won(est.overtimePay)}` : ''}
             {est.nightPay ? `, 야간 ${won(est.nightPay)}` : ''}) <span className="whitespace-nowrap">· 세전</span>
           </div>
+        )}
+        {/* ✏️ 정기 개선 2026-12-15 18:35: 주휴 안내 한 줄 (근로소득 알바 공고 · 날짜가 있을 때만 · 새로 더함 — 예전: 없음)
+            기간이 짧으면 '계약 3일 · 이 공고만으론 주휴 없음 (7일 미만)' · 길면 '주 15시간 넘게 일하고 개근하면 주휴수당이 붙어요' · 하루가 짧으면 '한 주 최대 n시간 · 15시간 미만'
+            날짜·시간을 바꾸면 0.2초 톡 (움직임 줄이기면 없음) */}
+        {weekly && (
+          <p
+            key={`${weekly.kind}${spanDays}${weekly.best}`}
+            className="animate-[pop_0.2s_var(--ease-spring)_both] px-1 text-xs break-keep text-sub motion-reduce:animate-none"
+            data-weekly-hint={weekly.kind}
+          >
+            <b className="font-semibold text-ink">{ed && spanDays > 1 ? `계약 ${spanDays}일` : '하루 공고'}</b>
+            {weekly.kind === 'brief'
+              ? ' · 이 공고만으론 주휴수당 없음 (7일 미만)'
+              : weekly.kind === 'maybe'
+                ? ' · 주 15시간 넘게 일하고 그 주를 개근하면 주휴수당이 붙어요'
+                : ` · 한 주 최대 ${hoursOf(weekly.best)}이라 주휴수당 없음 (15시간 미만)`}
+          </p>
         )}
       </Fold>
 

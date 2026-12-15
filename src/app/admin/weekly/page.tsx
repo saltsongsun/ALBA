@@ -179,6 +179,78 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
     return null
   }
   const anyOpen = sorted.some((c) => dayStates(c).includes('open'))
+  // ✏️ 정기 개선 2026-12-15 18:35: 근무자 한 줄을 함수로 꺼냄 (위 목록 · 아래 접힌 짧은 계약 목록이 같은 줄을 씀) — 줄 안 내용은 예전 그대로
+  //   예전: 아래 <ul> 안에서 {sorted.map((c) => { … })} 로 바로 그림
+  const personLi = (c: WeekCheck) => {
+    const st = STATUS[c.status]
+    // ✏️ 정기 개선 2026-12-14 14:35: 7칸 · 고칠 날 (새로 더함)
+    const states = dayStates(c)
+    const fx = fixOf(c)
+    return (
+      <li key={c.userId} data-weekly-person data-status={c.status}>
+        <Link href={`/admin/workers/${c.userId}`} className="flex items-center gap-3 px-4 py-2.5 active:bg-bg">
+          <span className="min-w-0 flex-1">
+            <b className="block truncate text-sm">{names.get(c.userId) ?? '근무자'}</b>
+            <span className="block truncate text-xs text-sub">{sub(c)}</span>
+            {/* ✏️ 정기 개선 2026-12-14 14:35: 월~일 7칸 (일함 초록 · 예정 연파랑 · 종료 없음 주황 · 결근 빨강 · 오늘 테두리) — 칸이 왼쪽부터 0.2초씩 톡 (움직임 줄이기면 없음) · 새로 더함 */}
+            <span
+              className="mt-1 flex gap-[3px]"
+              role="img"
+              aria-label={states.map((s, i) => (s === 'none' ? '' : `${WEEKDAY[i]} ${CELL[s].label}`)).filter(Boolean).join(' · ')}
+              data-weekly-days
+            >
+              {states.map((s, i) => (
+                <span
+                  key={days[i]}
+                  className={`grid size-4 animate-[pop_0.2s_var(--ease-spring)_both] place-items-center rounded-[5px] text-[9px] leading-none font-bold motion-reduce:animate-none ${CELL[s].tone} ${days[i] === today ? 'outline outline-offset-1 outline-ink/40' : ''}`}
+                  style={{ animationDelay: `${i * 30}ms` }}
+                  data-day={days[i]}
+                  data-day-state={s}
+                  data-today={days[i] === today || undefined}
+                >
+                  {WEEKDAY[i]}
+                </span>
+              ))}
+            </span>
+            {/* 15시간까지 얼마나 찼는지 (꽉 차면 시간 요건 충족) */}
+            <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-line" data-weekly-bar>
+              <span
+                className={`block h-full origin-left animate-grow rounded-full ${st.bar}`}
+                style={{ width: `${Math.min(100, Math.round((c.minutes / WEEK_MIN) * 100))}%` }}
+              />
+            </span>
+          </span>
+          <span className="shrink-0 text-right">
+            <span className={`block rounded-full px-2 py-0.5 text-[11px] font-bold ${st.tone}`}>{st.label}</span>
+            {c.amount > 0 && (
+              <b className={`mt-0.5 block text-sm tabular-nums ${c.status === 'eligible' ? 'text-emerald-700' : 'text-sub'}`} data-weekly-amount>
+                {won(c.amount)}
+              </b>
+            )}
+          </span>
+        </Link>
+        {/* ✏️ 정기 개선 2026-12-14 14:35: 고칠 날 바로가기 — 줄 아래 한 줄 (그 공고 출퇴근 탭 그날 · 그 사람 고치기 칸이 열린 채로 · 누르면 살짝 눌림 0.15초) · 새로 더함
+            종료 없음: 'M/D(요일) 근무 종료 안 찍힘 · 고치기 ›' (주황) · 결근: '일했다면 M/D(요일) 기록 고치기 ›' (빨강) · 여러 날이면 '외 n일' (첫날로 감) */}
+        {fx && (
+          <Link
+            href={`/admin/jobs/${fx.day.jobId}?tab=att&date=${fx.day.date}&fix=${c.userId}#att-${c.userId}`}
+            className={`-mt-1.5 flex animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 px-4 pb-2.5 text-xs font-bold transition-transform duration-150 active:scale-[0.98] motion-reduce:animate-none ${fx.kind === 'open' ? 'text-amber-800' : 'text-rose-700'}`}
+            data-weekly-fix={fx.kind}
+          >
+            <span className="min-w-0 truncate">
+              {fx.kind === 'open' ? `${fmtDate(fx.day.date)}${fx.more > 0 ? ` 외 ${fx.more}일` : ''} 근무 종료 안 찍힘` : `일했다면 ${fmtDate(fx.day.date)}${fx.more > 0 ? ` 외 ${fx.more}일` : ''} 기록`}
+            </span>
+            <span className="shrink-0">{fx.kind === 'open' ? '· 고치기 ›' : '고치기 ›'}</span>
+          </Link>
+        )}
+      </li>
+    )
+  }
+  // ✏️ 정기 개선 2026-12-15 18:35: 고칠 날이 없는 '짧은 계약 · 주휴 없음' 줄이 2명 이상이면 목록 아래에 접어 둠 (주휴와 상관없는 줄이 대상·예정 줄을 밀어내지 않게)
+  //   · 고칠 날 바로가기가 있는 짧은 계약 줄, 1명뿐인 짧은 계약 줄은 예전처럼 목록 안에 · 제목의 '근무자 n명'은 예전처럼 전체 수 (새로 더함)
+  const briefFold = sorted.filter((c) => c.status === 'brief' && !fixOf(c))
+  const folded = new Set(briefFold.length >= 2 ? briefFold.map((c) => c.userId) : [])
+  const shown = folded.size ? sorted.filter((c) => !folded.has(c.userId)) : sorted
   const Row = ({ href, title, sub: s2, right, data }: { href: string; title: string; sub: string; right: React.ReactNode; data: Record<string, string> }) => (
     <li>
       <Link href={href} className="flex items-center gap-3 px-4 py-2.5 active:bg-bg" {...data}>
@@ -280,73 +352,38 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
         {sorted.length === 0 ? (
           <p className="border-t border-line px-4 py-3 text-sm text-sub">이 주에 잡힌 근무가 없어요</p>
         ) : (
-          <ul className="divide-y divide-line border-t border-line">
-            {sorted.map((c) => {
-              const st = STATUS[c.status]
-              // ✏️ 정기 개선 2026-12-14 14:35: 7칸 · 고칠 날 (새로 더함)
-              const states = dayStates(c)
-              const fx = fixOf(c)
-              return (
-                <li key={c.userId} data-weekly-person data-status={c.status}>
-                  <Link href={`/admin/workers/${c.userId}`} className="flex items-center gap-3 px-4 py-2.5 active:bg-bg">
-                    <span className="min-w-0 flex-1">
-                      <b className="block truncate text-sm">{names.get(c.userId) ?? '근무자'}</b>
-                      <span className="block truncate text-xs text-sub">{sub(c)}</span>
-                      {/* ✏️ 정기 개선 2026-12-14 14:35: 월~일 7칸 (일함 초록 · 예정 연파랑 · 종료 없음 주황 · 결근 빨강 · 오늘 테두리) — 칸이 왼쪽부터 0.2초씩 톡 (움직임 줄이기면 없음) · 새로 더함 */}
-                      <span
-                        className="mt-1 flex gap-[3px]"
-                        role="img"
-                        aria-label={states.map((s, i) => (s === 'none' ? '' : `${WEEKDAY[i]} ${CELL[s].label}`)).filter(Boolean).join(' · ')}
-                        data-weekly-days
-                      >
-                        {states.map((s, i) => (
-                          <span
-                            key={days[i]}
-                            className={`grid size-4 animate-[pop_0.2s_var(--ease-spring)_both] place-items-center rounded-[5px] text-[9px] leading-none font-bold motion-reduce:animate-none ${CELL[s].tone} ${days[i] === today ? 'outline outline-offset-1 outline-ink/40' : ''}`}
-                            style={{ animationDelay: `${i * 30}ms` }}
-                            data-day={days[i]}
-                            data-day-state={s}
-                            data-today={days[i] === today || undefined}
-                          >
-                            {WEEKDAY[i]}
-                          </span>
-                        ))}
-                      </span>
-                      {/* 15시간까지 얼마나 찼는지 (꽉 차면 시간 요건 충족) */}
-                      <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-line" data-weekly-bar>
-                        <span
-                          className={`block h-full origin-left animate-grow rounded-full ${st.bar}`}
-                          style={{ width: `${Math.min(100, Math.round((c.minutes / WEEK_MIN) * 100))}%` }}
-                        />
-                      </span>
+          // ✏️ 정기 개선 2026-12-15 18:35: 위 목록(shown) + 접힌 짧은 계약 목록 — 예전: <ul …>{sorted.map((c) => { … })}</ul> 하나
+          <>
+            {shown.length > 0 && <ul className="divide-y divide-line border-t border-line">{shown.map(personLi)}</ul>}
+            {folded.size > 0 && (
+              <details className="group border-t border-line" data-weekly-brief-fold>
+                {/* 접힌 줄: '짧은 계약 3명 · 주휴 없음' + 이름 한 줄 (흐리게) · 오른쪽 화살표가 0.2초 돌아감 (움직임 줄이기면 바로) · 펼친 줄은 위와 같은 모양 */}
+                <summary className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors select-none before:hidden active:bg-bg" data-weekly-brief-summary>
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-sm text-sub">
+                      짧은 계약 {folded.size}명 <span className="font-semibold text-mute">· 주휴 없음</span>
+                    </b>
+                    <span className="block truncate text-xs text-mute" data-weekly-brief-names>
+                      {briefFold.map((c) => names.get(c.userId) ?? '근무자').join(' · ')}
                     </span>
-                    <span className="shrink-0 text-right">
-                      <span className={`block rounded-full px-2 py-0.5 text-[11px] font-bold ${st.tone}`}>{st.label}</span>
-                      {c.amount > 0 && (
-                        <b className={`mt-0.5 block text-sm tabular-nums ${c.status === 'eligible' ? 'text-emerald-700' : 'text-sub'}`} data-weekly-amount>
-                          {won(c.amount)}
-                        </b>
-                      )}
-                    </span>
-                  </Link>
-                  {/* ✏️ 정기 개선 2026-12-14 14:35: 고칠 날 바로가기 — 줄 아래 한 줄 (그 공고 출퇴근 탭 그날 · 그 사람 고치기 칸이 열린 채로 · 누르면 살짝 눌림 0.15초) · 새로 더함
-                      종료 없음: 'M/D(요일) 근무 종료 안 찍힘 · 고치기 ›' (주황) · 결근: '일했다면 M/D(요일) 기록 고치기 ›' (빨강) · 여러 날이면 '외 n일' (첫날로 감) */}
-                  {fx && (
-                    <Link
-                      href={`/admin/jobs/${fx.day.jobId}?tab=att&date=${fx.day.date}&fix=${c.userId}#att-${c.userId}`}
-                      className={`-mt-1.5 flex animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 px-4 pb-2.5 text-xs font-bold transition-transform duration-150 active:scale-[0.98] motion-reduce:animate-none ${fx.kind === 'open' ? 'text-amber-800' : 'text-rose-700'}`}
-                      data-weekly-fix={fx.kind}
-                    >
-                      <span className="min-w-0 truncate">
-                        {fx.kind === 'open' ? `${fmtDate(fx.day.date)}${fx.more > 0 ? ` 외 ${fx.more}일` : ''} 근무 종료 안 찍힘` : `일했다면 ${fmtDate(fx.day.date)}${fx.more > 0 ? ` 외 ${fx.more}일` : ''} 기록`}
-                      </span>
-                      <span className="shrink-0">{fx.kind === 'open' ? '· 고치기 ›' : '고치기 ›'}</span>
-                    </Link>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+                  </span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="size-4 shrink-0 text-mute transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </summary>
+                <ul className="divide-y divide-line border-t border-line">{briefFold.map(personLi)}</ul>
+              </details>
+            )}
+          </>
         )}
       </section>
 

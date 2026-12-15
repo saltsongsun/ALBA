@@ -40,7 +40,9 @@ export default function PayslipSheet({
   // 주휴수당: 같은 회사에서 한 주 15시간 이상 일하고 개근한 주마다 (그 주 마지막 근무일에 붙음)
   if (total.weeklyPay) {
     const weeks = rows.filter((r) => r.pay.weeklyPay > 0).map((r) => fmtDate(r.work_date))
-    earnings.push(['주휴수당', total.weeklyPay, `${weeks.join('·')} 주 · 한 주 15시간 이상 개근 (소정시간 ÷ 40 × 8시간 × 시급)`])
+    // ✏️ 정기 개선 2026-12-15 18:35: 근거 글에 '계약 7일 이상' 요건도 (금액·계산은 그대로 · 사용자 요청 2026-12-15 요건 ③과 같은 말)
+    //   예전: `${weeks.join('·')} 주 · 한 주 15시간 이상 개근 (소정시간 ÷ 40 × 8시간 × 시급)`
+    earnings.push(['주휴수당', total.weeklyPay, `${weeks.join('·')} 주 · 한 주 15시간 이상 개근 · 계약 7일 이상 (소정시간 ÷ 40 × 8시간 × 시급)`])
   }
 
   const deductions: [string, number, string][] = []

@@ -119,6 +119,9 @@ const won = (n) => `${n.toLocaleString('ko-KR')}원`
   // ── 1. 주간 화면 (지난 주) ──
   await ap.goto(`${D}/admin/weekly?w=${W0}`)
   await ap.locator('[data-weekly-person]').first().waitFor({ timeout: 20000 }).catch(() => {})
+  // ✏️ 정기 개선 2026-12-15 18:35: 고칠 날 없는 '짧은 계약' 줄이 2명 이상이면 목록 아래에 접혀 있음 → 먼저 펼치고 읽음 (예전: 바로 읽음)
+  const briefFold = ap.locator('[data-weekly-brief-fold]')
+  if (await briefFold.count()) { await briefFold.locator('summary').click(); await ap.waitForTimeout(400) }
   const person = (uid) => ap.locator('[data-weekly-person]', { hasText: NAME[uid] }).first()
   const rowOf = async (uid) => ({ st: await person(uid).getAttribute('data-status').catch(() => ''), t: one(await person(uid).innerText().catch(() => '')), amt: await person(uid).locator('[data-weekly-amount]').count().catch(() => -1) })
   const r1 = await rowOf(U[1])
