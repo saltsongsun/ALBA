@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { mapLinks } from '@/lib/map' // ✏️ 정기 개선 2026-12-16 02:35
 import { db } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { scheduledEnd, shiftOf } from '@/lib/pay'
@@ -91,7 +92,8 @@ export default async function ChatClock({ userId, companyId }: { userId: string;
           </Link>
         </div>
       ) : (
-        <ClockPanel jobId={job.id} open={null} useLocation={job.lat != null} gpsRequired={job.gps_required} />
+        // ✏️ 정기 개선 2026-12-16 02:35: routeHref — 위치에 막혔을 때 거리 막대 옆 '길찾기 ›' (예전: 없음)
+        <ClockPanel jobId={job.id} open={null} useLocation={job.lat != null} gpsRequired={job.gps_required} routeHref={mapLinks({ name: job.location_name, address: job.address, lat: job.lat, lng: job.lng })?.route ?? null} />
       )}
     </div>
   )

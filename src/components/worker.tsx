@@ -23,6 +23,7 @@ import { UNDO_OUT_MIN } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-
 import { BANKS } from '@/lib/privacy'
 import { fixTime } from '@/lib/signals'
 import { kstDate, kstTime, minutesText } from '@/lib/time'
+import { walkMin } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 02:35: 위치에 막혔을 때 '걸어서 약 n분'
 import AccountDigits from './AccountDigits'
 import BankGuess from './BankGuess' // ✏️ 정기 개선 2026-12-12 01:35
 import Icon from './Icon'
@@ -34,13 +35,16 @@ import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
 
 type GeoProblem = 'denied' | 'failed'
 
-/** 현재 위치. 못 얻으면 권한이 꺼진 것(denied)인지 잡지 못한 것(failed)인지 함께 알려 줌 */
-function getPosition(): Promise<{ pos: { lat: number; lng: number } | null; problem: GeoProblem | null }> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve({ pos: null, problem: 'failed' })
+/**
+ * 현재 위치. 못 얻으면 권한이 꺼진 것(denied)인지 잡지 못한 것(failed)인지 함께 알려 줌
+ * ✏️ 정기 개선 2026-12-16 02:35: acc(위치 오차 m)도 함께 — 화면 안내에만 씀 (서버로 보내지 않음) · 예전: pos·problem만
+ */
+function getPosition(): Promise<{ pos: { lat: number; lng: number } | null; problem: GeoProblem | null; acc: number | null }> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve({ pos: null, problem: 'failed', acc: null })
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ pos: { lat: p.coords.latitude, lng: p.coords.longitude }, problem: null }),
-      (e) => resolve({ pos: null, problem: e.code === 1 ? 'denied' : 'failed' }),
+      (p) => resolve({ pos: { lat: p.coords.latitude, lng: p.coords.longitude }, problem: null, acc: Number.isFinite(p.coords.accuracy) ? Math.round(p.coords.accuracy) : null }),
+      (e) => resolve({ pos: null, problem: e.code === 1 ? 'denied' : 'failed', acc: null }),
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
     )
   })
@@ -86,6 +90,102 @@ function LocationHelp({ problem, required, quiet = false }: { problem: GeoProble
       ) : (
         <p>브라우저 주소창의 사이트 설정에서 위치를 ‘허용’으로 바꾼 뒤 다시 눌러 주세요.</p>
       )}
+    </div>
+  )
+}
+
+/** ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): 거리 글자 — 1km 미만은 m, 넘으면 km (10km 미만은 소수 한 자리) */
+const meters = (m: number) => (m < 1000 ? `${m.toLocaleString()}m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)}km`)
+
+/**
+ * ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): 현장 위치 확인에 '멀어서' 막혔을 때 — 행사장까지 거리 막대 + 다음에 할 일 한 줄
+ * 막대: 왼쪽 초록 칸이 행사장 허용 반경 · 빨간 점이 지금 잡힌 내 위치 (반경 끝에서 제자리까지 0.25초에 미끄러짐 · 움직임 줄이기면 바로)
+ * 한 줄: 위치 오차가 남은 거리보다 크면 → 창가·건물 밖에서 다시 / 300m 안 → 'n m만 더 가면 돼요' / 3km 안 → '걸어서 약 n분 거리예요' / 더 멀면 → 'n km 더 가야 해요' + 길찾기
+ * 예전: 빨간 글 '행사장에서 약 1,234m 떨어져 있어요…' 한 줄만 (그 글은 위에 그대로)
+ */
+function GpsGauge({ dist, radius, acc, routeHref }: { dist: number; radius: number; acc: number | null; routeHref?: string | null }) {
+  const [on, setOn] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setOn(true))
+    // 아래 탭 줄에 가려 있으면 막대가 보이는 만큼만 살짝 올림 (위 버튼·빨간 글은 화면에 남게 · 움직임 줄이기면 바로)
+    // 글꼴·줄 높이가 자리 잡은 뒤 잼 · 톡(크기) 효과 중이어도 가운데 기준으로 실제 높이를 씀
+    const s = window.setTimeout(() => {
+      const el = box.current
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      const mid = (r.top + r.bottom) / 2
+      const [top, bottom] = [mid - el.offsetHeight / 2, mid + el.offsetHeight / 2]
+      const floor = document.querySelector('[data-bottom-nav]')?.getBoundingClientRect().top ?? window.innerHeight
+      const over = bottom + 12 - Math.min(floor, window.innerHeight)
+      if (over > 0 && top - over > 64) {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        window.scrollBy({ top: over, behavior: reduce ? 'auto' : 'smooth' })
+      }
+    }, 120)
+    return () => {
+      cancelAnimationFrame(t)
+      clearTimeout(s)
+    }
+  }, [])
+  const span = Math.max(dist, radius) * 1.12
+  // 반경 칸은 너무 작거나(먼 곳) 너무 크지(바로 앞) 않게 · 내 점은 늘 반경 칸 밖 오른쪽
+  const zone = Math.min(80, Math.max(6, (radius / span) * 100))
+  const me = Math.min(94, Math.max(zone + 5, (dist / span) * 100))
+  const left = Math.max(0, dist - radius)
+  const fuzzy = acc != null && acc > 100 && left <= acc
+  // 360px에서 '길찾기 ›' 옆 한 줄에 들어가게 짧게 · 오차 안내만 두 줄 (굵은 줄 + 할 일)
+  const hint: { kind: string; icon: string; text: string; sub?: string } = fuzzy
+    ? { kind: 'acc', icon: '📶', text: `위치 오차가 ±${meters(acc!)}로 커요`, sub: '창가나 건물 밖에서 다시 눌러 보세요' }
+    : left <= 300
+      ? { kind: 'near', icon: '🚶', text: `약 ${meters(left)}만 더 가면 돼요` }
+      : left <= 3000
+        ? { kind: 'walk', icon: '🚶', text: `걸어서 약 ${walkMin(left)}분 거리예요` }
+        : { kind: 'far', icon: '🧭', text: `약 ${meters(left)} 더 가야 해요` }
+  return (
+    <div
+      ref={box}
+      data-gps-gauge
+      data-gps-hint={hint.kind}
+      className="animate-pop space-y-2 rounded-xl bg-white px-4 py-3 text-sm ring-1 ring-line [animation-duration:250ms] motion-reduce:animate-none"
+    >
+      <p className="flex items-baseline justify-between gap-2 text-xs font-semibold">
+        <span className="min-w-0 truncate text-emerald-700">📍 행사장 · 반경 {meters(radius)}</span>
+        <span className="shrink-0 tabular-nums text-rose-700" data-gps-dist>
+          나 · 약 {meters(dist)}
+        </span>
+      </p>
+      <div className="relative h-2.5 rounded-full bg-bg" aria-hidden>
+        <span className="absolute inset-y-0 left-0 rounded-full bg-emerald-400" style={{ width: `${zone}%` }} />
+        {/* 반경 끝 → 내 위치: 아직 가야 하는 길 */}
+        <span
+          className="absolute inset-y-0 rounded-r-full bg-rose-200 transition-[width] duration-[250ms] ease-out motion-reduce:transition-none"
+          style={{ left: `${zone}%`, width: `${on ? me - zone : 0}%` }}
+        />
+        <span
+          data-gps-me
+          className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 ring-2 ring-white transition-[left] duration-[250ms] ease-out motion-reduce:transition-none"
+          style={{ left: `${on ? me : zone}%` }}
+        />
+      </div>
+      <p className="flex items-start gap-2">
+        <span aria-hidden>{hint.icon}</span>
+        <span className="min-w-0 flex-1 break-keep text-sub">
+          <span className={`block ${hint.sub ? 'font-semibold text-ink' : ''}`} data-gps-hint-text>
+            {hint.text}
+          </span>
+          {hint.sub && (
+            <span className="block text-xs" data-gps-hint-sub>
+              {hint.sub}
+            </span>
+          )}
+        </span>
+        {routeHref && hint.kind !== 'acc' && (
+          <a href={routeHref} target="_blank" rel="noreferrer" className="shrink-0 font-bold text-brand-600" data-gps-route>
+            길찾기 ›
+          </a>
+        )}
+      </p>
     </div>
   )
 }
@@ -193,7 +293,13 @@ export function ClockPanel({
   askedIso = null,
   waitHelp = null,
   arriveOk = false,
+  routeHref = null,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): 행사장 길찾기 링크 (카카오맵) — 현장 위치 확인에 '멀어서' 막혔을 때 거리 막대 옆 '길찾기 ›'
+   * 예전: 막혔을 때 길찾기는 위 연락처 줄에만
+   */
+  routeHref?: string | null
   /**
    * ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 오늘 보낸 출근 확인 요청의 정확한 시각(ISO) — 기다리는 상자에 '방금'/'n분째' (30초마다 갱신)
    * 예전: '11:42 출근 확인 요청함'만 (얼마나 기다렸는지는 직접 셈)
@@ -262,6 +368,8 @@ export function ClockPanel({
   // 인터넷이 끊겨 기록하지 못했으면 연결되는 대로 다시 시도 (지하 행사장 등)
   const [offline, setOffline] = useState(false)
   const lastPos = useRef<{ lat: number; lng: number } | null>(null)
+  // ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): 마지막으로 잡은 위치의 오차(m) — 거리 막대 아래 '위치 오차가 커요' 안내에만 씀
+  const [acc, setAcc] = useState<number | null>(null)
   const [asked, setAsked] = useState<ClockResult | null>(null)
   const [asking, startAsk] = useTransition()
   // 현장 위치 확인에 연달아 막힌 횟수: 두 번째부터는 같은 버튼을 또 누르지 않게 출근 확인 요청 칸으로 데려감
@@ -386,6 +494,7 @@ export function ClockPanel({
         const r = await getPosition()
         pos = r.pos
         setGeo(r.problem)
+        setAcc(r.acc) // ✏️ 정기 개선 2026-12-16 02:35
       }
       lastPos.current = pos
       setStep('기록 중…')
@@ -676,6 +785,10 @@ export function ClockPanel({
       )}
       {useLocation && !result && !geo && <p className="text-center text-xs text-mute">버튼을 누르면 현장 위치도 함께 기록돼요.</p>}
       <FormMessage state={result} />
+      {/* ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): '멀어서' 막혔으면 바로 아래 거리 막대 + 다음에 할 일 (근무 시작 전 · 처리 중엔 숨김) — 예전: 빨간 글 한 줄만 */}
+      {!open && !pending && result?.gps && result.dist != null && result.radius != null && (
+        <GpsGauge dist={result.dist} radius={result.radius} acc={acc} routeHref={routeHref} />
+      )}
       {offline && !pending && (
         <button type="button" onClick={run} className="btn-gray btn-sm w-full">
           지금 다시 시도

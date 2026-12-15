@@ -1771,7 +1771,7 @@ export default async function MePage(props: PageProps<'/me'>) {
                       <details className="text-sm">
                         <summary className="cursor-pointer py-1 font-semibold text-sub">담당자가 오늘 나와 달라고 했나요?</summary>
                         <div className="mt-2">
-                          <ClockPanel jobId={job.id} open={null} useLocation={job.lat != null} gpsRequired={job.gps_required} askedAt={arriveSent.get(job.id)} askSeen={seenOf(job.company_id, arriveMeta.get(job.id))} />
+                          <ClockPanel jobId={job.id} open={null} useLocation={job.lat != null} gpsRequired={job.gps_required} askedAt={arriveSent.get(job.id)} askSeen={seenOf(job.company_id, arriveMeta.get(job.id))} routeHref={map?.route ?? null} /* ✏️ 정기 개선 2026-12-16 02:35: 위치에 막혔을 때 '길찾기 ›' */ />
                         </div>
                       </details>
                     </div>
@@ -2054,7 +2054,7 @@ export default async function MePage(props: PageProps<'/me'>) {
                       <details className="text-sm">
                         <summary className="cursor-pointer py-1 font-semibold text-sub">지금 근무를 시작해야 하나요?</summary>
                         <div className="mt-2">
-                          <ClockPanel jobId={job.id} open={null} useLocation={job.lat != null} gpsRequired={job.gps_required} askedAt={arriveSent.get(job.id)} askSeen={seenOf(job.company_id, arriveMeta.get(job.id))} />
+                          <ClockPanel jobId={job.id} open={null} useLocation={job.lat != null} gpsRequired={job.gps_required} askedAt={arriveSent.get(job.id)} askSeen={seenOf(job.company_id, arriveMeta.get(job.id))} routeHref={map?.route ?? null} /* ✏️ 정기 개선 2026-12-16 02:35: 위치에 막혔을 때 '길찾기 ›' */ />
                         </div>
                       </details>
                     </div>
@@ -2080,6 +2080,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         waitHelp={job.manager_phone ? { href: `#contact-${job.id}`, who: '현장 담당' } : coContact.has(job.company_id) ? { href: `#contact-${job.id}`, who: '회사 담당' } : null}
                         startAt={kstAt(today, todayShift(job).start_time).toISOString()}
                         paidFrom={job.early_clamp ? hhmm(todayShift(job).start_time) : undefined}
+                        // ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): 현장 위치 확인에 '멀어서' 막혔을 때 거리 막대 옆 '길찾기 ›' (위 연락처 줄과 같은 링크)
+                        routeHref={map?.route ?? null}
                       />
                     </div>
                   )}

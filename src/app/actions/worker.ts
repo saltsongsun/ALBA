@@ -319,7 +319,12 @@ export async function changeDates(appId: string, form: FormData) {
 // ───────────── 출퇴근 ─────────────
 
 /** gps: 현장 위치 확인에 막힘 → 담당자에게 출근 확인을 요청할 수 있게 */
-export type ClockResult = { ok?: string; error?: string; gps?: boolean }
+/**
+ * ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): dist·radius — 현장 위치 확인에 '멀어서' 막혔을 때 잡힌 거리(m)와 허용 반경(m)
+ * 근무자 화면에 행사장까지 거리 막대·남은 거리를 그리는 데만 씀 (막는 규칙·오류 문구는 예전 그대로)
+ * 예전: { ok, error, gps }만
+ */
+export type ClockResult = { ok?: string; error?: string; gps?: boolean; dist?: number; radius?: number }
 
 function distanceM(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6_371_000
@@ -372,7 +377,8 @@ export async function clockIn(jobId: string, lat: number | null, lng: number | n
   if (job.gps_required && job.lat != null && job.lng != null) {
     if (!pos) return { error: '현장 위치를 확인하지 못했어요. 이 행사는 현장에서만 근무 시작을 누를 수 있어요.', gps: true }
     if (distance! > job.gps_radius_m) {
-      return { error: `행사장에서 약 ${distance!.toLocaleString()}m 떨어져 있어요. 현장(${job.gps_radius_m}m 이내)에서 눌러 주세요.`, gps: true }
+      // ✏️ 정기 개선 2026-12-16 02:35: 거리·반경도 함께 돌려줌 (화면의 거리 막대용 · 문구·규칙은 그대로) — 예전: { error, gps: true }
+      return { error: `행사장에서 약 ${distance!.toLocaleString()}m 떨어져 있어요. 현장(${job.gps_radius_m}m 이내)에서 눌러 주세요.`, gps: true, dist: distance!, radius: job.gps_radius_m }
     }
   }
 
