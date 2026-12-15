@@ -136,7 +136,8 @@ const hm = (iso) => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(1
     ok('시각은 파랑 굵게 · data-todo-arrive-at', (await who1.locator(`b.text-brand-700[data-todo-arrive-at="${hm(sent.p1)}"]`).count()) === 1)
     const dot = who1.locator('span[aria-hidden]').first()
     ok('기다리는 중 작은 점 깜빡 (ping)', (await dot.isVisible().catch(() => false)) && (await anim(dot.locator('.animate-ping'))).startsWith('ping'), await anim(dot.locator('.animate-ping')))
-    ok('여럿이면 그날 출퇴근 탭으로 (사람 # 없음)', (await t1.locator('a').first().getAttribute('href')) === `/admin/jobs/${J1}?tab=att&date=${today}`, await t1.locator('a').first().getAttribute('href').catch(() => ''))
+    // ✏️ 정기 개선 2026-12-15 09:35: 여럿이면 '출근 요청 n명 모두 처리' 칩으로 (#arrive-all) — 예전: '여럿이면 그날 출퇴근 탭으로 (사람 # 없음)' · href === `…?tab=att&date=${today}`
+    ok('여럿이면 그날 출퇴근 탭 \'모두 처리\' 칩으로 (#arrive-all)', (await t1.locator('a').first().getAttribute('href')) === `/admin/jobs/${J1}?tab=att&date=${today}#arrive-all`, await t1.locator('a').first().getAttribute('href').catch(() => ''))
     const t2 = todo(a, J2)
     const who2 = t2.locator('[data-todo-arrive-who]')
     ok(`한 사람 줄: '출근셋569 · ${hm(sent.p3)} 도착' · 1명`, one(await who2.innerText().catch(() => '')) === `출근셋569 · ${hm(sent.p3)} 도착` && / 1명( ›)?$/.test(one(await t2.innerText().catch(() => ''))), one(await t2.innerText().catch(() => '')))

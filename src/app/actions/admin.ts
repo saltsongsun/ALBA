@@ -1418,6 +1418,75 @@ export async function approveArrival(jobId: string, userId: string, date: string
 }
 
 /**
+ * ✏️ 정기 개선 2026-12-15 09:35 — 새로 추가 (예전: 출근 확인 요청은 한 사람씩 '출근 처리'만 있었음)
+ * 출퇴근 탭 '출근 요청 n명 모두 처리': 그날 이 공고에 출근 확인 요청을 보낸 사람을 한 번에, 각자 요청한 시각으로 출근 기록.
+ * 한 사람씩 처리(approveArrival)와 같은 규칙: 이 회사 · 이 공고 글만 읽음 · 확정자(그날 근무)만 · 이미 기록 있으면 건너뜀 ·
+ * 그 시각 이 회사 다른 공고에서 근무 중이면 건너뜀 · 기록·알림 문구도 같음
+ */
+export async function approveArrivalAll(jobId: string, date: string) {
+  const admin = await requireAdmin()
+  const job = isDate(date) ? await companyJob(admin, jobId) : null
+  if (!job) return
+  const path = `/admin/jobs/${jobId}?tab=att&date=${date}`
+  const rows = must(
+    await db()
+      .from('messages')
+      .select('thread_user_id, body, created_at')
+      .eq('company_id', job.company_id)
+      .eq('job_id', jobId)
+      .eq('from_admin', false)
+      .gte('created_at', kstAt(date, '00:00').toISOString())
+      .order('created_at', { ascending: false })
+      .limit(1000),
+  ) as { thread_user_id: string; body: string; created_at: string }[]
+  // 사람마다 그날 가장 최근 출근 확인 요청 (최신순이라 처음 만난 것)
+  const reqOf = new Map<string, string>()
+  for (const m of rows) {
+    if (!isUuid(m.thread_user_id) || reqOf.has(m.thread_user_id) || kstDate(m.created_at) !== date || signalOf(m.body) !== 'arrive') continue
+    reqOf.set(m.thread_user_id, m.created_at)
+  }
+  if (!reqOf.size) back(path, '출근 확인 요청을 찾을 수 없어요.')
+  const ids = [...reqOf.keys()].slice(0, 500)
+  const [apps, have] = await Promise.all([
+    db().from('applications').select('user_id, available_dates').eq('job_id', jobId).eq('status', 'approved').in('user_id', ids).then((r) => must(r) as { user_id: string; available_dates: string[] | null }[]),
+    db().from('attendance').select('user_id').eq('job_id', jobId).eq('work_date', date).in('user_id', ids).then((r) => new Set((must(r) as { user_id: string }[]).map((a) => a.user_id))),
+  ])
+  const todo = apps.filter((a) => (!a.available_dates || a.available_dates.includes(date)) && !have.has(a.user_id)).map((a) => a.user_id)
+  if (!todo.length) back(path, have.size ? '요청한 사람은 이미 출근 기록이 있어요.' : '요청한 사람 중 이날 확정된 근무자가 없어요.')
+  let list = await Promise.all(
+    todo.map(async (uid) => {
+      const at = reqOf.get(uid)!
+      return { job_id: jobId, user_id: uid, work_date: date, clock_in: at, source: 'admin', note: `위치 확인 실패 · ${kstTime(at)} 출근 확인 요청 승인`, ...(await agreedShiftFor(jobId, uid, date)) }
+    }),
+  )
+  const elsewhere = await attendanceClashes(jobId, list.map((r) => ({ userId: r.user_id, from: new Date(r.clock_in), to: null })), admin.companyId)
+  const elseNote = elsewhere.size ? ` 다른 공고에 근무 기록이 있는 ${await namesOf([...elsewhere.keys()])}님은 넣지 않았어요.` : ''
+  list = list.filter((r) => !elsewhere.has(r.user_id))
+  if (!list.length) back(path, `출근 처리하지 않았어요.${elseNote} 그 기록을 먼저 확인해 주세요.`)
+  // 한 번에 넣고, 그사이 누가 직접 시작해 겹치면 한 명씩 (겹친 사람만 건너뜀)
+  let done = list
+  const { error } = await db().from('attendance').insert(list)
+  if (error) {
+    const ok = await Promise.all(list.map(async (r) => !(await db().from('attendance').insert(r)).error))
+    done = list.filter((_, i) => ok[i])
+  }
+  if (!done.length) back(path, '출근 처리하지 못했어요. 잠시 뒤에 다시 해 주세요.')
+  const atOf = new Map(done.map((r) => [r.user_id, kstTime(r.clock_in)]))
+  await Promise.all(done.map((r) => audit(admin.id, 'attendance.arrive_ok', r.user_id, `${date} ${kstTime(r.clock_in)}`, admin.companyId)))
+  await tellWorkers([...atOf.keys()], {
+    senderId: admin.id,
+    companyId: admin.companyId,
+    jobId,
+    title: '✅ 출근 처리됐어요',
+    text: (uid) => `${job.title} · ${atOf.get(uid)} 출근으로 기록했어요. 일이 끝나면 앱에서 '근무 종료'를 눌러 주세요.`,
+    tag: `arrive-ok-${jobId}`,
+  })
+  revalidatePath(`/admin/jobs/${jobId}`)
+  const skipped = reqOf.size - done.length - elsewhere.size
+  back(path, `${done.length}명을 각자 요청한 시각으로 출근 처리했어요.${skipped > 0 ? ` (이미 기록이 있거나 이날 근무가 아닌 ${skipped}명은 건너뜀)` : ''}${elseNote}`)
+}
+
+/**
  * '오늘 출근했는데 근무 시작을 못 눌렀어요' 문의에 답하기 (문의 대화의 말풍선에서 바로):
  * 근무 시작 시각(근무시간을 바꾸기로 합의했으면 그 시각)으로 출근을 기록하고 근무자에게 알림.
  * 실제 도착 시각이 다르면 출퇴근 탭에서 직접 넣음 (말풍선의 '다른 시각' 링크)

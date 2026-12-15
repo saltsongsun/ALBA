@@ -918,7 +918,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         icon: 'pin' as const,
         text: `출근 확인 요청 · ${titleOf.get(g[0].job_id) ?? '공고'}`,
         n: people.length,
-        href: `/admin/jobs/${g[0].job_id}?tab=att&date=${today}${people.length === 1 ? `#att-${people[0]}` : ''}`,
+        // ✏️ 정기 개선 2026-12-15 09:35: 여러 명이면 출퇴근 탭 '출근 요청 n명 모두 처리' 칩으로 (#arrive-all) — 예전: 여러 명이면 # 없이 탭 맨 위
+        href: `/admin/jobs/${g[0].job_id}?tab=att&date=${today}${people.length === 1 ? `#att-${people[0]}` : '#arrive-all'}`,
         tone: 'text-brand-700',
         ...(firstName ? { arriveWho: { name: firstName, more: people.length - 1, at: kstTime(new Date(first.created_at)), distance: parseArriveDistance(first.body) } } : {}),
       }

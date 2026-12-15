@@ -36,6 +36,7 @@ import TellPreview from '@/components/TellPreview' // ✏️ 정기 개선 2026-
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 이름 칩 → 그 사람 줄로
 import { wasUndone } from '@/lib/undoOut'
 import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-14 18:35: 연장 확인 다시 알리기 (새로 추가)
+import { approveArrivalAll } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-15 09:35: 출근 요청 n명 모두 처리 (새로 추가)
 import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
@@ -151,14 +152,15 @@ export default async function AttTab({
   // 그날 근무자가 보낸 현장 알림 (늦어요 · 출근 확인 요청): 사람마다 가장 최근 것
   const signals = dayMsgs.filter((m) => !m.from_admin && kstDate(m.created_at) === date)
   const lateOf = new Map<string, { minutes: number; eta: string; at: string; reason: string | null }>()
-  const arriveOf = new Map<string, { at: string; distance: number | null }>()
+  // ✏️ 정기 개선 2026-12-15 09:35: 요청 시각 원본(iso)도 담음 — 'n분째 기다려요' 계산용 (예전: { at, distance }만)
+  const arriveOf = new Map<string, { at: string; distance: number | null; iso: string }>()
   for (const m of signals) {
     const kind = signalOf(m.body)
     if (kind === 'late' && !lateOf.has(m.thread_user_id)) {
       const l = parseLate(m.body)
       if (l) lateOf.set(m.thread_user_id, { ...l, at: kstTime(m.created_at), reason: m.body.match(/사유: (.+)/)?.[1] ?? null })
     }
-    if (kind === 'arrive' && !arriveOf.has(m.thread_user_id)) arriveOf.set(m.thread_user_id, { at: kstTime(m.created_at), distance: parseArriveDistance(m.body) })
+    if (kind === 'arrive' && !arriveOf.has(m.thread_user_id)) arriveOf.set(m.thread_user_id, { at: kstTime(m.created_at), distance: parseArriveDistance(m.body), iso: m.created_at })
   }
   // 근무자의 기록 정정 요청 (출근·종료 시각이 잘못 찍힘): 아직 답하지 않은 것
   const threads = dayMsgs.filter((m) => ['fix', 'fixDone', 'fixNo'].includes(signalOf(m.body) ?? ''))
@@ -223,6 +225,8 @@ export default async function AttTab({
     }
   }
   const nudgeable = absent.filter((u) => !lateOf.has(u) && !arriveOf.has(u)).length
+  // ✏️ 정기 개선 2026-12-15 09:35: 아직 기록 없이 출근 확인을 요청한 사람 (2명 이상이면 '모두 처리' 칩) — 새로 추가
+  const askers = absent.filter((u) => arriveOf.has(u))
   const today = kstDate()
   // ✏️ 사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게": '다시 근무 중으로' 되돌릴 수 있는 기록 (서버 reopenAttendance와 같은 기준 —
   // 지급 전 · 오늘 또는 어제(밤샘) · 퇴근한 지 12시간 안 · 취소·임시 저장 공고 아님)
@@ -342,6 +346,8 @@ export default async function AttTab({
       {/* ✏️ 정기 개선 2026-12-14 18:35: 정산 탭 '연장 확인 전 · 확인 ›'으로 오면 그 사람 연장 칸(#ot-사람) / '확정 전 · 그날 ›'이면 '이날 근무 확정' 버튼(#confirm-day)으로 (새로 추가) */}
       <HashFocus key={`ot|${date}`} prefix="ot-" />
       <HashFocus key={`cd|${date}`} prefix="confirm-day" />
+      {/* ✏️ 정기 개선 2026-12-15 09:35: 관리자 홈 '출근 확인 요청' 줄(여러 명)에서 오면 '출근 요청 n명 모두 처리' 칩으로 (새로 추가) */}
+      <HashFocus key={`aa|${date}`} prefix="arrive-all" />
       {/* 날짜 (행사가 여러 날이면 옆으로 넘김) */}
       <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
         {dates.map((d) => {
@@ -595,6 +601,21 @@ export default async function AttTab({
       {/* 할 일: 한 줄로 (넘치면 옆으로 넘김) */}
       {roster.length > 0 && (
         <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
+          {/* ✏️ 정기 개선 2026-12-15 09:35: 출근 확인 요청이 2명 이상이면 맨 앞에 '모두 처리' (두 번 눌러 처리 · 각자 요청한 시각으로) — 새로 추가
+              예전: 사람마다 카드 안 '출근 처리'를 하나씩 눌러야 했음 (한 명일 때는 카드 버튼 그대로) */}
+          {askers.length >= 2 && (
+            <form
+              action={approveArrivalAll.bind(null, job.id, date)}
+              id="arrive-all"
+              data-arrive-all={askers.length}
+              className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full transition-shadow duration-200 data-[hash-focus]:ring-2 data-[hash-focus]:ring-brand-400 data-[hash-focus]:ring-offset-1 motion-reduce:animate-none"
+              data-target-land
+            >
+              <ConfirmSubmit className="chip-primary" confirmText={`${askers.length}명 모두 각자 요청한 시각으로 출근 처리할까요?`}>
+                📍 출근 요청 {askers.length}명 모두 처리
+              </ConfirmSubmit>
+            </form>
+          )}
           {started && absent.length > 0 && (
             <GroupContact
               copy={false}
@@ -955,6 +976,16 @@ export default async function AttTab({
                     <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-brand-50 px-3 py-2.5 text-sm ring-1 ring-brand-100">
                       <span className="min-w-0 flex-1 text-brand-700">
                         📍 <b>{ask.at}</b> 현장 도착 · 위치 확인 실패{ask.distance != null ? ` (약 ${ask.distance.toLocaleString()}m로 잡힘)` : ''}
+                        {/* ✏️ 정기 개선 2026-12-15 09:35: 오늘이면 요청한 지 얼마나 됐는지 (10분 넘으면 주황) — 새로 추가 */}
+                        {date === today &&
+                          (() => {
+                            const waitMin = Math.max(0, Math.floor((Date.now() - new Date(ask.iso).getTime()) / 60_000))
+                            return (
+                              <span data-arrive-wait-min={waitMin} className={`ml-1 inline-block whitespace-nowrap rounded-full px-1.5 text-xs font-bold ${waitMin >= 10 ? 'bg-amber-100 text-amber-800' : 'bg-white/70 text-brand-700'}`}>
+                                {waitMin < 1 ? '방금 요청' : `${waitMin}분째 기다려요`}
+                              </span>
+                            )
+                          })()}
                       </span>
                       <form action={approveArrival.bind(null, job.id, uid, date)}>
                         <SubmitButton className="chip-primary h-8 px-3 text-xs" pendingText="처리 중…">
