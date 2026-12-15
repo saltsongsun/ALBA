@@ -32,6 +32,7 @@ import { firstClash, type Clash as BusyClash, type OtherApproved } from '@/lib/b
 import { countApps, getSettings, hasSeal, lapsedWaiting, noReplyThreads, otherCompaniesTodo, replyMinutes, replySpan, soleUnreadThread, unpaidByJob, unreadForAdmins, workedUnsigned, type JobWithAppStatus } from '@/lib/data'
 import { sickToday } from '@/lib/data' // ✏️ 정기 개선 2026-12-13 18:35: 오늘 행사 카드 '오늘 쉼 · 먼저 귀가' 줄 — 새로 추가
 import { sickWord } from '@/lib/signals' // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가
+import { parseArriveDistance } from '@/lib/signals' // ✏️ 정기 개선 2026-12-15 06:35: '출근 확인 요청' 줄 아래 이름·도착 시각 (길게 누르면 잡힌 거리) — 새로 추가
 import { switchCompany } from '@/app/actions/company'
 import { db, must } from '@/lib/db'
 import { recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: templateNeeds 추가 · 예전: recruitText, scheduleText
@@ -788,7 +789,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // sub: 아래 작은 줄 (줄 글자가 잘려도 어떤 공고인지 보이게 공고 이름을 위로)
   // send: 줄 오른쪽에 바로 '보내기' (서류가 아직 안 간 확정자에게 서명 서류 · 그 공고 id)
   // ✏️ 정기 개선 2026-12-15 02:35: otWho 추가 — 연장 근무 확인 요청 줄 아래 '이름 (외 n명) · (최대) +n분' (예전: … ask?: { name; line; at } })
-  type Todo = { key: string; icon: IconName; text: string; n: number; href: string; tone: string; unit?: string; notify?: string; sub?: string; send?: string; ask?: { name: string; line: string; at: string }; otWho?: { name: string; more: number; min: number } }
+  // ✏️ 정기 개선 2026-12-15 06:35: arriveWho 추가 — 출근 확인 요청 줄 아래 '이름 (외 n명) · HH:MM 도착' (예전: … otWho?: { name; more; min } })
+  type Todo = { key: string; icon: IconName; text: string; n: number; href: string; tone: string; unit?: string; notify?: string; sub?: string; send?: string; ask?: { name: string; line: string; at: string }; otWho?: { name: string; more: number; min: number }; arriveWho?: { name: string; more: number; at: string; distance: number | null } }
   const [vpays, vreqs, vquotes, joinWait, jobsEver, appsEver, memberCount] = await vendorP
   // ✏️ 정기 개선 2026-12-03 13:36: 공고를 한 번도 안 올린 새 회사 — 내가 대표·관리자로 있는 다른 회사에 공고가 있으면 '시작하기'에서 바로 그 공고 가져오기로
   // 지금 회사에 소속일 때만 (최고 관리자 권한으로 들러 본 회사에는 내 회사 공고를 권하지 않음) · 새 공고 화면 '내 다른 회사 공고로 시작'과 같은 기준 (취소한 공고 빼고 · 최근 6개)
@@ -822,7 +824,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       // ✏️ 정기 개선 2026-12-11 00:35: change · changeToday: 0 추가 (예전: … absent: 0, overEnd: 0, joined: true)
       // ✏️ 정기 개선 2026-12-14 04:35: sick: 0 추가 (예전: … change: 0, changeToday: 0, joined: true)
       // ✏️ 정기 개선 2026-12-15 02:35: ot: 0 추가 (예전: … changeToday: 0, sick: 0, joined: true)
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, joined: true })),
+      // ✏️ 정기 개선 2026-12-15 06:35: arrive: 0 추가 (예전: … sick: 0, ot: 0, joined: true)
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -863,12 +866,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   ] as (Todo | false)[]).filter((t): t is Todo => !!t)
   const group = group0
   // ✏️ 정기 개선 2026-12-15 02:35 — 새로 추가: '연장 근무 확인 요청' 줄 아래에 보일 이름 (위 이 회사 출퇴근 기록(company_id)에서 나온 사람만 · 요청이 있을 때만 읽음 · 이름만 · 못 읽으면 이름 줄 없이 예전처럼)
+  // ✏️ 정기 개선 2026-12-15 06:35: 오늘 '출근 확인 요청'을 보내고 아직 출근 처리 안 된 사람 (위 이 회사 오늘 행사 문의(company_id)에서만) — 이름도 같은 번에 읽음
+  //   예전: otAsk.length > 0 ? … .in('id', [...new Set(otAsk.map((a) => a.user_id))].slice(0, 100))
+  const arriveWait = arriveMsgs.filter((m) => !arrived.has(`${m.job_id}|${m.thread_user_id}`))
   const otNames = new Map<string, string>(
-    otAsk.length > 0
+    otAsk.length > 0 || arriveWait.length > 0
       ? await db()
           .from('users')
           .select('id, name')
-          .in('id', [...new Set(otAsk.map((a) => a.user_id))].slice(0, 100))
+          .in('id', [...new Set([...otAsk.map((a) => a.user_id), ...arriveWait.map((m) => m.thread_user_id)])].slice(0, 100))
           .then(
             (r) => (r.error ? [] : ((r.data ?? []) as { id: string; name: string | null }[]).filter((u) => !!u.name).map((u) => [u.id, u.name as string] as [string, string])),
             () => [] as [string, string][],
@@ -901,14 +907,22 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       href: `#today-${j.id}`,
       tone: 'text-rose-600',
     })),
-    ...group(arriveMsgs.filter((m) => !arrived.has(`${m.job_id}|${m.thread_user_id}`)), (m) => m.job_id).map((g) => ({
-      key: `arrive-${g[0].job_id}`,
-      icon: 'pin' as const,
-      text: `출근 확인 요청 · ${titleOf.get(g[0].job_id) ?? '공고'}`,
-      n: new Set(g.map((m) => m.thread_user_id)).size,
-      href: `/admin/jobs/${g[0].job_id}?tab=att&date=${today}`,
-      tone: 'text-brand-700',
-    })),
+    // ✏️ 정기 개선 2026-12-15 06:35: 줄 아래 '이름 (외 n명) · HH:MM 도착'(가장 먼저 온 사람) + 한 사람이면 출퇴근 탭 그 사람 줄로 바로 (#att-사람)
+    //   예전: ...group(arriveMsgs.filter(…), …).map((g) => ({ key, icon: 'pin', text, n: new Set(…).size, href: `/admin/jobs/${g[0].job_id}?tab=att&date=${today}`, tone }))
+    ...group(arriveWait, (m) => m.job_id).map((g) => {
+      const people = [...new Set(g.map((m) => m.thread_user_id))]
+      const first = [...g].sort((x, y) => x.created_at.localeCompare(y.created_at))[0]
+      const firstName = otNames.get(first.thread_user_id)
+      return {
+        key: `arrive-${g[0].job_id}`,
+        icon: 'pin' as const,
+        text: `출근 확인 요청 · ${titleOf.get(g[0].job_id) ?? '공고'}`,
+        n: people.length,
+        href: `/admin/jobs/${g[0].job_id}?tab=att&date=${today}${people.length === 1 ? `#att-${people[0]}` : ''}`,
+        tone: 'text-brand-700',
+        ...(firstName ? { arriveWho: { name: firstName, more: people.length - 1, at: kstTime(new Date(first.created_at)), distance: parseArriveDistance(first.body) } } : {}),
+      }
+    }),
     // 공고 · 근무 날마다 한 줄 (지난 근무에 대한 요청이면 아래 작은 줄에 그날 · 누르면 그날 출퇴근 탭)
     ...group(fixWait, (m) => `${m.job_id}|${fixDateOf(m.body, m.created_at)}`).map((g) => {
       const day = fixDateOf(g[0].body, g[0].created_at)
@@ -1525,7 +1539,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             {/* ✏️ 정기 개선 2026-12-11 00:35: '|| c.change > 0' 추가 (일정 변경 안 읽음도 확인할 일) */}
             {/* ✏️ 정기 개선 2026-12-14 04:35: '|| c.sick > 0' 추가 (오늘 쉼 · 먼저 귀가도 확인할 일 — 빈자리) */}
             {/* ✏️ 정기 개선 2026-12-15 02:35: '|| c.ot > 0' 추가 (연장 확인 요청도 확인할 일 · 예전: … || c.sick > 0 || c.waiting > 0 …) */}
-            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0)
+            {/* ✏️ 정기 개선 2026-12-15 06:35: '|| c.arrive > 0' 추가 (출근 확인 요청도 확인할 일 · 예전: … || c.ot > 0 || c.waiting > 0 …) */}
+            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0)
               ? '다른 회사에 확인할 일'
               : otherUnread.some((c) => c.n > 0)
                 ? '다른 회사에 새 문의'
@@ -1610,6 +1625,17 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     data-other-ot={c.ot}
                   >
                     연장 확인 <b className="text-amber-600">{c.ot}</b>
+                  </span>
+                )}
+                {/* ✏️ 정기 개선 2026-12-15 06:35 — 새로 추가: 그 회사 오늘 행사에 현장에 왔는데 위치 확인이 안 돼 '출근 확인 요청'을 보내고 아직 출근 처리 안 된 사람
+                    (회사를 바꾸면 '출근 확인 요청 · 공고' 할 일 → 출퇴근 탭 '출근 처리') · 현장에서 기다리는 중이라 파랑 굵게 · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻 */}
+                {c.arrive > 0 && (
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap motion-reduce:animate-none"
+                    title={`현장에 왔는데 위치 확인이 안 돼 출근 처리를 기다리는 근무자 ${c.arrive}명 (미출근 수에 들어 있어요)`}
+                    data-other-arrive={c.arrive}
+                  >
+                    출근 확인 <b className="text-brand-700">{c.arrive}</b>
                   </span>
                 )}
                 {/* 내가 대표인 그 회사에 승인을 기다리는 관리자 가입 신청 (회사를 바꾸면 '관리자 가입 신청 · 승인해 주세요' 할 일 → 관리자 목록) — 정기 개선 2026-11-23 03:35 */}
@@ -1743,6 +1769,30 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                           <b className="font-semibold text-amber-700" data-todo-ot-min={t.otWho.min}>
                             {t.otWho.more > 0 ? '최대 ' : ''}+{minutesText(t.otWho.min)}
                           </b>
+                        </span>
+                      </span>
+                    </span>
+                  ) : t.arriveWho ? (
+                    // ✏️ 정기 개선 2026-12-15 06:35 — 새로 추가: 출근 확인 요청 줄 아래 '이름 (외 n명) · HH:MM 도착' — 누가 언제부터 현장에서 기다리는지 들어가 보지 않아도 (가장 먼저 온 사람)
+                    //   360px에서 시각이 잘리지 않게 이름 쪽이 먼저 줄어듦 · 기다리는 중이라 작은 파란 점이 은은하게 깜빡 (움직임 줄이기면 점 숨김) · 길게 누르면 잡힌 거리 · 바뀌면 그 줄만 0.25초 톡
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{t.text}</span>
+                      <span
+                        key={`${t.arriveWho.name}|${t.arriveWho.more}|${t.arriveWho.at}`}
+                        className="flex min-w-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 text-xs text-mute motion-reduce:animate-none"
+                        title={`${t.arriveWho.at}에 현장에 왔다고 했어요 · ${t.arriveWho.distance != null ? `행사장에서 약 ${t.arriveWho.distance.toLocaleString('ko-KR')}m로 잡힘` : '위치를 못 읽음'}`}
+                        data-todo-arrive-who
+                      >
+                        <span aria-hidden className="relative grid size-1.5 shrink-0 place-items-center motion-reduce:hidden">
+                          <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-400 opacity-60" />
+                          <span className="relative inline-flex size-1.5 rounded-full bg-brand-600" />
+                        </span>
+                        <span className="min-w-0 truncate">
+                          <b className="font-semibold text-sub">{t.arriveWho.name}</b>
+                          {t.arriveWho.more > 0 && ` 외 ${t.arriveWho.more}명`}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap">
+                          · <b className="font-semibold text-brand-700" data-todo-arrive-at={t.arriveWho.at}>{t.arriveWho.at} 도착</b>
                         </span>
                       </span>
                     </span>

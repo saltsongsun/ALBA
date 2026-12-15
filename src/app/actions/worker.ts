@@ -978,7 +978,8 @@ export async function requestClockIn(jobId: string, lat: number | null, lng: num
     sendAdminPush(companyId, {
       title: SIGNAL.arrive,
       body: `${user.name} · ${title} · ${kstTime(now)} 도착 · 앱에서 출근 처리해 주세요`,
-      url: `/admin/jobs/${jobId}?tab=att&date=${r.today}`,
+      // ✏️ 정기 개선 2026-12-15 06:35: 알림을 누르면 출퇴근 탭 그 사람 줄로 바로 (#att-사람 · '출근 처리' 버튼이 거기) — 예전: url: `/admin/jobs/${jobId}?tab=att&date=${r.today}`
+      url: `/admin/jobs/${jobId}?tab=att&date=${r.today}#att-${user.id}`,
       tag: `arrive-${jobId}-${user.id}`,
     }),
   )
