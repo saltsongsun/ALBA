@@ -9,7 +9,9 @@ import { useEffect } from 'react'
  */
 // ✏️ 정기 개선 2026-12-14 14:35: block — 내려갈 때 칸을 어디에 둘지 (기본 'center' = 예전 그대로 · 출퇴근 탭 사람 카드처럼 긴 칸은 'start'로 머리부터 보이게)
 //   예전: export default function HashFocus({ prefix }: { prefix: string }) { (늘 가운데)
-export default function HashFocus({ prefix, block = 'center' }: { prefix: string; block?: 'center' | 'start' }) {
+// ✏️ 정기 개선 2026-12-17 02:35: loadOnly — 다른 화면에서 #이름으로 들어올 때만 내려감 (같은 화면 안 #이름 링크는 브라우저가 하던 대로 둠 · 예: 공고 #apply)
+//   기본값 false = 예전 그대로. 예전: export default function HashFocus({ prefix, block = 'center' }: { prefix: string; block?: 'center' | 'start' }) {
+export default function HashFocus({ prefix, block = 'center', loadOnly = false }: { prefix: string; block?: 'center' | 'start'; loadOnly?: boolean }) {
   useEffect(() => {
     let later: ReturnType<typeof setTimeout> | undefined // ✏️ 정기 개선 2026-12-05 17:36: 펼친 뒤 내려가기 (아래)
     // ✏️ 정기 개선 2026-12-10 00:35: 펼칠 때 그리는 접힌 묶음(LazyDetails · 예: 지원자 탭의 접힌 '확정') 안의 칸이면 아직 화면에 없음
@@ -64,12 +66,12 @@ export default function HashFocus({ prefix, block = 'center' }: { prefix: string
     }
     // 화면 전환·다른 스크롤 맞춤이 끝난 뒤에 (바로 하면 다시 위로 올라감)
     const t = setTimeout(start, 150)
-    window.addEventListener('hashchange', onHash)
+    if (!loadOnly) window.addEventListener('hashchange', onHash) // ✏️ 정기 개선 2026-12-17 02:35: loadOnly면 안 들음 — 예전: window.addEventListener('hashchange', onHash)
     return () => {
       clearTimeout(t)
       clearTimeout(later) // ✏️ 정기 개선 2026-12-05 17:36
       window.removeEventListener('hashchange', onHash)
     }
-  }, [prefix, block]) // ✏️ 정기 개선 2026-12-14 14:35: block 더함 (예전: [prefix])
+  }, [prefix, block, loadOnly]) // ✏️ 정기 개선 2026-12-14 14:35: block 더함 (예전: [prefix]) · ✏️ 2026-12-17 02:35: loadOnly 더함
   return null
 }

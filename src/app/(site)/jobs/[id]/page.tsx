@@ -943,7 +943,16 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
       <HashFocus prefix="cant" />
       {/* ✏️ 정기 개선 2026-12-12 08:35: '못 가요' → ?skip=날짜#change-dates 로 오면 그 칸으로 내려가 테두리 (새로 추가) */}
       <HashFocus prefix="change-dates" />
-      <div id="apply" className="mt-4 scroll-mt-20 space-y-3 rounded-2xl" data-target-ring>
+      {/* ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 내 근무의 대기 카드 '확정 근무와 겹쳐요 · 지원 취소 ›'에서 #apply로 오면 지원 칸 머리로 내려가 테두리 한 번
+          (처음 열 때만 · 같은 화면 안 #apply 링크는 예전처럼 브라우저가 내려 줌) */}
+      <HashFocus prefix="apply" block="start" loadOnly />
+      {/* ✏️ 정기 개선 2026-12-17 02:35: 다른 화면에서 #apply로 왔을 때(data-hash-focus) 0.3초 뒤 테두리 한 번 (0.3초 · 움직임 줄이기면 없음) — 클래스 2개만 더함
+          예전: <div id="apply" className="mt-4 scroll-mt-20 space-y-3 rounded-2xl" data-target-ring> */}
+      <div
+        id="apply"
+        className="mt-4 scroll-mt-20 space-y-3 rounded-2xl data-[hash-focus]:animate-[flash-ring_0.3s_ease-out_0.3s_1] motion-reduce:data-[hash-focus]:animate-none"
+        data-target-ring
+      >
         {/* ✏️ 정기 개선 2026-12-07 17:35: 겹치는 근무 줄을 아래 '이어지는 근무' 안내와 같은 모양으로
             · 다른 회사면 짧은 회사 이름 칩 · 날짜·시간은 한 덩어리 · 'n시간 겹쳐요' (얼마나 겹치는지)
             · 두 근무를 막대 두 줄로 (위: 내 다른 근무 주황 · 아래: 이 근무 파랑 · 겹치는 구간은 빨간 띠) 0.25초 자라남 (움직임 줄이기면 바로)

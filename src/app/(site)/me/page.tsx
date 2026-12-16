@@ -882,6 +882,21 @@ export default async function MePage(props: PageProps<'/me'>) {
   const weekRest = week.map((d, i) => (weekWork[i].length || weekWait[i].length ? undefined : sickRest.get(d)))
   const weekRestCount = weekRest.filter(Boolean).length
   const soonMs = Date.now() + 24 * 3600_000
+  // ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 확정을 기다리는 지원과 시간이 겹치는 내 확정 근무 (모든 회사 · 내 지원만 · 취소된 공고·끝난 지원·이미 지난 겹침 뺌)
+  //   서버는 같은 회사 안에서만 겹치는 확정을 막아서, 다른 회사 지원이 나중에 확정되면 두 곳이 겹칠 수 있음 → 대기 카드에 빨간 줄 + 겹치는 날 빼기 / 지원 취소
+  //   best: 가장 먼저 겹치는 확정 근무와 그날 구간 · days: 이 지원에서 겹치는 내 근무일 (그날 칩을 빨갛게)
+  const waitClashOf = (a: AppWithJob) => {
+    if (a.job.status === 'cancelled' || lapsedApp(a)) return null
+    let best: { o: AppWithJob; w: ReturnType<typeof overlapAll>[number] } | null = null
+    const days = new Set<string>()
+    for (const o of liveApproved) {
+      if (o.job_id === a.job_id) continue
+      const wins = overlapAll({ ...a.job, dates: a.available_dates }, { ...o.job, dates: o.available_dates }, Date.now())
+      for (const w of wins) days.add(kstDate(new Date(w.a[0])))
+      if (wins[0] && (!best || Math.max(wins[0].a[0], wins[0].b[0]) < Math.max(best.w.a[0], best.w.b[0]))) best = { o, w: wins[0] }
+    }
+    return best ? { ...best, days } : null
+  }
   const waitingSection = waiting.length > 0 && (
     <section data-waiting={waitingFirst ? 'first' : 'below'}>
       <h2 className="section-title">{waitingLive.length ? '확정 대기' : '지원 결과'}</h2>
@@ -893,6 +908,16 @@ export default async function MePage(props: PageProps<'/me'>) {
           const lapsed = lapsedApp(a)
           const soon = a.job.status !== 'cancelled' && startMs <= soonMs && !lapsed
           const started = startMs <= Date.now()
+          // ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 겹치는 확정 근무 · 내가 고른 남은 날 (여러 날 행사에서 일부 날만 골랐을 때)
+          const wc = waitClashOf(a)
+          const chosen = a.available_dates && a.job.start_date !== a.job.end_date && !lapsed ? a.available_dates.filter((d) => d >= today).sort() : []
+          const allDays = dateList(a.job.start_date, a.job.end_date).filter((d) => d >= today)
+          const showChosen = chosen.length > 0 && chosen.length < allDays.length
+          // 겹치는 날을 빼도 남는 날이 있으면 '겹치는 날 빼기'(그날 체크를 풀어 둔 근무 가능한 날 바꾸기), 아니면 '지원 취소'(공고의 지원 칸)
+          const wcDay = wc ? [...wc.days].sort()[0] : ''
+          const wcLive = (a.available_dates ?? allDays).filter((d) => d >= today)
+          const wcSkip = !!wc && a.job.start_date !== a.job.end_date && wcLive.length > 1 && wcLive.includes(wcDay) && wcLive.some((d) => !wc.days.has(d))
+          const wcCo = wc && wc.o.job.company_id !== a.job.company_id && wc.o.job.company?.company_name ? wc.o.job.company.company_name : null
           return (
             <div
               key={a.id}
@@ -914,6 +939,37 @@ export default async function MePage(props: PageProps<'/me'>) {
                   <p className="font-bold">{a.job.title}</p>
                   <CompanyName job={a.job} />
                   <p className="text-sm text-sub">{fmtDateRange(a.job.start_date, a.job.end_date)}</p>
+                  {/* ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 여러 날 행사에서 일부 날만 골랐으면 '고른 날' 칩 (토 하늘 · 일 빨강 · 겹치는 날은 빨간 칩 ·
+                      3일까지 다 · 넘으면 2일 + '외 n일' · 360px 한 줄 · 0.25초 차례로 톡 · 움직임 줄이기면 없음) */}
+                  {showChosen && (
+                    <p className="mt-1 flex min-w-0 items-center gap-1 text-[12px] whitespace-nowrap" data-wait-days={chosen.length}>
+                      <span className="shrink-0 text-mute">고른 날</span>
+                      {(chosen.length > 3 ? chosen.slice(0, 2) : chosen).map((d, k) => {
+                        const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
+                        const hit = wc?.days.has(d)
+                        return (
+                          <span
+                            key={d}
+                            title={`${fmtDate(d)}${hit ? ' · 확정된 근무와 겹침' : ''}`}
+                            aria-label={`${fmtDate(d)}${hit ? ' 확정된 근무와 겹침' : ''}`}
+                            className={`shrink-0 animate-pop rounded-md px-1.5 py-px font-semibold tabular-nums ring-1 [animation-duration:250ms] motion-reduce:animate-none ${
+                              hit ? 'bg-rose-50 text-rose-700 ring-rose-300' : dow === 6 ? 'bg-sky-50 text-sky-700 ring-sky-100' : dow === 0 ? 'bg-rose-50/60 text-rose-600 ring-rose-100' : 'bg-bg text-sub ring-line'
+                            }`}
+                            style={{ animationDelay: `${k * 40}ms` }}
+                            data-wait-day={d}
+                            data-wait-day-hit={hit ? '' : undefined}
+                          >
+                            {Number(d.slice(5, 7))}/{Number(d.slice(8, 10))}
+                          </span>
+                        )
+                      })}
+                      {chosen.length > 3 && (
+                        <span className="shrink-0 font-semibold text-sub" data-wait-days-more>
+                          외 {chosen.length - 2}일
+                        </span>
+                      )}
+                    </p>
+                  )}
                   {/* 모집이 마감됐으면 결과를 기다리는 중이라고 (계속 지원 중인 줄 알지 않게) · 행사가 끝났으면 결과를 바로 */}
                   {lapsed ? (
                     <p className="text-xs font-semibold text-sub">행사가 끝나 이번에는 확정되지 않았어요</p>
@@ -928,6 +984,39 @@ export default async function MePage(props: PageProps<'/me'>) {
                   <span className={`badge shrink-0 ${APP_STATUS.applied.cls}`}>지원완료</span>
                 )}
               </Link>
+              {/* ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 확정된 내 근무와 시간이 겹침 (다른 회사 근무면 짧은 회사 이름)
+                  · 첫 줄 '확정 근무와 n시간 겹쳐요' · 둘째 줄 날짜(외 n일) · 시간 · 회사 · 제목 (넘치면 말줄임)
+                  · 오른쪽: 겹치지 않는 날이 남으면 '날 빼기 ›'(그날 체크를 푼 채 근무 가능한 날 바꾸기) · 아니면 '지원 취소 ›'(공고 지원 칸)
+                  · 0.25초 톡 · 누르면 살짝 눌림 · 움직임 줄이기면 없음 */}
+              {wc && (
+                <Link
+                  href={wcSkip ? `/jobs/${a.job_id}?skip=${wcDay}#change-dates` : `/jobs/${a.job_id}#apply`}
+                  className="mt-2.5 flex min-h-10 animate-pop items-center justify-between gap-2 rounded-xl bg-rose-50 px-3 py-2 text-[13px] ring-1 ring-rose-200/70 transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none"
+                  data-waiting-clash={wc.o.job_id}
+                  data-waiting-clash-act={wcSkip ? 'skip' : 'cancel'}
+                >
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1.5 font-semibold text-rose-800" data-waiting-clash-text>
+                      <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full bg-rose-600 text-[10px] leading-none font-bold text-white">!</span>
+                      확정 근무와 {minutesText(wc.w.min)} 겹쳐요
+                    </span>
+                    <span className="block truncate text-xs text-rose-700" data-waiting-clash-what>
+                      <span className="tabular-nums">
+                        {fmtDate(wcDay)}
+                        {wc.days.size > 1 ? ` 외 ${wc.days.size - 1}일` : ''} · {hhmm(wc.o.job.start_time)}~{hhmm(wc.o.job.end_time)}
+                      </span>
+                      {' · '}
+                      {wcCo && (
+                        <b className="font-bold" title={wcCo} data-waiting-clash-co>
+                          {companyParts(wcCo).core.trim()}{' '}
+                        </b>
+                      )}
+                      {wc.o.job.title}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-bold whitespace-nowrap text-rose-700">{wcSkip ? '날 빼기 ›' : '지원 취소 ›'}</span>
+                </Link>
+              )}
               {soon && (
                 // 줄 전체가 누르는 곳 (글자만 누르게 하면 작아서 빗나감)
                 <Link

@@ -48,16 +48,19 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   // ── 1. 내 근무 '오늘의 근무': 현장 담당 번호가 없으면 회사 담당
   await w.goto(`${D}/me`, { waitUntil: 'networkidle' })
   const card = (t) => w.locator('#today-work .card', { hasText: t }).first()
-  await card(J4T).waitFor({ timeout: 15000 }).catch(() => {})
-  const coLine = card(J4T).locator('[data-today-contact]')
-  const coTel = await card(J4T).locator('a[href^="tel:"]').first().getAttribute('href').catch(() => null)
+  // ✏️ 정기 개선 2026-12-17 02:35: 이 공고 카드는 id(#today-지원id)로 집음 — 새벽엔 첫 카드의 '그다음 근무 09:00 · 새벽행사 · 새벽 주차 안내' 줄에도
+  //   이 제목이 들어가 hasText로 엉뚱한 카드를 집었음 (12/16 18:35 '그다음 근무' 줄 · 시간대 따라). 예전: 아래 5곳 모두 card(J4T)
+  const card4 = () => w.locator(`#today-${APP4}`)
+  await card4().waitFor({ timeout: 15000 }).catch(() => {})
+  const coLine = card4().locator('[data-today-contact]')
+  const coTel = await card4().locator('a[href^="tel:"]').first().getAttribute('href').catch(() => null)
   ok("번호 없는 공고: '회사 담당 김담당' + 전화(회사 문의 번호)", (await coLine.getAttribute('data-today-contact').catch(() => '')) === 'company' && one(await coLine.innerText().catch(() => '')) === '회사 담당 김담당' && coTel === 'tel:01077770212', `${one(await coLine.innerText().catch(() => ''))} ${coTel}`)
-  ok('문자 버튼도 같은 번호', (await card(J4T).locator('a[href^="sms:"]').first().getAttribute('href').catch(() => '') ?? '').includes('01077770212'))
+  ok('문자 버튼도 같은 번호', (await card4().locator('a[href^="sms:"]').first().getAttribute('href').catch(() => '') ?? '').includes('01077770212'))
   const siteLine = card('경상남도').locator('[data-today-contact]')
   // ✏️ 정기 개선 2026-12-04 04:36: 담당자 이름 칸이 '담당'인 공고는 '현장 담당 담당' 대신 '현장 담당' (겹침 정리) · 예전 기대값: '현장 담당 담당'
   ok("번호 있는 공고는 전처럼 '현장 담당' (이름 칸 '담당'은 겹치지 않게)", (await siteLine.getAttribute('data-today-contact').catch(() => '')) === 'site' && one(await siteLine.innerText().catch(() => '')) === '현장 담당')
   ok('360px 옆으로 안 밀림 (내 근무)', await noSide(w))
-  if (SHOTS) await card(J4T).screenshot({ path: `${SHOTS}/today-company-contact.png` }).catch(() => {})
+  if (SHOTS) await card4().screenshot({ path: `${SHOTS}/today-company-contact.png` }).catch(() => {})
 
   // ── 2. 공고 화면 '담당자' 줄
   await w.goto(`${D}/jobs/${J4}`, { waitUntil: 'networkidle' })
