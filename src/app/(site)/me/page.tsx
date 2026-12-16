@@ -440,6 +440,13 @@ export default async function MePage(props: PageProps<'/me'>) {
   // 오늘 근무가 없는 날은 다음 근무를 '오늘의 근무' 자리에 크게 보여 주므로, 아래 '예정된 근무' 목록에서는 그 근무를 뺌 (같은 근무를 두 번 보이지 않게)
   const heroNext = todayApps.length === 0 ? nextApp : null
   const restUpcoming = heroNext ? upcoming.filter((x) => x.id !== heroNext.id) : upcoming
+  // ✏️ 정기 개선 2026-12-16 22:35 — 새로 추가: 최근 24시간 안에 새로 확정된 예정 근무 (내 지원 · 담당자가 확정한 시각 decided_at · 취소된 공고 뺌)
+  //   여러 회사에 지원해 두면 문자로 '확정됐어요'를 받아도 어느 근무인지 찾기 어려워서 → 맨 위 한 줄 '새로 확정된 근무 n건' + 카드마다 '✓ 새로 확정 · 오늘 14:05' + 이번 주 칸 초록 점
+  const freshAt = (a: AppWithJob) => (a.decided_at ? Date.parse(a.decided_at) : NaN)
+  const freshOk = upcoming.filter((a) => a.job.status !== 'cancelled' && Date.now() - freshAt(a) < 24 * 3600_000 && freshAt(a) <= Date.now() + 60_000)
+  const freshOkIds = new Set(freshOk.map((a) => a.id))
+  // 언제 확정됐는지: 10분 안이면 '방금' · 아니면 '오늘 14:05' / '어제 21:10'
+  const freshWhen = (a: AppWithJob) => (Date.now() - freshAt(a) < 10 * 60_000 ? '방금' : `${kstDate(new Date(freshAt(a))) === today ? '오늘' : '어제'} ${kstTime(new Date(freshAt(a)))}`)
   // 다음 근무 장소로 가는 길 (전날 미리 확인 · 장소 정보가 없으면 없음)
   const nextMap = heroNext ? mapLinks({ name: heroNext.job.location_name, address: heroNext.job.address, lat: heroNext.job.lat, lng: heroNext.job.lng }) : null
   // 확정했지만 서명 서류가 아직 안 온 예정 근무: 모집이 끝나면(마감·근무 전날 저녁) 보내 줌 → 카드에 한 줄
@@ -459,6 +466,18 @@ export default async function MePage(props: PageProps<'/me'>) {
   // 예정 근무에 덧붙는 줄: 배치 · 계약서 안내 · 서류는 모집이 끝나면 · 일정이 바뀐 알림 (큰 카드와 목록 카드가 같이 씀)
   const upcomingExtras = (a: AppWithJob) => (
     <>
+      {/* ✏️ 정기 개선 2026-12-16 22:35 — 새로 추가: 최근 24시간 안에 확정된 근무면 '✓ 새로 확정 · 오늘 14:05' (초록 ✓ 0.25초 톡 · 움직임 줄이기면 없음) — 나머지 줄은 그대로 */}
+      {freshOkIds.has(a.id) && (
+        <p className="mt-0.5 flex items-center gap-1 text-xs font-bold text-emerald-700" data-fresh-ok={a.id}>
+          <span
+            aria-hidden
+            className="grid size-4 shrink-0 animate-pop place-items-center rounded-full bg-emerald-600 text-[10px] leading-none text-white [animation-duration:250ms] motion-reduce:animate-none"
+          >
+            ✓
+          </span>
+          새로 확정 · {freshWhen(a)}
+        </p>
+      )}
       {a.position && <p className="mt-0.5 text-sm font-semibold text-brand-700"><Icon name="pin" /> 배치 · {a.position}</p>}
       <ContractNote job={a.job} received={a.contract_received_at} compact />
       {docsLaterJobs.has(a.job_id) && (
@@ -958,6 +977,12 @@ export default async function MePage(props: PageProps<'/me'>) {
                   {' · '}겹침 {week.filter((d, i) => weekWork[i].length > 0 && clashDays.has(d)).length}일
                 </span>
               )}
+              {/* ✏️ 정기 개선 2026-12-16 22:35 — 새로 추가: 초록 점이 무슨 뜻인지 (이번 주에 새로 확정된 날이 있을 때만) */}
+              {week.some((d, i) => weekWork[i].some((x) => freshOkIds.has(x.id))) && (
+                <span className="text-emerald-700" data-week-fresh-count>
+                  {' · '}새 확정 {week.filter((d, i) => weekWork[i].some((x) => freshOkIds.has(x.id))).length}일
+                </span>
+              )}
             </span>
           </div>
           <ol className="grid grid-cols-7 gap-1">
@@ -1012,12 +1037,23 @@ export default async function MePage(props: PageProps<'/me'>) {
                     <a
                       // ✏️ 정기 개선 2026-12-07 20:35: 겹치는 날은 겹침 칸으로 · 읽어 주기에 '시간 겹침' (예전: 늘 그날 근무 카드로)
                       href={clash ? '#my-clash' : i === 0 || todayApps.some((t) => t.id === w[0].id) ? '#today-work' : `#work-${w[0].id}`}
-                      aria-label={`${fmtDate(d)} ${w.map((x) => x.job.title).join(', ')}${clash ? ' · 시간 겹침' : ''}`}
-                      className={`flex animate-pop flex-col items-center gap-1 rounded-xl py-2 transition ${cls}`}
+                      // ✏️ 정기 개선 2026-12-16 22:35: 새로 확정된 근무가 있는 날은 읽어 주기에 ' · 새로 확정' (예전: … ${clash ? ' · 시간 겹침' : ''}`})
+                      aria-label={`${fmtDate(d)} ${w.map((x) => x.job.title).join(', ')}${clash ? ' · 시간 겹침' : ''}${w.some((x) => freshOkIds.has(x.id)) ? ' · 새로 확정' : ''}`}
+                      // ✏️ 정기 개선 2026-12-16 22:35: 새로 확정된 날만 relative 추가 (오른쪽 위 초록 점 자리 · 예전: … rounded-xl py-2 transition ${cls}`})
+                      className={`flex animate-pop flex-col items-center gap-1 rounded-xl py-2 transition ${cls}${w.some((x) => freshOkIds.has(x.id)) ? ' relative' : ''}`}
                       style={{ animationDelay: `${i * 30}ms` }}
                       data-week-clash={clash ? '' : undefined}
                     >
                       {inner}
+                      {/* ✏️ 정기 개선 2026-12-16 22:35 — 새로 추가: 최근 24시간 안에 새로 확정된 근무가 있는 날 → 오른쪽 위 초록 점 (칸이 톡 한 뒤 0.25초 톡 · 움직임 줄이기면 없음) */}
+                      {w.some((x) => freshOkIds.has(x.id)) && (
+                        <span
+                          aria-hidden
+                          className="absolute -top-1 -right-1 size-3 animate-pop rounded-full bg-emerald-500 ring-2 ring-white [animation-duration:250ms] motion-reduce:animate-none"
+                          style={{ animationDelay: `${i * 30 + 200}ms` }}
+                          data-week-fresh={d}
+                        />
+                      )}
                     </a>
                   ) : wait.length ? (
                     <a
@@ -1428,6 +1464,49 @@ export default async function MePage(props: PageProps<'/me'>) {
             <span className="inline-block">같은 시간에는 한 곳만 갈 수 있어요.</span> <span className="inline-block">못 가는 곳에 미리 알려 주세요.</span>
           </p>
         </section>
+      )}
+
+      {/* ✏️ 정기 개선 2026-12-16 22:35 — 새로 추가: 최근 24시간 안에 새로 확정된 예정 근무 한 줄 (여러 회사에 지원해 둔 근무자가 문자를 받고 와도 어느 근무인지 바로)
+          '새로 확정된 근무 n건' + 회사(부르는 이름 · 법인 표시는 1px 안쪽) · 첫 근무 날 (2건까지 · 그 뒤 '외 n건') → 누르면 그 근무 카드로 (테두리 한 번)
+          0.25초 올라옴 + ✓ 톡 · 움직임 줄이기면 없음 · 내 지원만 (확정 시각은 담당자가 확정한 때) */}
+      {freshOk.length > 0 && (
+        <a
+          href={`#work-${freshOk[0].id}`}
+          className="card-link flex animate-rise items-center gap-3 px-4 py-3 ring-1 ring-emerald-200 [animation-duration:250ms] motion-reduce:animate-none"
+          data-fresh-ok-top={freshOk.length}
+        >
+          <span
+            aria-hidden
+            className="grid size-9 shrink-0 animate-pop place-items-center rounded-full bg-emerald-50 text-lg text-emerald-600 [animation-delay:120ms] [animation-duration:250ms] motion-reduce:animate-none"
+          >
+            <Icon name="check" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold text-emerald-800">새로 확정된 근무 {freshOk.length}건</span>
+            <span className="block truncate text-sm text-sub" data-fresh-ok-what>
+              {freshOk.slice(0, 2).map((a, i) => {
+                const cp = companyParts(a.job.company?.company_name ?? '')
+                const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                return (
+                  <span key={a.id} data-fresh-ok-item={a.id}>
+                    {i > 0 && ' · '}
+                    {cp.core.trim() && (
+                      <b className="font-semibold text-ink">
+                        {cp.pre && <span className={legal}>{cp.pre}</span>}
+                        {cp.core}
+                        {cp.post && <span className={legal}>{cp.post}</span>}
+                      </b>
+                    )}{' '}
+                    {/* 2건 이상이면 요일 없이 '12/18' (360px 한 줄 · 요일은 카드·이번 주 칸에 있음) */}
+                    {freshOk.length > 1 ? firstDay(a).slice(5).split('-').map(Number).join('/') : fmtDate(firstDay(a))}
+                  </span>
+                )
+              })}
+              {freshOk.length > 2 && ` 외 ${freshOk.length - 2}건`}
+            </span>
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-brand-600">보기 ↓</span>
+        </a>
       )}
 
       {/* 사진이 없으면 (사진 필수 전에 가입한 사람 포함) 열 때 등록 창을 띄우고, 카드로도 계속 안내

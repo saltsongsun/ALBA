@@ -190,7 +190,8 @@ const later = addDays(today, 3)
     await card(p).waitFor({ timeout: 3000 }).catch(() => {})
     const pay2 = one(await p.locator('[data-quick-answer-text]').innerText().catch(() => ''))
     ok('대조 C2: 정산 예정일은 C2 담당자가 알린 날(12/31)', pay2 === '12/31(목)', pay2)
-    ok('C2: C1 공고 답(12/20·담당 번호)은 안 섞임', !(await card(p).innerText()).includes('5555') && !(await card(p).innerText()).includes('12/20'))
+    // ✏️ 정기 개선 2026-12-16 22:35: 12/17에 돌리면 C2 근무 날짜(오늘+3일)가 마침 12/20이라 카드에 '12/20('이 맞게 보임 → 그날만 날짜 비교 건너뜀 (정산 예정일은 위 '12/31(목)'에서 이미 확인) — 예전: 늘 !includes('12/20')
+    ok('C2: C1 공고 답(12/20·담당 번호)은 안 섞임', !(await card(p).innerText()).includes('5555') && (md(later) === '12/20' || !(await card(p).innerText()).includes('12/20')))
 
     // ── C3: 지원만 해 둔 회사 (확정 전) → 문의함 답 없음 ──
     await go(p, `/me/chat?co=${C3}`)

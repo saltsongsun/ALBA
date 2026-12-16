@@ -57,7 +57,8 @@ const kst = (days = 0) => new Date(Date.now() + 9 * 3600e3 + days * 86400e3).toI
   const week = p.locator('[data-week]')
   await week.waitFor({ timeout: 15000 }).catch(() => {})
   const cells = week.locator('ol > li')
-  ok("제목 옆 '1일 · 대기 1일'", one(await week.locator('[data-week-count]').innerText().catch(() => '')) === '1일 · 대기 1일', one(await week.locator('[data-week-count]').innerText().catch(() => '')))
+  // ✏️ 정기 개선 2026-12-16 22:35: 방금 확정된 근무(decided_at = 지금)라 제목 끝에 '· 새 확정 1일'이 붙음 (묶음 580) — 예전: === '1일 · 대기 1일'
+  ok("제목 옆 '1일 · 대기 1일' (+ 방금 확정이라 '· 새 확정 1일')", one(await week.locator('[data-week-count]').innerText().catch(() => '')) === '1일 · 대기 1일 · 새 확정 1일', one(await week.locator('[data-week-count]').innerText().catch(() => '')))
   ok('내일(확정 + 같은 날 지원): 확정 칸이 먼저 (파란 칸 · 그 근무로)', (await cells.nth(1).locator('a').getAttribute('href')) === `#work-${AX}` && (await cells.nth(1).locator('[data-week-wait]').count()) === 0)
   const wait = cells.nth(2).locator('a[data-week-wait]')
   ok('모레(지원만): 점선 칸 · 그 대기 카드로', (await wait.getAttribute('href')) === `#wait-${AY}` && ((await wait.getAttribute('class')) ?? '').includes('border-dashed'))
