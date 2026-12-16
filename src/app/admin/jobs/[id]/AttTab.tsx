@@ -879,6 +879,17 @@ export default async function AttTab({
           const a = byUser.get(uid)
           const pay = a ? calcDay(job, a) : null
           const far = (d: number | null) => d != null && d > job.gps_radius_m
+          // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 많이 먼 곳(반경보다 300m(또는 반경) 넘게 더)에서 누른 출근·퇴근 (새로 추가 · 기준은 정산 탭 '먼 곳에서 누른 출퇴근'과 같은 arriveFar)
+          //   farSides = 그 기록에서 많이 먼 쪽들(먼 순서) → '위치 벗어남' 배지 뒤 '· 퇴근 약 12km' · farFix = 그중 아직 시간을 안 고쳤고 지급 전인 쪽 → 기록 칸 안내 줄
+          const farSides = !a
+            ? []
+            : [
+                { side: '출근' as const, m: a.in_distance_m, fixed: !!a.adj_in },
+                { side: '퇴근' as const, m: a.clock_out ? a.out_distance_m : null, fixed: !!a.adj_out },
+              ]
+                .filter((x): x is { side: '출근' | '퇴근'; m: number; fixed: boolean } => x.m != null && ['mid', 'far'].includes(arriveFar(x.m, job.gps_radius_m)))
+                .sort((x, y) => y.m - x.m)
+          const farFix = a && !a.paid ? farSides.filter((x) => !x.fixed) : []
           const late = !a ? lateOf.get(uid) : undefined
           const ask = !a ? arriveOf.get(uid) : undefined
           const status = !a
@@ -1104,7 +1115,18 @@ export default async function AttTab({
                       })()}
                       {(a.adj_in || a.adj_out) && <span className="badge bg-amber-50 text-amber-700">보정</span>}
                       {a.source === 'admin' && <span className="badge bg-gray-100 text-sub">관리자 등록</span>}
-                      {(far(a.in_distance_m) || far(a.out_distance_m)) && <span className="badge bg-rose-50 text-rose-600">위치 벗어남</span>}
+                      {/* ✏️ 정기 개선 2026-12-16 10:35: 많이 먼 쪽은 '· 퇴근 약 12km'를 뒤에 붙임 (보이는 조건·색 그대로) — 예전: '위치 벗어남'만 */}
+                      {(far(a.in_distance_m) || far(a.out_distance_m)) && (
+                        <span className="badge bg-rose-50 text-rose-600" data-att-far={farSides[0] ? (farSides[0].side === '퇴근' ? 'out' : 'in') : undefined}>
+                          위치 벗어남
+                          {farSides[0] && (
+                            <span className="tabular-nums">
+                              {/* 배지가 inline-flex라 보통 띄어쓰기는 사라짐 → 붙지 않는 칸(nbsp) */}
+                              {'\u00a0'}· {farSides[0].side} 약 {distText(farSides[0].m)}
+                            </span>
+                          )}
+                        </span>
+                      )}
                       {a.paid && <span className="badge bg-emerald-50 text-emerald-700">지급</span>}
                       {a.note?.startsWith(DISMISS_NOTE) && <span className="badge bg-rose-600 text-white">{a.note.split(' · ')[0]}</span>}
                       {/* ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 귀가한 기록 (끝난 기록만 · 신뢰도에 안 들어감) — 예전: 없음 */}
@@ -1455,13 +1477,39 @@ export default async function AttTab({
                       <summary className="cursor-pointer text-sm font-semibold text-sub">기록 보기 · 수정</summary>
                       <div className="mt-2 rounded-xl bg-bg px-3 py-2 text-xs text-sub">
                         앱 기록: 출근 {kstTime(a.clock_in)}
-                        {a.in_distance_m != null && ` (현장에서 ${a.in_distance_m}m)`} · 퇴근 {a.clock_out ? kstTime(a.clock_out) : '없음'}
-                        {a.out_distance_m != null && ` (${a.out_distance_m}m)`}
+                        {/* ✏️ 정기 개선 2026-12-16 10:35: 거리는 1km부터 'n.nkm'로 짧게 · 많이 먼 쪽은 빨간 굵은 글자 — 예전: ' (현장에서 1234m)' · ' (1234m)' 그대로 회색 */}
+                        {a.in_distance_m != null && (
+                          <span className={farSides.some((x) => x.side === '출근') ? 'font-semibold text-rose-600' : undefined} data-att-dist="in">
+                            {' '}
+                            (현장에서 {distText(a.in_distance_m)})
+                          </span>
+                        )}{' '}
+                        · 퇴근 {a.clock_out ? kstTime(a.clock_out) : '없음'}
+                        {a.out_distance_m != null && (
+                          <span className={farSides.some((x) => x.side === '퇴근') ? 'font-semibold text-rose-600' : undefined} data-att-dist="out">
+                            {' '}
+                            ({distText(a.out_distance_m)})
+                          </span>
+                        )}
                         {pay && !pay.incomplete && ` · 체류 ${minutesText(pay.spanMin)}, 휴게 ${pay.breakMin}분`}
                         {pay && pay.overtimeMin > 0 && `, 연장 ${minutesText(pay.overtimeMin)}`}
                         {pay && pay.nightMin > 0 && `, 야간 ${minutesText(pay.nightMin)}`}
                         {a.note && <div className="mt-1">메모: {a.note}</div>}
                       </div>
+                      {/* ✏️ 정기 개선 2026-12-16 10:35: 많이 먼 곳에서 누른 쪽이 아직 그대로면 무엇을 보면 되는지 한 줄 (새로 추가 · 시간을 고치면(보정)·지급하면 사라짐)
+                          정산 탭 '먼 곳에서 누른 출퇴근'에서 왔으면 톡 튀어나옴 (0.25초 · 움직임 줄이기면 없음) */}
+                      {farFix.length > 0 && (
+                        <p
+                          className={`mt-2 flex items-start gap-1.5 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-900 ${fix === uid && fromPay ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                          data-att-far-note={farFix.map((x) => (x.side === '퇴근' ? 'out' : 'in')).join(',')}
+                        >
+                          <Icon name="pin" className="mt-0.5 shrink-0 text-rose-600" />
+                          <span className="min-w-0 break-keep text-pretty">
+                            <b className="block">현장에서 먼 곳에서 눌렀어요</b>
+                            <span className="tabular-nums">{farFix.map((x) => `${x.side} 약 ${distText(x.m)}`).join(' · ')}</span> 떨어진 곳 · 실제 시각과 다르면 아래 칸을 고쳐 주세요
+                          </span>
+                        </p>
+                      )}
                       <form action={saveAttendance.bind(null, a.id)} className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-6" data-att-edit={fix === uid ? 'open' : undefined}>
                         {fromPay && fix === uid && <input type="hidden" name="back" value="pay" />}
                         <label className="col-span-2 sm:col-span-2">

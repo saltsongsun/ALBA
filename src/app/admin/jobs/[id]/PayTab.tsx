@@ -35,6 +35,7 @@ import { newAccountDate } from '@/lib/newAccount'
 // ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행이 엇갈려 보이는 사람 '⚠ 은행 확인' 칩
 import BankCheck from '@/components/BankCheck'
 import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35: 큰 금액이 칸에서 잘리지 않게 글자 크기 맞춤
+import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 (새로 추가)
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
@@ -168,6 +169,27 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
     : earlyBulk
       ? `/admin/jobs/${job.id}?tab=att&date=${early[0].a.work_date}&bulk=${early.slice(0, 100).map((x) => x.a.user_id).join(',')}&in=${early[0].start}&from=pay#bulk-adjust`
       : `/admin/jobs/${job.id}?tab=att&date=${early[0].a.work_date}&fix=${early[0].a.user_id}&from=pay#att-${early[0].a.user_id}`
+  // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 한참 먼 곳에서 누른 출근·퇴근 (새로 추가 · 알리기만 · 계산 규칙·금액은 그대로)
+  //   앱이 그때 잰 거리(출근 in_distance_m · 퇴근 out_distance_m)가 허용 반경을 많이 넘은 기록 = 집·차 안에서 누른 퇴근일 수 있음 → 지급 전에 시간 한 번 보기
+  //   기준은 출퇴근 탭 거리 막대와 같은 arriveFar('mid'·'far' = 반경보다 300m(또는 반경) 넘게 더 먼 곳) · 현장 좌표가 없는 공고는 안 셈
+  //   이미 시간을 고친 쪽(보정)·지급 끝난 기록은 뺌 · 한 기록에 두 쪽이 다 멀면 더 먼 쪽 하나로 · 먼 순서
+  const farRecs =
+    job.lat == null || job.lng == null
+      ? []
+      : atts
+          .filter((a) => a.clock_in && !a.paid && a.work_date)
+          .flatMap((a) => {
+            const sides: { side: 'in' | 'out'; m: number }[] = []
+            const inK = arriveFar(a.in_distance_m, job.gps_radius_m)
+            if (!a.adj_in && a.in_distance_m != null && (inK === 'mid' || inK === 'far')) sides.push({ side: 'in', m: a.in_distance_m })
+            const outK = arriveFar(a.out_distance_m, job.gps_radius_m)
+            if (a.clock_out && !a.adj_out && a.out_distance_m != null && (outK === 'mid' || outK === 'far')) sides.push({ side: 'out', m: a.out_distance_m })
+            if (!sides.length) return []
+            const top = sides.sort((x, y) => y.m - x.m)[0]
+            return [{ a, side: top.side, m: top.m }]
+          })
+          .sort((x, y) => y.m - x.m)
+  const farHref = farRecs[0] ? `/admin/jobs/${job.id}?tab=att&date=${farRecs[0].a.work_date}&fix=${farRecs[0].a.user_id}&from=pay#att-${farRecs[0].a.user_id}` : null
 
   // 한눈에: 지급할 사람 중 몇 명에게 보냈는지 · 남은 금액 (계산은 위 정산과 같은 값 — 규칙은 그대로)
   const payable = rows.filter((r) => r.done > 0)
@@ -290,7 +312,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                 confirmText={
                   // 연장 확인·퇴근 기록·계좌가 덜 정리됐으면 한 번 더 알려 줌 (금액이 빠졌거나 입금을 못 했을 수 있어서)
                   // ✏️ 2026-11-27 03:36: 시작보다 한참 일찍 찍힌 출근(그대로 급여에 들어감)도 함께
-                  otWaiting || incomplete || early.length > 0 || unpaid.some((r) => !r.user?.bank_account_enc)
+                  // ✏️ 2026-12-16 10:35: 먼 곳에서 누른 출퇴근(farRecs)도 함께 (예전: … || early.length > 0 || 계좌 없음)
+                  otWaiting || incomplete || early.length > 0 || farRecs.length > 0 || unpaid.some((r) => !r.user?.bank_account_enc)
                     ? `정리 안 된 근무·계좌가 있어요 · ${unpaid.length}명 지급 완료?`
                     : `${unpaid.length}명 지급 완료로 바꾸고 알릴까요?`
                 }
@@ -439,6 +462,28 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
             {/* ✏️ 정기 개선 2026-11-27 11:36: 한 번에 고칠 때는 '○○ 외 n명 · … 최대 3시간 일찍' */}
             {earlyBulk && ` 외 ${early.length - 1}명`} · {fmtDate(early[0].a.work_date)} 시작 {early[0].start}보다 {earlyBulk ? '최대 ' : ''}
             {minutesText(early[0].min)} 일찍 · <span className="whitespace-nowrap">급여에 그대로 들어가요</span>
+          </span>
+        </Link>
+      )}
+      {/* ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 '일찍 찍힌 출근'과 같은 두 줄 모양)
+          윗줄: 몇 건 + 확인 · 아랫줄: 가장 먼 사람 · 날짜 · 출근/퇴근 · 약 몇 km (외 n건) · 무엇을 보면 되는지 */}
+      {farRecs.length > 0 && farHref && (
+        <Link
+          href={farHref}
+          className="block animate-rise rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-900 transition [animation-delay:40ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+          data-pay-far={farRecs.length}
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="pin" className="shrink-0 text-rose-600" />
+            <b className="min-w-0 flex-1 truncate">먼 곳에서 누른 출퇴근 {farRecs.length}건</b>
+            <span className="shrink-0 font-bold whitespace-nowrap" data-pay-far-go>
+              확인 ›
+            </span>
+          </span>
+          <span className="mt-0.5 block text-xs break-keep text-pretty text-rose-800/90" data-pay-far-top={farRecs[0].side}>
+            {nameOf(farRecs[0].a.user_id)} · {md(farRecs[0].a.work_date)} {farRecs[0].side === 'out' ? '퇴근' : '출근'}{' '}
+            <b className="tabular-nums">약 {distText(farRecs[0].m)}</b>
+            {farRecs.length > 1 && ` (외 ${farRecs.length - 1}건)`} · <span className="whitespace-nowrap">시간이 맞는지 보고 지급해요</span>
           </span>
         </Link>
       )}
