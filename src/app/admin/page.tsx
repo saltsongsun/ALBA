@@ -33,6 +33,7 @@ import { countApps, getSettings, hasSeal, lapsedWaiting, noReplyThreads, otherCo
 import { sickToday } from '@/lib/data' // ✏️ 정기 개선 2026-12-13 18:35: 오늘 행사 카드 '오늘 쉼 · 먼저 귀가' 줄 — 새로 추가
 import { sickWord } from '@/lib/signals' // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가
 import { parseArriveDistance } from '@/lib/signals' // ✏️ 정기 개선 2026-12-15 06:35: '출근 확인 요청' 줄 아래 이름·도착 시각 (길게 누르면 잡힌 거리) — 새로 추가
+import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 06:35: 출근 확인 요청이 멀리서 왔으면 빨간 거리 (새로 추가)
 import { switchCompany } from '@/app/actions/company'
 import { db, must } from '@/lib/db'
 import { recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: templateNeeds 추가 · 예전: recruitText, scheduleText
@@ -795,7 +796,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // send: 줄 오른쪽에 바로 '보내기' (서류가 아직 안 간 확정자에게 서명 서류 · 그 공고 id)
   // ✏️ 정기 개선 2026-12-15 02:35: otWho 추가 — 연장 근무 확인 요청 줄 아래 '이름 (외 n명) · (최대) +n분' (예전: … ask?: { name; line; at } })
   // ✏️ 정기 개선 2026-12-15 06:35: arriveWho 추가 — 출근 확인 요청 줄 아래 '이름 (외 n명) · HH:MM 도착' (예전: … otWho?: { name; more; min } })
-  type Todo = { key: string; icon: IconName; text: string; n: number; href: string; tone: string; unit?: string; notify?: string; sub?: string; send?: string; ask?: { name: string; line: string; at: string }; otWho?: { name: string; more: number; min: number }; arriveWho?: { name: string; more: number; at: string; distance: number | null } }
+  type Todo = { key: string; icon: IconName; text: string; n: number; href: string; tone: string; unit?: string; notify?: string; sub?: string; send?: string; ask?: { name: string; line: string; at: string }; otWho?: { name: string; more: number; min: number }; arriveWho?: { name: string; more: number; at: string; distance: number | null; far?: boolean } } // ✏️ 정기 개선 2026-12-16 06:35: arriveWho.far 더함
   const [vpays, vreqs, vquotes, joinWait, jobsEver, appsEver, memberCount] = await vendorP
   // ✏️ 정기 개선 2026-12-03 13:36: 공고를 한 번도 안 올린 새 회사 — 내가 대표·관리자로 있는 다른 회사에 공고가 있으면 '시작하기'에서 바로 그 공고 가져오기로
   // 지금 회사에 소속일 때만 (최고 관리자 권한으로 들러 본 회사에는 내 회사 공고를 권하지 않음) · 새 공고 화면 '내 다른 회사 공고로 시작'과 같은 기준 (취소한 공고 빼고 · 최근 6개)
@@ -926,7 +927,16 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         // ✏️ 정기 개선 2026-12-15 09:35: 여러 명이면 출퇴근 탭 '출근 요청 n명 모두 처리' 칩으로 (#arrive-all) — 예전: 여러 명이면 # 없이 탭 맨 위
         href: `/admin/jobs/${g[0].job_id}?tab=att&date=${today}${people.length === 1 ? `#att-${people[0]}` : '#arrive-all'}`,
         tone: 'text-brand-700',
-        ...(firstName ? { arriveWho: { name: firstName, more: people.length - 1, at: kstTime(new Date(first.created_at)), distance: parseArriveDistance(first.body) } } : {}),
+        // ✏️ 정기 개선 2026-12-16 06:35: far — 가장 먼저 온 사람이 행사장 반경 밖 2km 넘게 잡혔는지 (줄 끝 빨간 '약 12km' · 공고에 좌표가 있을 때만)
+        //   예전: arriveWho: { name, more, at, distance }
+        ...(firstName
+          ? (() => {
+              const j = activeJobs.find((x) => x.id === g[0].job_id)
+              const distance = parseArriveDistance(first.body)
+              const far = !!j && j.lat != null && j.lng != null && arriveFar(distance, j.gps_radius_m) === 'far'
+              return { arriveWho: { name: firstName, more: people.length - 1, at: kstTime(new Date(first.created_at)), distance, far } }
+            })()
+          : {}),
       }
     }),
     // 공고 · 근무 날마다 한 줄 (지난 근무에 대한 요청이면 아래 작은 줄에 그날 · 누르면 그날 출퇴근 탭)
@@ -1813,6 +1823,12 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                         <span className="shrink-0 whitespace-nowrap">
                           · <b className="font-semibold text-brand-700" data-todo-arrive-at={t.arriveWho.at}>{t.arriveWho.at} 도착</b>
                         </span>
+                        {/* ✏️ 정기 개선 2026-12-16 06:35 (새로 추가): 행사장 반경 밖 2km 넘게 잡혔으면 빨간 '약 12km' — 출근 처리 전에 전화로 확인하게 (거리는 원래 길게 눌러야 보였음) */}
+                        {t.arriveWho.far && t.arriveWho.distance != null && (
+                          <span className="shrink-0 whitespace-nowrap font-bold text-rose-600" data-todo-arrive-far={t.arriveWho.distance}>
+                            · 약 {distText(t.arriveWho.distance)}
+                          </span>
+                        )}
                       </span>
                     </span>
                   ) : t.sub ? (

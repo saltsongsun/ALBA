@@ -74,3 +74,20 @@ export function checkCoords(latText: string, lngText: string): 'empty' | 'ok' | 
 
 /** 허용 반경 → 걸어서 몇 분 (분속 80m · 1분보다 짧으면 1분) */
 export const walkMin = (m: number) => Math.max(1, Math.round(m / 80))
+
+/** ✏️ 정기 개선 2026-12-16 06:35 (새로 추가): 거리 글자 — 1km 미만은 m, 넘으면 km (10km 미만은 소수 한 자리) */
+export const distText = (m: number) => (m < 1000 ? `${Math.round(m).toLocaleString('ko-KR')}m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)}km`)
+
+/**
+ * ✏️ 정기 개선 2026-12-16 06:35 (새로 추가): 근무자가 '출근 확인 요청'을 보낼 때 잡힌 거리 → 담당자가 볼 판단 (화면 안내만 · 출근 처리 규칙은 그대로)
+ *  none: 위치를 못 읽음 · in: 반경 안 · near: 반경 밖이지만 반경(최소 300m)만큼 안 — 실내·지하에서 흔함
+ *  mid: 그보다 멀고 반경 밖 2km 안 · far: 반경 밖 2km 넘게 — 출근 처리 전에 전화로 확인
+ */
+export type ArriveFar = 'none' | 'in' | 'near' | 'mid' | 'far'
+export function arriveFar(dist: number | null | undefined, radius: number): ArriveFar {
+  if (dist == null || !Number.isFinite(dist)) return 'none'
+  const over = dist - radius
+  if (over <= 0) return 'in'
+  if (over <= Math.max(radius, 300)) return 'near'
+  return over > 2000 ? 'far' : 'mid'
+}

@@ -37,6 +37,7 @@ import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-1
 import { wasUndone } from '@/lib/undoOut'
 import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-14 18:35: 연장 확인 다시 알리기 (새로 추가)
 import { approveArrivalAll } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-15 09:35: 출근 요청 n명 모두 처리 (새로 추가)
+import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 06:35: 출근 확인 요청 때 잡힌 거리 판단 (새로 추가)
 import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
@@ -227,6 +228,8 @@ export default async function AttTab({
   const nudgeable = absent.filter((u) => !lateOf.has(u) && !arriveOf.has(u)).length
   // ✏️ 정기 개선 2026-12-15 09:35: 아직 기록 없이 출근 확인을 요청한 사람 (2명 이상이면 '모두 처리' 칩) — 새로 추가
   const askers = absent.filter((u) => arriveOf.has(u))
+  // ✏️ 정기 개선 2026-12-16 06:35 (새로 추가): 그중 행사장에서 반경 밖 2km 넘게 잡힌 사람 ('모두 처리' 칩에 '먼 곳 n' · 첫 누름 문구가 알려 줌 — 처리 규칙은 그대로)
+  const farAskers = job.lat != null && job.lng != null ? askers.filter((u) => arriveFar(arriveOf.get(u)?.distance, job.gps_radius_m) === 'far').length : 0
   const today = kstDate()
   // ✏️ 사용자 요청 2026-12-12 "잘못 종료 누른 경우에도 수정할수 있게": '다시 근무 중으로' 되돌릴 수 있는 기록 (서버 reopenAttendance와 같은 기준 —
   // 지급 전 · 오늘 또는 어제(밤샘) · 퇴근한 지 12시간 안 · 취소·임시 저장 공고 아님)
@@ -611,8 +614,18 @@ export default async function AttTab({
               className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full transition-shadow duration-200 data-[hash-focus]:ring-2 data-[hash-focus]:ring-brand-400 data-[hash-focus]:ring-offset-1 motion-reduce:animate-none"
               data-target-land
             >
-              <ConfirmSubmit className="chip-primary" confirmText={`${askers.length}명 모두 각자 요청한 시각으로 출근 처리할까요?`}>
+              {/* ✏️ 정기 개선 2026-12-16 06:35: 멀리서 요청한 사람이 섞이면 칩 끝 '먼 곳 n' + 첫 누름 문구로 한 번 더 알림 (0.25초 톡 · 움직임 줄이기면 없음)
+                  예전: confirmText={`${askers.length}명 모두 각자 요청한 시각으로 출근 처리할까요?`} · 칩 글자 '📍 출근 요청 n명 모두 처리'만 */}
+              <ConfirmSubmit
+                className="chip-primary"
+                confirmText={farAskers > 0 ? `멀리서 요청한 ${farAskers}명도 있어요 · 그래도 모두 처리할까요?` : `${askers.length}명 모두 각자 요청한 시각으로 출근 처리할까요?`}
+              >
                 📍 출근 요청 {askers.length}명 모두 처리
+                {farAskers > 0 && (
+                  <span data-arrive-all-far={farAskers} className="ml-1.5 inline-block animate-pop rounded-full bg-rose-500 px-1.5 text-[11px] leading-4 font-bold text-white [animation-duration:250ms] motion-reduce:animate-none">
+                    먼 곳 {farAskers}
+                  </span>
+                )}
               </ConfirmSubmit>
             </form>
           )}
@@ -992,6 +1005,66 @@ export default async function AttTab({
                           {ask.at} 출근 처리
                         </SubmitButton>
                       </form>
+                      {/* ✏️ 정기 개선 2026-12-16 06:35 (새로 추가): 잡힌 거리 막대 + 한 줄 판단 — 출근 처리 전에 '현장 근처인지, 멀리서 누른 건지' 바로 보이게
+                          초록 칸 = 허용 반경 · 점 = 요청할 때 잡힌 위치 (반경 끝에서 점까지 0.25초에 자람 · 점은 톡 · 움직임 줄이기면 없음)
+                          반경 근처(실내·지하에서 흔함) 초록 / 반경 밖 2km 안 주황 / 2km 넘게 빨강 + '전화로 확인' / 못 읽음 회색
+                          거리 숫자는 위 줄 '(약 1,234m로 잡힘)' 그대로 (여기선 되풀이 안 함) · 공고에 좌표가 없으면 이 줄 없음 · 출근 처리 규칙·버튼은 그대로
+                          예전: 위 줄 끝 '(약 1,234m로 잡힘)'만 */}
+                      {job.lat != null &&
+                        job.lng != null &&
+                        (() => {
+                          const r = job.gps_radius_m
+                          const d = ask.distance
+                          const kind = arriveFar(d, r)
+                          const span = Math.max(d ?? 0, r) * 1.12
+                          const zone = Math.min(80, Math.max(8, (r / span) * 100))
+                          const me = d == null ? 0 : kind === 'in' ? Math.max(4, Math.min(zone - 2, (d / span) * 100)) : Math.min(94, Math.max(zone + 6, (d / span) * 100))
+                          const tel = u?.phone?.replace(/\D/g, '')
+                          const tone = kind === 'far' ? 'text-rose-700' : kind === 'mid' ? 'text-amber-800' : kind === 'none' ? 'text-sub' : 'text-emerald-700'
+                          return (
+                            <div
+                              data-arrive-dist={kind}
+                              title={d != null ? `행사장에서 약 ${d.toLocaleString('ko-KR')}m로 잡혔어요 (허용 반경 ${r.toLocaleString('ko-KR')}m)${kind === 'near' ? ' · 실내·지하에서는 이만큼 멀게 잡히곤 해요' : ''}` : '요청할 때 위치를 읽지 못했어요 (위치 꺼짐 등)'}
+                              className="flex w-full basis-full items-center gap-2 text-xs"
+                            >
+                              {d != null && (
+                                <span aria-hidden className="relative h-1.5 w-14 shrink-0 rounded-full bg-white ring-1 ring-brand-100">
+                                  <span className="absolute inset-y-0 left-0 rounded-full bg-emerald-400" style={{ width: `${zone}%` }} />
+                                  {kind !== 'in' && (
+                                    <span
+                                      className={`absolute inset-y-0 origin-left animate-grow rounded-r-full [animation-delay:0ms] [animation-duration:250ms] motion-reduce:animate-none ${kind === 'far' ? 'bg-rose-200' : kind === 'mid' ? 'bg-amber-200' : 'bg-emerald-200'}`}
+                                      style={{ left: `${zone}%`, width: `${me - zone}%` }}
+                                    />
+                                  )}
+                                  <span
+                                    data-arrive-dot
+                                    className={`absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 animate-pop rounded-full ring-2 ring-white [animation-delay:150ms] [animation-duration:250ms] motion-reduce:animate-none ${kind === 'far' ? 'bg-rose-500' : kind === 'mid' ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                                    style={{ left: `${me}%` }}
+                                  />
+                                </span>
+                              )}
+                              <span className={`min-w-0 flex-1 break-keep font-semibold ${tone}`} data-arrive-dist-text>
+                                {kind === 'none'
+                                  ? '위치를 못 읽었어요'
+                                  : kind === 'in'
+                                    ? `반경 ${distText(r)} 안`
+                                    : kind === 'near'
+                                      ? '반경 근처 · 실내면 흔해요'
+                                      : kind === 'mid'
+                                        ? `반경 ${distText(r)} 밖`
+                                        : null}
+                                {kind === 'far' &&
+                                  (tel ? (
+                                    <a href={`tel:${tel}`} className="underline-offset-2 hover:underline" data-arrive-call>
+                                      멀어요 · 전화로 확인 ›
+                                    </a>
+                                  ) : (
+                                    '멀어요 · 전화로 확인해 주세요'
+                                  ))}
+                              </span>
+                            </div>
+                          )
+                        })()}
                     </div>
                   )}
                   {late && !ask && (
