@@ -1587,8 +1587,12 @@ export default async function MePage(props: PageProps<'/me'>) {
               const forgot = open && open.work_date < today && Date.now() >= scheduledEnd(shiftOf(job, open), open.work_date).getTime() ? open : null
               // 기록 없이 근무 시간이 지난 근무: 서명·출근 안내 대신 '시간이 지났어요' 한 칸 (휴게·준비물 줄도 뺌)
               const over = overNoRecord(a)
+              // ✏️ 정기 개선 2026-12-16 18:35 (새로 추가): 다른 근무(다른 회사일 수도)를 아직 종료하지 않았으면 — 이 카드 '근무 시작' 위에 안내 한 줄 (내 기록만 · 서버 규칙은 그대로)
+              const otherOpen = openAtt && openAtt.job_id !== job.id ? openAtt : null
+              const otherApp = otherOpen ? (todayApps.find((x) => x.job_id === otherOpen.job_id) ?? null) : null
               return (
-                <div key={a.id} className={`card relative space-y-4 ring-1 ${over ? 'ring-line' : 'ring-brand-100'}`} data-today-card={over ? 'over' : ''}>
+                // ✏️ 정기 개선 2026-12-16 18:35: 카드마다 id(today-…) + 눌러 내려오면 테두리 한 번 (data-target-land · 움직임 줄이기면 없음) — 예전: id·scroll-mt-24·data-target-land 없음
+                <div key={a.id} id={`today-${a.id}`} data-target-land className={`card relative scroll-mt-24 space-y-4 ring-1 ${over ? 'ring-line' : 'ring-brand-100'}`} data-today-card={over ? 'over' : ''}>
                   <div>
                     {/* ✏️ 정기 개선 2026-12-09 02:35: 회사는 첫 글자 표시 + 부르는 이름, 행사 이름은 그 뒤 (길면 행사 이름부터 줄어듦)
                         예전: <p className="truncate text-xs font-semibold text-mute">{['🏢 회사 이름', job.event_name].join(' · ')}</p> */}
@@ -1824,6 +1828,65 @@ export default async function MePage(props: PageProps<'/me'>) {
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-16 18:35 (새로 추가): 근무 중에 오늘 그다음 근무(다른 회사일 수도)가 남았으면 '그다음 근무 20:00' + 이 근무 끝과의 간격 한 줄
+                          · 내 확정 근무만 (취소된 공고·오늘 고르지 않은 날·이미 기록 있는 근무·시간이 다 지난 근무 빼고) · 그날 서로 동의한 시간 변경이 있으면 그 시각
+                          · 간격 30분 이하 노란 · 겹치면 빨간 · 다른 회사면 짧은 이름 (법인 표시는 1px) · 누르면 그 카드로 (테두리 한 번) · 0.25초 올라옴 (움직임 줄이기면 없음) · 예전: 없음 */}
+                      {(() => {
+                        const thisEnd = scheduledEnd(todayShift(job, open), open.work_date).getTime()
+                        const nx = todayApps
+                          .filter(
+                            (x) =>
+                              x.id !== a.id &&
+                              x.job.status !== 'cancelled' &&
+                              workDays(x).includes(today) &&
+                              !atts.some((t) => t.job_id === x.job_id && t.work_date === today) &&
+                              !overNoRecord(x),
+                          )
+                          .map((x) => ({ x, st: todayShift(x.job).start_time, at: kstAt(today, todayShift(x.job).start_time).getTime() }))
+                          .sort((p, q) => p.at - q.at)[0]
+                        if (!nx) return null
+                        const gap = Math.round((nx.at - thisEnd) / 60_000)
+                        const dur = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`)
+                        const tone = gap < 0 ? 'over' : gap <= 30 ? 'tight' : 'ok'
+                        const cp = companyParts(nx.x.job.company?.company_name ?? '')
+                        const showCo = nx.x.job.company_id !== job.company_id && !!cp.core
+                        const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                        return (
+                          <a
+                            href={`#today-${nx.x.id}`}
+                            className="flex animate-rise items-center gap-2.5 rounded-xl bg-bg px-3.5 py-2.5 text-left text-sm transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none"
+                            data-live-next={nx.x.id}
+                          >
+                            <Icon name="calendar" className="shrink-0 text-brand-600" />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <b className="min-w-0 truncate font-semibold text-ink tabular-nums" data-live-next-when>
+                                  그다음 근무 {hhmm(nx.st)}
+                                </b>
+                                <span
+                                  className={`shrink-0 rounded-full px-1.5 py-px text-[11px] font-semibold whitespace-nowrap ${tone === 'over' ? 'bg-rose-50 text-rose-700' : tone === 'tight' ? 'bg-amber-50 text-amber-700' : 'bg-white text-sub ring-1 ring-line'}`}
+                                  data-live-next-gap={tone}
+                                >
+                                  {gap < 0 ? `${dur(-gap)} 겹침` : gap === 0 ? '바로 이어서' : `${dur(gap)} 간격`}
+                                </span>
+                              </span>
+                              <span className="block truncate text-xs text-mute" data-live-next-what>
+                                {showCo && (
+                                  <span className="font-semibold text-sub" data-live-next-co={cp.core.trim()}>
+                                    {cp.pre && <span className={legal}>{cp.pre}</span>}
+                                    {cp.core}
+                                    {cp.post && <span className={legal}>{cp.post}</span>}
+                                  </span>
+                                )}
+                                {showCo ? ` · ${nx.x.job.title}` : nx.x.job.title}
+                              </span>
+                            </span>
+                            <span aria-hidden className="shrink-0 text-mute">
+                              ›
+                            </span>
+                          </a>
+                        )
+                      })()}
                     </div>
                   ) : docsLeft > 0 && !over && !todayAtt?.clock_out ? (
                     // 누르면 바로 그 서류 서명 화면 (위로 올라가 찾지 않게) · 여러 건이면 서명 뒤 다음 서류로 이어짐
@@ -2063,6 +2126,46 @@ export default async function MePage(props: PageProps<'/me'>) {
                     </div>
                   ) : (
                     <div className="space-y-3">
+                      {/* ✏️ 정기 개선 2026-12-16 18:35 (새로 추가): 다른 근무를 아직 종료하지 않았으면 '근무 시작'을 눌러도 막히니 (서버: '아직 종료하지 않은 근무가 있습니다') 미리 한 줄
+                          · 다른 회사면 그 회사 짧은 이름 (법인 표시는 1px) · 공고 · 시작 시각 · 누르면 위 근무 중 카드로 (테두리 한 번)
+                          · 이 근무 시작 시각이 지났으면 빨간 톤 · 0.25초 톡 (움직임 줄이기면 없음) · 예전: 없음 (누르면 오류 글만) */}
+                      {otherOpen &&
+                        (() => {
+                          const oj = otherApp?.job ?? null
+                          const cp = companyParts(oj?.company?.company_name ?? '')
+                          const showCo = !!oj && oj.company_id !== job.company_id && !!cp.core
+                          const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                          const inAt = otherOpen.adj_in ?? otherOpen.clock_in
+                          const late = Date.now() >= kstAt(today, todayShift(job).start_time).getTime()
+                          return (
+                            <a
+                              href={otherApp ? `#today-${otherApp.id}` : '#today-work'}
+                              className={`flex animate-pop items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm ring-1 transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none ${late ? 'bg-rose-50 ring-rose-200' : 'bg-amber-50 ring-amber-200'}`}
+                              data-other-open={late ? 'late' : 'soon'}
+                            >
+                              <span className="relative mt-1.5 flex size-2.5 shrink-0" aria-hidden>
+                                <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden" />
+                                <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <b className={`block font-semibold ${late ? 'text-rose-800' : 'text-amber-900'}`}>다른 근무가 아직 진행 중이에요</b>
+                                <span className="block truncate text-xs text-sub" data-other-open-what>
+                                  {showCo && (
+                                    <span className="font-semibold text-ink" data-other-open-co={cp.core.trim()}>
+                                      {cp.pre && <span className={legal}>{cp.pre}</span>}
+                                      {cp.core}
+                                      {cp.post && <span className={legal}>{cp.post}</span>}
+                                    </span>
+                                  )}
+                                  {showCo ? ' · ' : ''}
+                                  {oj?.title ?? '근무'} · {otherOpen.work_date < today ? `${fmtDate(otherOpen.work_date)} ` : ''}
+                                  {kstTime(inAt)} 시작
+                                </span>
+                                <span className={`mt-0.5 block text-xs font-bold ${late ? 'text-rose-700' : 'text-amber-800'}`}>먼저 그 근무를 종료해 주세요 ↑</span>
+                              </span>
+                            </a>
+                          )
+                        })()}
                       {/* 출근 확인을 요청해 두었으면 '근무 시작을 눌러 주세요' 안내는 빼고 (기다리는 중 안내만) */}
                       {!arriveSent.has(job.id) && <StartCountdown
                         startAt={kstAt(today, todayShift(job).start_time).toISOString()}
