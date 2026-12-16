@@ -15,6 +15,7 @@ import { workerPaydays } from '@/lib/worker-payday'
 import PaydayLine from '@/components/PaydayLine'
 import { FIX_DAYS, parseFix, pendingFix } from '@/lib/signals'
 import { FixRequest } from '@/components/worker'
+import { farPunch } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 14:35
 import { CopyButton } from '@/components/ui'
 // ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
 import ChipInView from '@/components/ChipInView'
@@ -136,6 +137,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
             t.end && !r.paid && r.work_date >= fixFrom && r.work_date < today
               ? { inAt: t.start.toISOString(), outAt: t.end.toISOString(), sent: fixSentOf(job.id, r.work_date) }
               : null,
+          // ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 현장에서 많이 먼 곳에서 누른 쪽 (정정 요청 줄에만 씀)
+          far: farPunch(r, job),
         }
       }),
   }))
@@ -600,6 +603,13 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                             · 고친 날 {days.filter((d) => d.fixedBy).length}
                           </span>
                         )}
+                        {/* ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 정정 요청할 수 있는 날 중 현장에서 많이 먼 곳에서 누른 날 (요청 보낸 날은 뺌) — 접힌 채로도 알게 */}
+                        {days.some((d) => d.fix && !d.fix.sent && d.far) && (
+                          <span className="text-rose-700" data-history-far-count>
+                            {' '}
+                            · 먼 곳에서 누름 {days.filter((d) => d.fix && !d.fix.sent && d.far).length}
+                          </span>
+                        )}
                       </summary>
                       {/* ✏️ 2026-11-27 05:36: 펼치면 목록이 위에서 짧게 내려옴 (0.25초 · 움직임 줄이기면 바로 — globals.css 전체 규칙) */}
                       <ul className="mt-1.5 space-y-1 text-[13px] tabular-nums group-open:animate-slide-down group-open:[animation-duration:250ms]">
@@ -625,7 +635,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                               </p>
                             )}
                             {/* 지난 며칠 근무: 시각이 틀렸으면 여기서 바로 정정 요청 (담당자가 문의 대화에서 한 번에 고침) */}
-                            {d.fix && <FixRequest attendanceId={d.id} workDate={d.date} inAt={d.fix.inAt} outAt={d.fix.outAt} inText={d.in} outText={d.out} sent={d.fix.sent} compact />}
+                            {/* ✏️ 정기 개선 2026-12-16 14:35: far 추가 (예전: far 없음) */}
+                            {d.fix && <FixRequest attendanceId={d.id} workDate={d.date} inAt={d.fix.inAt} outAt={d.fix.outAt} inText={d.in} outText={d.out} sent={d.fix.sent} compact far={d.far} />}
                           </li>
                         ))}
                       </ul>

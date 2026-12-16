@@ -91,3 +91,23 @@ export function arriveFar(dist: number | null | undefined, radius: number): Arri
   if (over <= Math.max(radius, 300)) return 'near'
   return over > 2000 ? 'far' : 'mid'
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 근무자 본인 기록에서 현장에서 많이 먼 곳(반경 밖 mid·far)에서 누른 쪽
+ *  정산 탭 '먼 곳에서 누른 출퇴근'과 같은 기준 · 담당자가 이미 고친 쪽(adj_)은 뺌 · 위치 없는 공고는 없음
+ *  둘 다 멀면 더 먼 쪽 하나만 (화면 안내만 · 출퇴근 기록·급여 계산은 그대로)
+ */
+export function farPunch(
+  a: { in_distance_m: number | null; out_distance_m: number | null; clock_out: string | null; adj_in: string | null; adj_out: string | null },
+  job: { lat: number | null; lng: number | null; gps_radius_m: number },
+): { side: 'in' | 'out'; m: number } | null {
+  if (job.lat == null || job.lng == null) return null
+  const bad = (m: number) => {
+    const k = arriveFar(m, job.gps_radius_m)
+    return k === 'mid' || k === 'far'
+  }
+  const sides: { side: 'in' | 'out'; m: number }[] = []
+  if (!a.adj_in && a.in_distance_m != null && bad(a.in_distance_m)) sides.push({ side: 'in', m: a.in_distance_m })
+  if (a.clock_out && !a.adj_out && a.out_distance_m != null && bad(a.out_distance_m)) sides.push({ side: 'out', m: a.out_distance_m })
+  return sides.sort((x, y) => y.m - x.m)[0] ?? null
+}

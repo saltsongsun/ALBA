@@ -23,7 +23,7 @@ import { UNDO_OUT_MIN } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-
 import { BANKS } from '@/lib/privacy'
 import { fixTime } from '@/lib/signals'
 import { kstDate, kstTime, minutesText } from '@/lib/time'
-import { walkMin } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 02:35: 위치에 막혔을 때 '걸어서 약 n분'
+import { distText, walkMin } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 02:35: 위치에 막혔을 때 '걸어서 약 n분' · ✏️ 14:35: distText 추가 (예전: walkMin만)
 import AccountDigits from './AccountDigits'
 import BankGuess from './BankGuess' // ✏️ 정기 개선 2026-12-12 01:35
 import Icon from './Icon'
@@ -1027,10 +1027,13 @@ export function FixRequest({
   outText,
   sent,
   compact = false,
+  far = null,
 }: {
   attendanceId: string
   /** 지난 근무 화면의 날짜별 줄 안: 작은 글자 링크 ('이날 기록 정정 요청') */
   compact?: boolean
+  /** ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 현장에서 많이 먼 곳에서 누른 쪽 (farPunch) — 있으면 정정 요청을 먼저 권함 */
+  far?: { side: 'in' | 'out'; m: number } | null
   /** 근무 날 (YYYY-MM-DD) · 지금 기록된 출근·종료 (ISO) — 고른 시각을 서버와 같은 방식으로 바로 확인 */
   workDate: string
   inAt: string
@@ -1042,8 +1045,9 @@ export function FixRequest({
 }) {
   const [state, action] = useActionState(requestFix.bind(null, attendanceId), null)
   const [open, setOpen] = useState(false)
-  const [field, setField] = useState<'in' | 'out'>('out')
-  const [time, setTime] = useState(outText)
+  // ✏️ 정기 개선 2026-12-16 14:35: 먼 곳에서 누른 쪽이 있으면 그 칸을 먼저 고름 (예전: 늘 'out' · outText)
+  const [field, setField] = useState<'in' | 'out'>(far?.side ?? 'out')
+  const [time, setTime] = useState(far?.side === 'in' ? inText : outText)
   const done = state?.ok
   // 보내기 전에 바로 확인 (인사이트: '아직 오지 않은 시각이에요'를 보낸 뒤에야 봄)
   // warn: 노란 테두리로 알림 · 아니면 '바꿀 시각을 골라 주세요'처럼 조용히 안내만 (둘 다 보내기 막음)
@@ -1055,6 +1059,20 @@ export function FixRequest({
     if (field === 'in' && want >= new Date(outAt).getTime()) return { warn: true, text: `출근은 종료(${outText})보다 앞이어야 해요` }
     return null
   })()
+  // ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 고른 시각이 맞으면 '종료 18:00 → 17:30 · 근무 −30분'을 바로 보여 줌
+  //   (기록된 시각 기준 분 차이만 · 금액은 말하지 않음 — 휴게·단위 계산은 담당자가 고친 뒤 정산에서)
+  const fixDiff = (() => {
+    if (fixHint) return null
+    const cur = new Date(field === 'in' ? inAt : outAt).getTime()
+    const want = fixTime(workDate, { field, time }, new Date(inAt)).getTime()
+    const min = Math.round((want - cur) / 60_000)
+    if (!min) return null
+    // 출근을 앞당기거나 종료를 늦추면 근무가 늘어남
+    const longer = field === 'in' ? min < 0 : min > 0
+    return { from: field === 'in' ? inText : outText, longer, abs: Math.abs(min) }
+  })()
+  // 받침에 맞춰 을/를 ('시작을' · '종료를')
+  const farWord = far?.side === 'in' ? '근무 시작을' : '근무 종료를'
   useEffect(() => {
     if (done) setOpen(false)
   }, [done])
@@ -1070,18 +1088,57 @@ export function FixRequest({
           </p>
         )
       )}
+      {/* ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 현장에서 많이 먼 곳에서 누른 기록 — 아직 정정 요청 전일 때만 (말은 아래 칸과 같게 '출근'·'종료')
+          큰 화면: 빨간 상자 + '실제 종료 시각 알리기' (그 칸이 골라진 채 열림) · 지난 근무 줄 안: 작은 빨간 한 줄 */}
+      {!open && far && !sent && !done && (
+        compact ? (
+          <p className="flex min-w-0 items-center gap-1 text-xs font-semibold text-rose-700" data-fix-far={far.side}>
+            <Icon name="pin" className="shrink-0" />
+            <span className="min-w-0 truncate">
+              현장에서 약 {distText(far.m)} 먼 곳에서 {far.side === 'in' ? '출근' : '종료'} 누름
+            </span>
+          </p>
+        ) : (
+          <div className="animate-pop rounded-xl bg-rose-50 px-3.5 py-3 text-rose-900 [animation-duration:250ms] motion-reduce:animate-none" data-fix-far={far.side}>
+            <p className="flex items-start gap-1.5 text-sm font-semibold break-keep">
+              <Icon name="pin" className="mt-0.5 shrink-0 text-rose-600" />
+              <span className="min-w-0">
+                현장에서 약 <b className="tabular-nums">{distText(far.m)}</b> 떨어진 곳에서 <span className="whitespace-nowrap">{farWord}</span> 눌렀어요
+              </span>
+            </p>
+            <p className="mt-0.5 pl-[1.4rem] text-xs text-rose-800 tabular-nums">
+              기록된 {far.side === 'in' ? '출근' : '종료'} {far.side === 'in' ? inText : outText} · 실제와 다르면 알려 주세요
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(true)
+                setField(far.side)
+                setTime(far.side === 'in' ? inText : outText)
+              }}
+              className="mt-2.5 w-full rounded-lg bg-white py-2.5 text-sm font-bold text-rose-700 ring-1 ring-rose-200 transition active:scale-[0.99] motion-reduce:transition-none"
+              data-fix-far-go
+            >
+              실제 {far.side === 'in' ? '출근' : '종료'} 시각 알리기
+            </button>
+          </div>
+        )
+      )}
       {!open ? (
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(true)
-            setTime(field === 'in' ? inText : outText)
-          }}
-          className={compact ? 'tap text-xs font-semibold text-brand-600' : 'w-full text-center text-sm font-semibold text-sub underline underline-offset-4'}
-          data-fix-open
-        >
-          {sent || done ? '다시 요청하기' : compact ? '이날 기록 정정 요청' : '시각이 잘못 찍혔나요? 정정 요청'}
-        </button>
+        // ✏️ 정기 개선 2026-12-16 14:35: 위 빨간 상자가 있으면 큰 화면의 이 링크는 숨김 (같은 일을 하는 버튼이 둘이 되지 않게) — 예전: 늘 보임
+        !(far && !sent && !done && !compact) && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true)
+              setTime(field === 'in' ? inText : outText)
+            }}
+            className={compact ? 'tap text-xs font-semibold text-brand-600' : 'w-full text-center text-sm font-semibold text-sub underline underline-offset-4'}
+            data-fix-open
+          >
+            {sent || done ? '다시 요청하기' : compact ? '이날 기록 정정 요청' : '시각이 잘못 찍혔나요? 정정 요청'}
+          </button>
+        )
       ) : (
         <form action={action} onReset={keepInputs} className="animate-pop space-y-3 rounded-xl bg-bg p-3.5">
           <p className="text-sm font-bold">어느 시각이 틀렸나요?</p>
@@ -1135,6 +1192,24 @@ export function FixRequest({
               role="status"
             >
               {fixHint.text}
+            </p>
+          )}
+          {/* ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 바뀌는 만큼 바로 보기 — 시각을 바꿀 때마다 살짝 튀어나옴 (움직임 줄이기면 그대로) */}
+          {fixDiff && (
+            <p
+              key={`${field}-${time}`}
+              id={`fix-hint-${attendanceId}`}
+              className="-mt-1.5 flex animate-pop flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums [animation-duration:200ms] motion-reduce:animate-none"
+              data-fix-diff={fixDiff.longer ? 'longer' : 'shorter'}
+              role="status"
+            >
+              <span className="font-semibold text-ink">
+                {field === 'in' ? '출근' : '종료'} <s className="font-normal text-mute">{fixDiff.from}</s> → {time}
+              </span>
+              <span className={`rounded-full px-1.5 py-px text-[11px] font-bold ${fixDiff.longer ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                근무 {fixDiff.longer ? '+' : '−'}
+                {minutesText(fixDiff.abs)}
+              </span>
             </p>
           )}
           <input name="reason" maxLength={100} className="input bg-white text-sm" placeholder="사유 (선택) 예: 실수로 종료를 일찍 눌렀어요" />

@@ -19,6 +19,7 @@ import { APP_STATUS } from '@/components/JobCard'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { askToText, latestAsks, waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 한 장만 · ✏️ 정기 개선 2026-12-12 21:35: askToText·waitingAsk 추가 (예전: latestAsks만)
 import { ClockPanel, FixRequest, ForgotClockOut, FullTimeRequest, LateNotice, StartCountdown, UndoClockOut, type Seen } from '@/components/worker' // ✏️ 사용자 요청 2026-12-12: UndoClockOut 추가 (예전: UndoClockOut 없음)
+import { farPunch } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 14:35: 먼 곳에서 누른 출퇴근 안내
 import { UNDO_OUT_MIN } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12
 import SickLeave from '@/components/SickLeave' // ✏️ 사용자 요청 2026-12-13: 아파서·다쳐서 먼저 가요
 import { SickDay } from '@/components/SickLeave' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 오늘 못 가요
@@ -2027,6 +2028,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           inText={kstTime(todayAtt.adj_in ?? todayAtt.clock_in)}
                           outText={kstTime(todayAtt.adj_out ?? todayAtt.clock_out)}
                           sent={fixSent(job.id)?.full ? null : fixSent(job.id)}
+                          // ✏️ 정기 개선 2026-12-16 14:35: 현장에서 많이 먼 곳에서 누른 기록이면 정정 요청을 먼저 권함 (예전: 없음)
+                          far={farPunch(todayAtt, job)}
                         />
                       )}
                     </div>
