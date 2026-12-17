@@ -3,6 +3,7 @@ import { lastNudge, lastNudgeAt } from '@/lib/nudge'
 import PushLevel from '@/components/PushLevel'
 import { myPushLevel } from '@/app/actions/push'
 import SlotBar from '@/components/SlotBar'
+import AvailDays from '@/components/AvailDays' // ✏️ 정기 개선 2026-12-17 06:35: 확정 대기 카드 가능일 날짜 칩
 import Icon, { type IconName } from '@/components/Icon'
 import Link from 'next/link'
 // ✏️ 정기 개선 2026-12-03 13:36: 다른 회사 칩 이름 나누기 · 시작하기 '내 다른 회사 공고로 시작'의 회사 첫 글자
@@ -1309,12 +1310,29 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         )}
         {notedBadge(p)}
       </div>
-      {(p.available_dates || p.message) && (
-        <div className="rounded-xl bg-bg px-3 py-2 text-sm text-sub">
-          {p.available_dates && <p>가능일 {p.available_dates.map(fmtDate).join(', ')}</p>}
-          {p.message && <p>“{p.message}”</p>}
-        </div>
-      )}
+      {/* ✏️ 정기 개선 2026-12-17 06:35: 여러 날 행사는 가능일을 날짜 칩으로 (행사 날 모두 · 고른 날 진하게 · 안 고른 날 줄 긋기 · '가능일 n/m일')
+          칩을 누르면 그 공고 지원자 탭에서 그날 근무할 수 있는 사람만 · 모든 날 가능(고른 날 없음)도 '모든 날 n일'로 보임 · 하루짜리 행사는 예전 그대로
+          예전: {(p.available_dates || p.message) && (
+                  <div className="rounded-xl bg-bg px-3 py-2 text-sm text-sub">
+                    {p.available_dates && <p>가능일 {p.available_dates.map(fmtDate).join(', ')}</p>}
+                    {p.message && <p>“{p.message}”</p>}
+                  </div>
+                )} */}
+      {(() => {
+        const days = dateList(p.job.start_date, p.job.end_date)
+        const multiDay = days.length > 1
+        if (!p.available_dates && !p.message && !multiDay) return null
+        return (
+          <div className={`${multiDay ? 'space-y-1 ' : ''}rounded-xl bg-bg px-3 py-2 text-sm text-sub`}>
+            {multiDay ? (
+              <AvailDays dates={days} picked={p.available_dates} today={kstDate()} href={(d) => `/admin/jobs/${p.job.id}?tab=apps&day=${d}`} />
+            ) : (
+              p.available_dates && <p>가능일 {p.available_dates.map(fmtDate).join(', ')}</p>
+            )}
+            {p.message && <p>“{p.message}”</p>}
+          </div>
+        )
+      })()}
       <Clash p={p} />
       {startedNow(p) && (
         // 오늘 근무가 이미 시작: 확정하면 지금 와야 하니 전화로 먼저 확인 (아래 전화 버튼)

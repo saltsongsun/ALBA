@@ -39,6 +39,7 @@ import { MEMBER_TYPES, specialtyMatch } from '@/lib/members'
 import { careerText } from '@/lib/careers'
 import SlotBar from '@/components/SlotBar'
 import KeepChipInView from '@/components/KeepChipInView'
+import AvailDays from '@/components/AvailDays' // ✏️ 정기 개선 2026-12-17 06:35: 가능일 날짜 칩
 import { smsHead, won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { WAIT_HEAD } from '@/lib/signals'
@@ -515,8 +516,22 @@ export default async function AppsTab({
             </p>
           )
         })()}
-        <div className="rounded-xl bg-bg px-3 py-2 text-sm text-sub">
-          <p>가능일 {a.available_dates ? a.available_dates.map(fmtDate).join(', ') : '전체'}</p>
+        {/* ✏️ 정기 개선 2026-12-17 06:35: empty:hidden 더함 — 하루짜리 행사에서 가능일 줄을 빼면 한마디·경력이 없을 때 빈 회색 상자가 남지 않게 (예전: className="rounded-xl bg-bg px-3 py-2 text-sm text-sub") */}
+        <div className="rounded-xl bg-bg px-3 py-2 text-sm text-sub empty:hidden">
+          {/* ✏️ 정기 개선 2026-12-17 06:35: 가능일을 날짜 칩으로 — 여러 날 행사는 행사 날 모두 칩(고른 날 진하게 · 안 고른 날 줄 긋기 · 대기자는 이미 다 찬 날 주황 '· 참')
+              '가능일 n/m일 · 다 찬 날 n일' · 칩을 누르면 그날 근무할 수 있는 사람만 (위 날짜 칩과 같은 거르기 · 다시 누르면 풀기)
+              하루짜리 행사는 위 공고 날짜와 같은 말이라 줄을 뺌
+              예전: <p>가능일 {a.available_dates ? a.available_dates.map(fmtDate).join(', ') : '전체'}</p> */}
+          {multi && (
+            <AvailDays
+              dates={dates}
+              picked={a.available_dates}
+              full={a.status === 'applied' && !tbd ? fullDays(a, dates, byDay, job.headcount).filter((d) => d >= today) : []}
+              on={shownDay}
+              today={today}
+              href={(d) => `/admin/jobs/${job.id}?tab=apps${sort === 'time' ? '' : `&sort=${sort}`}${shownDay === d ? '' : `&day=${d}`}`}
+            />
+          )}
           {a.message && <p className="text-ink">“{a.message}”</p>}
           {!!a.user.careers?.length && (
             <p className="mt-0.5 text-xs">
