@@ -48,6 +48,8 @@ import WaitNoteLine from '@/components/WaitNoteLine'
 import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 05:35: 서명할 서류 줄 회사 이름 짧게 · ✏️ 2026-12-09 02:35: CompanyLabel 추가
 import ChipInView from '@/components/ChipInView' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩
 import PendingCount from '@/components/PendingCount' // ✏️ 정기 개선 2026-12-08 17:35: 서명한 서류 회사 칩 (누른 뒤 불러오는 동안)
+import MyDays from '@/components/MyDays' // ✏️ 정기 개선 2026-12-17 10:35: 확정 근무의 '내 근무일' 날짜 칩
+import UpcomingCoFilter from '@/components/UpcomingCoFilter' // ✏️ 정기 개선 2026-12-17 10:35: '예정된 근무' 회사별로 골라 보기
 import PaydayLine from '@/components/PaydayLine'
 import OwedSummary, { type OwedRow } from '@/components/OwedSummary' // ✏️ 정기 개선 2026-12-11 21:35: 입금 대기 요약
 import { workerPaydays } from '@/lib/worker-payday'
@@ -440,6 +442,19 @@ export default async function MePage(props: PageProps<'/me'>) {
   // 오늘 근무가 없는 날은 다음 근무를 '오늘의 근무' 자리에 크게 보여 주므로, 아래 '예정된 근무' 목록에서는 그 근무를 뺌 (같은 근무를 두 번 보이지 않게)
   const heroNext = todayApps.length === 0 ? nextApp : null
   const restUpcoming = heroNext ? upcoming.filter((x) => x.id !== heroNext.id) : upcoming
+  // ✏️ 정기 개선 2026-12-17 10:35 — 새로 추가: '예정된 근무'의 회사별 개수 (내 확정 근무 안에서만 · 많은 순)
+  //   칩은 예정 근무가 3건 이상이고 회사가 두 곳 이상일 때만 · 회사 이름을 모르는 근무가 하나라도 있으면 칩 없이 예전 목록 그대로
+  const upCos = (() => {
+    const m = new Map<string, { id: string; name: string; n: number }>()
+    for (const a of restUpcoming) {
+      const id = a.job.company_id
+      const name = a.job.company?.company_name
+      if (!id || !name) continue
+      m.set(id, { id, name, n: (m.get(id)?.n ?? 0) + 1 })
+    }
+    return [...m.values()].sort((x, y) => y.n - x.n || x.name.localeCompare(y.name, 'ko'))
+  })()
+  const upCoChips = restUpcoming.length >= 3 && upCos.length > 1 && upCos.reduce((s, c) => s + c.n, 0) === restUpcoming.length
   // ✏️ 정기 개선 2026-12-16 22:35 — 새로 추가: 최근 24시간 안에 새로 확정된 예정 근무 (내 지원 · 담당자가 확정한 시각 decided_at · 취소된 공고 뺌)
   //   여러 회사에 지원해 두면 문자로 '확정됐어요'를 받아도 어느 근무인지 찾기 어려워서 → 맨 위 한 줄 '새로 확정된 근무 n건' + 카드마다 '✓ 새로 확정 · 오늘 14:05' + 이번 주 칸 초록 점
   const freshAt = (a: AppWithJob) => (a.decided_at ? Date.parse(a.decided_at) : NaN)
@@ -1665,7 +1680,9 @@ export default async function MePage(props: PageProps<'/me'>) {
                 {fmtDateRange(nextApp.job.start_date, nextApp.job.end_date)} {scheduleText(nextApp.job)}
                 {nextApp.job.location_name && ` · ${nextApp.job.location_name}`}
               </p>
-              {nextApp.available_dates && <p className="text-sm font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {nextApp.available_dates.map(fmtDate).join(' · ')}</p>}
+              {/* ✏️ 정기 개선 2026-12-17 10:35: '내 근무일'을 날짜 칩으로 (지난 날 흐리게 · 다음 근무일 굵은 테두리 · 남은 날 수 · 토 하늘 · 일 빨강 · 0.25초 차례로 톡)
+                  예전: {nextApp.available_dates && <p className="text-sm font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {nextApp.available_dates.map(fmtDate).join(' · ')}</p>} */}
+              {nextApp.available_dates && <MyDays days={nextApp.available_dates} today={today} big />}
               {nextApp.job.meeting_point && <p className="text-sm text-sub"><Icon name="flag" className="text-mute" /> 집결 {nextApp.job.meeting_point}</p>}
               {/* 미리 알아 두면 좋은 휴게·식사 (공고에 적힌 그대로 · 한 줄씩) */}
               {(() => {
@@ -2434,13 +2451,29 @@ export default async function MePage(props: PageProps<'/me'>) {
 
       {restUpcoming.length > 0 && (
         <section>
-          <h2 className="section-title">예정된 근무</h2>
+          {/* ✏️ 정기 개선 2026-12-17 10:35: 제목 옆에 몇 건 · 회사 몇 곳인지 (회사가 두 곳 이상일 때만 '회사 n곳') · 예전: <h2 className="section-title">예정된 근무</h2> */}
+          <h2 className="section-title">
+            예정된 근무{' '}
+            <span className="text-sm font-semibold text-mute" data-up-count={restUpcoming.length}>
+              · {restUpcoming.length}건{upCos.length > 1 && ` · 회사 ${upCos.length}곳`}
+            </span>
+          </h2>
+          {/* ✏️ 정기 개선 2026-12-17 10:35: 예정 근무 3건 이상 · 회사 두 곳 이상이면 회사 칩으로 골라 보기 (UpcomingCoFilter) · 아니면 예전 목록 그대로 */}
+          {((list: React.ReactNode) =>
+            upCoChips ? (
+              <UpcomingCoFilter cos={upCos} total={restUpcoming.length}>
+                {list}
+              </UpcomingCoFilter>
+            ) : (
+              list
+            ))(
           <div className="stagger space-y-2">
             {restUpcoming.map((a) => (
               <div
                 key={a.id}
                 id={`work-${a.id}`}
                 className="card scroll-mt-20 py-4 target:ring-2 target:ring-brand-300"
+                data-up-co={a.job.company_id || undefined} // ✏️ 정기 개선 2026-12-17 10:35: 회사 칩으로 거를 때 쓰는 회사 표시 (새로 추가)
                 data-target-land // ✏️ 정기 개선 2026-12-06 05:35: '이번 주' 칸을 눌러 내려오면 테두리가 짧게 한 번 퍼짐 (예전: 이 속성 없음 · 나머지 그대로)
               >
               <div className="flex items-center gap-3">
@@ -2450,7 +2483,9 @@ export default async function MePage(props: PageProps<'/me'>) {
                   <p className="text-sm text-sub">
                     {fmtDateRange(a.job.start_date, a.job.end_date)} {scheduleText(a.job)}
                   </p>
-                  {a.available_dates && <p className="mt-0.5 text-xs font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {a.available_dates.map(fmtDate).join(' · ')}</p>}
+                  {/* ✏️ 정기 개선 2026-12-17 10:35: '내 근무일'을 날짜 칩으로 (위 '다음 근무' 카드와 같은 모양)
+                      예전: {a.available_dates && <p className="mt-0.5 text-xs font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {a.available_dates.map(fmtDate).join(' · ')}</p>} */}
+                  {a.available_dates && <MyDays days={a.available_dates} today={today} />}
                   {upcomingExtras(a)}
                 </Link>
                 <div className="flex shrink-0 flex-col items-end gap-2">
@@ -2472,6 +2507,7 @@ export default async function MePage(props: PageProps<'/me'>) {
               </div>
             ))}
           </div>
+          )}
         </section>
       )}
 
