@@ -912,9 +912,47 @@ export default async function MePage(props: PageProps<'/me'>) {
     }
     return best ? { ...best, days } : null
   }
+  // ✏️ 정기 개선 2026-12-17 13:35 — 새로 추가: '확정 대기'의 회사별 개수 (내 지원 안에서만 · 많은 순 · '예정된 근무' 칩과 같은 규칙)
+  //   여러 회사에 지원해 두면 어느 회사 지원이 몇 건 기다리는지 한눈에 · 칩은 3건 이상이고 회사가 두 곳 이상일 때만
+  //   회사 이름을 모르는 지원이 하나라도 있으면 칩 없이 예전 목록 그대로
+  const waitCos = (() => {
+    const m = new Map<string, { id: string; name: string; n: number }>()
+    for (const a of waitingRows) {
+      const id = a.job.company_id
+      const name = a.job.company?.company_name
+      if (!id || !name) continue
+      m.set(id, { id, name, n: (m.get(id)?.n ?? 0) + 1 })
+    }
+    return [...m.values()].sort((x, y) => y.n - x.n || x.name.localeCompare(y.name, 'ko'))
+  })()
+  const waitCoChips = waitingRows.length >= 3 && waitCos.length > 1 && waitCos.reduce((s, c) => s + c.n, 0) === waitingRows.length
+  // ✏️ 정기 개선 2026-12-17 13:35 — 새로 추가: 지원한 지 며칠 됐는지 (내 지원 시각 created_at · 한국 날짜 기준) — '오늘 지원' · '어제 지원' · 'n일 전 지원'
+  const waitAge = (a: AppWithJob) => {
+    const t = a.created_at ? Date.parse(a.created_at) : NaN
+    if (!Number.isFinite(t)) return null
+    const n = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${kstDate(new Date(t))}T00:00:00Z`)) / 86_400_000)
+    if (n < 0) return null
+    return { n, text: n === 0 ? '오늘 지원' : n === 1 ? '어제 지원' : `${n}일 전 지원` }
+  }
   const waitingSection = waiting.length > 0 && (
     <section data-waiting={waitingFirst ? 'first' : 'below'}>
-      <h2 className="section-title">{waitingLive.length ? '확정 대기' : '지원 결과'}</h2>
+      {/* ✏️ 정기 개선 2026-12-17 13:35: 제목 옆에 몇 건 · 회사 몇 곳인지 (회사가 두 곳 이상일 때만 '회사 n곳')
+          예전: <h2 className="section-title">{waitingLive.length ? '확정 대기' : '지원 결과'}</h2> */}
+      <h2 className="section-title">
+        {waitingLive.length ? '확정 대기' : '지원 결과'}{' '}
+        <span className="text-sm font-semibold text-mute" data-wait-count={waitingRows.length}>
+          · {waitingRows.length}건{waitCos.length > 1 && ` · 회사 ${waitCos.length}곳`}
+        </span>
+      </h2>
+      {/* ✏️ 정기 개선 2026-12-17 13:35: 3건 이상 · 회사 두 곳 이상이면 회사 칩으로 골라 보기 (UpcomingCoFilter scope="wait") · 아니면 예전 목록 그대로 */}
+      {((list: React.ReactNode) =>
+        waitCoChips ? (
+          <UpcomingCoFilter scope="wait" cos={waitCos} total={waitingRows.length}>
+            {list}
+          </UpcomingCoFilter>
+        ) : (
+          list
+        ))(
       <div className="stagger space-y-2">
         {waitingRows.map((a, i) => {
           const day = (a.available_dates ?? []).filter((d) => d >= today).sort()[0] ?? (a.job.start_date >= today ? a.job.start_date : today)
@@ -942,6 +980,7 @@ export default async function MePage(props: PageProps<'/me'>) {
               data-target-land
               data-waiting-app={a.job_id}
               data-waiting-lapsed={lapsed ? '' : undefined}
+              data-wait-co={a.job.company_id || undefined} // ✏️ 정기 개선 2026-12-17 13:35: 회사 칩으로 거를 때 쓰는 회사 표시 (새로 추가)
             >
               {/* 맨 위로 올라온 첫 지원: 지금 어디까지 왔고 다음에 무엇을 하는지 (지원 ✓ → 확정 → 서명 → 출근) */}
               {waitingFirst && i === 0 && !lapsed && (
@@ -994,9 +1033,29 @@ export default async function MePage(props: PageProps<'/me'>) {
                 </div>
                 {lapsed ? (
                   <span className="badge shrink-0 bg-bg text-mute">미확정</span>
-                ) : waitingFirst && i === 0 ? null : (
-                  // 위에 진행 단계(지원 ✓ → 확정 …)가 보이는 첫 카드는 배지를 빼서 같은 말을 두 번 보이지 않게 (정기 개선 2026-11-22 08:35)
-                  <span className={`badge shrink-0 ${APP_STATUS.applied.cls}`}>지원완료</span>
+                ) : (
+                  // ✏️ 정기 개선 2026-12-17 13:35: 배지 아래에 '며칠 전 지원' 작은 글씨 (오른쪽 칸 · 줄 바꿈 없음 · 0.25초 톡 · 움직임 줄이기면 없음)
+                  //   예전: 배지만 있었음 (첫 카드는 배지 없음 — 그대로) · 지원 시각을 모르면 예전과 똑같이 배지만
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    {waitingFirst && i === 0 ? null : (
+                      // 위에 진행 단계(지원 ✓ → 확정 …)가 보이는 첫 카드는 배지를 빼서 같은 말을 두 번 보이지 않게 (정기 개선 2026-11-22 08:35)
+                      <span className={`badge shrink-0 ${APP_STATUS.applied.cls}`}>지원완료</span>
+                    )}
+                    {(() => {
+                      const age = waitAge(a)
+                      return (
+                        age && (
+                          <span
+                            className="animate-pop text-[11px] font-medium whitespace-nowrap text-mute tabular-nums [animation-duration:250ms] motion-reduce:animate-none"
+                            title={a.created_at ? `${fmtDate(kstDate(new Date(a.created_at)))} 지원` : undefined}
+                            data-wait-age={age.n}
+                          >
+                            {age.text}
+                          </span>
+                        )
+                      )
+                    })()}
+                  </span>
                 )}
               </Link>
               {/* ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 확정된 내 근무와 시간이 겹침 (다른 회사 근무면 짧은 회사 이름)
@@ -1051,6 +1110,7 @@ export default async function MePage(props: PageProps<'/me'>) {
           )
         })}
       </div>
+      )}
     </section>
   )
 

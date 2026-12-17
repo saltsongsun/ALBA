@@ -82,7 +82,9 @@ const call = (p, file, name, args) =>
   const rp = await call(m, 'admin', 'revealWorkerField', [W, 'phone'])
   ok('휴대폰 번호는 확인된 회사면 볼 수 있음 (원래 규칙)', rp.text.includes('"ok"'), rp.text.slice(-80))
   const rr = await call(m, 'admin', 'revealRrn', [W, null])
-  ok("다른 회사: 주민번호 전체 보기 → '이 회사에서 근무한 기록이 있는 근무자만'", rr.text.includes('이 회사에서 근무한 기록이 있는 근무자만 볼 수 있어요') && !rr.text.includes('-1'), rr.text.slice(-120))
+  // ✏️ 정기 개선 2026-12-17 13:35: 빌드 번호(예: "…hi-14eO…")에 우연히 '-1'이 들어가면 실패하던 검사 → 주민번호 모양(숫자6-숫자)만 확인
+  //    예전: !rr.text.includes('-1')
+  ok("다른 회사: 주민번호 전체 보기 → '이 회사에서 근무한 기록이 있는 근무자만'", rr.text.includes('이 회사에서 근무한 기록이 있는 근무자만 볼 수 있어요') && !/\d{6}-\d/.test(rr.text), rr.text.slice(-120))
   const before = (await rest(`users?id=eq.${W}`))[0].session_version
   const rs = await call(m, 'admin', 'resetPin', [W, null])
   ok("다른 회사: 비밀번호 초기화 → '확정됐거나 근무한 근무자만' · 계정 그대로", rs.text.includes('이 회사에 확정됐거나 근무한 근무자만 초기화할 수 있어요') && (await rest(`users?id=eq.${W}`))[0].session_version === before, rs.text.slice(-120))
