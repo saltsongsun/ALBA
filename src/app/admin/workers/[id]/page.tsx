@@ -258,6 +258,9 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
         atts.filter((a) => a.work_date === today),
         await todayMsgsP.catch(() => [] as WorkMsg[]),
         today,
+        // ✏️ 정기 개선 2026-12-17 21:35: Date.now(), { asks, userId } 더함 — 근무 중인데 종료 시각이 지나면 '종료 안 누름'/'변경 동의 기다림' (아래 근무 이력 줄과 같은 기준 · 이 회사 요청만)
+        Date.now(),
+        { asks: waitAsks, userId: id },
       )
     : null
   return (

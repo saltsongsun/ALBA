@@ -128,11 +128,14 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
     const msgs: WorkMsg[] = rows
       .filter((r) => r.thread_user_id === uid && kstDate(r.created_at) === today)
       .map((r) => ({ job_id: r.job_id ?? null, body: r.body, created_at: r.created_at, from_admin: r.from_admin }))
-    const line = todayWorkLine(c.apps, c.atts, msgs, today)
+    // ✏️ 정기 개선 2026-12-17 21:35: Date.now(), { asks, userId } 더함 — 근무 중인데 종료 시각이 지났으면 '종료 안 누름'/'변경 동의 기다림' · 예전: todayWorkLine(c.apps, c.atts, msgs, today)
+    const line = todayWorkLine(c.apps, c.atts, msgs, today, Date.now(), { asks: c.asks, userId: uid })
     if (line && line.state !== 'next') todayOf.set(uid, line)
   }
   // 급한 순: 미출근 → 출근 기록 없음 → 출근 전 → 근무 중 → 퇴근
   const TODAY_RANK: Record<WorkLine['state'], number> = { absent: 0, noRecord: 1, before: 2, working: 3, done: 4, next: 5 }
+  // ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 근무 중인데 종료 시각이 지나 '종료 안 누름'이면 기록 없음 다음 (처리할 일이라 출근 전·근무 중보다 위)
+  const rankOf = (w: WorkLine) => (w.over === 'noEnd' ? 1.5 : TODAY_RANK[w.state])
   const unreadCount = all.filter((t) => t.unread > 0).length
   // 검색: 근무자 이름 · 전화번호(숫자 3자리 이상) · 주고받은 메시지 내용 / 단체방은 공고 이름
   const term = typeof sp.q === 'string' ? sp.q.trim().slice(0, 50) : ''
@@ -163,7 +166,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
     : onlyNoReply
       ? found.filter(noReply)
       : onlyToday
-        ? [...todayFound].sort((a, b) => TODAY_RANK[todayOf.get(a.last.thread_user_id)!.state] - TODAY_RANK[todayOf.get(b.last.thread_user_id)!.state])
+        ? // ✏️ 정기 개선 2026-12-17 21:35: rankOf (종료 안 누름 → 기록 없음 다음) · 예전: TODAY_RANK[….state] - TODAY_RANK[….state]
+          [...todayFound].sort((a, b) => rankOf(todayOf.get(a.last.thread_user_id)!) - rankOf(todayOf.get(b.last.thread_user_id)!))
         : found
   // 알림만 보낸 대화: 안 읽음·답장 전으로 거를 때는 숨김 (근무자 글이 없어 해당 없음) · 검색하면 거기서도 찾음
   // ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'로 거를 때도 숨김 (예전: onlyUnread || onlyNoReply ? [] : …)
@@ -358,14 +362,19 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
       {onlyToday &&
         todayFound.length > 0 &&
         (() => {
+          // ✏️ 정기 개선 2026-12-17 21:35: '종료 안 누름' 칸 더함 (근무 중인데 종료 시각이 지난 사람 · 진한 주황 · 근무 중 칸에서는 뺌) — 순서는 목록 순서와 같게
+          //   예전: 미출근 · 기록 없음 · 출근 전 · 근무 중 · 퇴근 (종료 시각이 지나도 근무 중으로 셈)
           const SEG = [
             { key: 'absent', label: '미출근', bg: 'bg-rose-500' },
             { key: 'noRecord', label: '기록 없음', bg: 'bg-amber-500' },
+            { key: 'noEnd', label: '종료 안 누름', bg: 'bg-amber-600' },
             { key: 'before', label: '출근 전', bg: 'bg-amber-300' },
             { key: 'working', label: '근무 중', bg: 'bg-emerald-500' },
             { key: 'done', label: '퇴근', bg: 'bg-gray-400' },
           ] as const
-          const segs = SEG.map((g) => ({ ...g, n: todayFound.filter((t) => todayOf.get(t.last.thread_user_id)!.state === g.key).length })).filter((g) => g.n > 0)
+          const segOf = (w: WorkLine) => (w.over === 'noEnd' ? 'noEnd' : w.state)
+          const segs = SEG.map((g) => ({ ...g, n: todayFound.filter((t) => segOf(todayOf.get(t.last.thread_user_id)!) === g.key).length })).filter((g) => g.n > 0)
+          const noEndN = segs.find((g) => g.key === 'noEnd')?.n ?? 0
           return (
             <div className="animate-rise rounded-2xl bg-white p-3.5 ring-1 ring-line [animation-duration:250ms]" data-inbox-today-sum>
               <p className="flex items-baseline justify-between gap-2 text-sm">
@@ -391,6 +400,12 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                 ))}
               </p>
               {todayAbsent > 0 && <p className="mt-1 text-xs font-semibold text-rose-600" data-inbox-today-first>미출근인 사람을 맨 위에 두었어요.</p>}
+              {/* ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 종료 시각이 지났는데 근무 종료를 안 누른 사람이 있으면 한 줄 (누르면 그 사람 대화의 '오늘 근무' 줄에서 바로 출퇴근 탭으로) */}
+              {noEndN > 0 && (
+                <p className="mt-1 text-xs font-semibold text-amber-700" data-inbox-today-noend>
+                  종료 시각이 지난 {noEndN}명은 근무 종료를 아직 안 눌렀어요.
+                </p>
+              )}
             </div>
           )
         })()}
@@ -514,14 +529,16 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                   if (!w) return null
                   const tone = w.state === 'absent' ? 'text-rose-600' : w.state === 'working' ? 'text-emerald-700' : w.state === 'done' ? 'text-sub' : 'text-amber-700'
                   return (
-                    <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs" data-inbox-today={w.state}>
+                    // ✏️ 정기 개선 2026-12-17 21:35: data-inbox-today-over 더함 (근무 중인데 종료 시각 지남: noEnd · wait)
+                    <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs" data-inbox-today={w.state} data-inbox-today-over={w.over}>
                       <span aria-hidden className="relative flex size-2 shrink-0">
                         {w.live && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 motion-reduce:hidden ${w.dot}`} />}
                         <span className={`relative inline-flex size-2 rounded-full ${w.dot}`} />
                       </span>
                       <span className={`truncate font-semibold ${tone}`}>{w.text}</span>
                       {w.told && (
-                        <span className={`shrink-0 font-bold ${w.told.tone}`} data-inbox-today-told>
+                        // ✏️ 정기 개선 2026-12-17 21:35: 종료 시각이 지났으면 0.25초 톡 (움직임 줄이기면 그대로) · 예전: 늘 그냥 글자
+                        <span className={`shrink-0 font-bold ${w.told.tone} ${w.over ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`} data-inbox-today-told>
                           · {w.told.text}
                         </span>
                       )}

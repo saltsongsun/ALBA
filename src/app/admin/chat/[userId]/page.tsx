@@ -86,11 +86,12 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
       .then((r) => ((r.data ?? []) as unknown as WorkApp[]).filter((a) => !!a.job && a.job.status !== 'cancelled' && a.job.end_date >= today)),
     db()
       .from('attendance')
-      .select('job_id, clock_in, clock_out, note') // ✏️ 사용자 요청 2026-12-13 (2): note 더함 (오늘 근무 줄에 '아파서 귀가') · 예전: job_id, clock_in, clock_out
+      // ✏️ 정기 개선 2026-12-17 21:35: sched_start, sched_end 더함 (동의한 근무시간 변경의 종료 시각으로 '종료 안 누름' 판단) · 예전: job_id, clock_in, clock_out, note
+      .select('job_id, clock_in, clock_out, note, sched_start, sched_end') // ✏️ 사용자 요청 2026-12-13 (2): note 더함 (오늘 근무 줄에 '아파서 귀가') · 예전: job_id, clock_in, clock_out
       .eq('company_id', admin.companyId)
       .eq('user_id', userId)
       .eq('work_date', today)
-      .then((r) => (r.data ?? []) as { job_id: string; clock_in: string; clock_out: string | null; note: string | null }[]),
+      .then((r) => (r.data ?? []) as { job_id: string; clock_in: string; clock_out: string | null; note: string | null; sched_start: string | null; sched_end: string | null }[]),
   ])
   // 내가 맡은 다른 회사로 이 사람이 보낸 문의 (알림을 눌러 왔는데 지금 보는 회사가 다를 때: 그 회사로 바꿔서 열게)
   const otherIds = admin.companies.filter((c) => c.id !== admin.companyId).map((c) => c.id)
@@ -257,11 +258,28 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
 
   // ✏️ 이름 아래 '오늘 근무' 한 줄: 근무자 상세와 같은 기준 (lib/todayWork) — 시작 시각이 지나도 출근 기록이 없으면 '미출근'
   //   · 근무일을 고른 사람은 그 날만 '오늘' · 오늘 보낸 늦어요/현장 확인 요청을 짧게 함께 (정기 개선 2026-11-26 17:35)
+  // ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 오늘 근무 중인 기록이 있을 때만 이 사람의 답을 기다리는 근무시간 변경 요청 (이 회사 요청만 · 받은 뒤에도 회사·사람·상태를 다시 확인)
+  //   → 종료 시각이 지났을 때 '종료 안 누름'과 '변경 동의 기다림'을 가름 (근무자 상세·관리자 홈 카드와 같은 기준)
+  const waitAsks = todayAtts.some((a) => !!a.clock_in && !a.clock_out)
+    ? (
+        (await db()
+          .from('shift_changes')
+          .select('job_id, user_id, work_date, start_time, end_time, created_at, status, company_id')
+          .eq('company_id', admin.companyId)
+          .eq('user_id', userId)
+          .eq('status', 'pending')
+          .limit(50)
+          .then((r) => r.data ?? [], () => [])) as { job_id: string; user_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string; status: string; company_id: string }[]
+      ).filter((c) => c.status === 'pending' && c.user_id === userId && c.company_id === admin.companyId)
+    : []
+  // ✏️ 정기 개선 2026-12-17 21:35: Date.now(), { asks, userId } 더함 · 예전: todayWorkLine(myApps, todayAtts, messages…, today)
   const workLine = todayWorkLine(
     myApps,
     todayAtts,
     messages.map((m) => ({ job_id: m.job?.id ?? null, body: m.body, created_at: m.created_at, from_admin: m.from_admin })),
     today,
+    Date.now(),
+    { asks: waitAsks, userId },
   )
 
   // 근무자 요청 말풍선 바로 아래의 처리 버튼 (사용자 요청 2026-11-17 "문의 내용 중 자동 내용이 들어오면 그걸 해결하는 버튼을 문의 내용에 넣어줘")

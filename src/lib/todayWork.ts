@@ -5,6 +5,7 @@
 // · 오늘 '늦어요'를 보냈으면 'HH:MM 도착', 현장 위치 확인을 요청했으면 '현장 확인 요청'을 짧게 함께
 // 넘겨받는 자료는 모두 부르는 쪽에서 이 회사(company_id)로 거른 것이어야 함
 import { workOver } from './pay'
+import { shiftOf } from './pay' // ✏️ 정기 개선 2026-12-17 21:35: 동의한 근무시간 변경이 있으면 그 종료 시각으로
 import { parseLate, signalOf } from './signals'
 import { sickOf } from './signals' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 먼저 귀가 상태
 import { sickWord } from './signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": '🙏 사정으로 귀가'
@@ -13,8 +14,19 @@ import { fmtDate, hhmm, kstAt, kstDate, kstTime } from './time'
 export type WorkJob = { id: string; title: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string }
 export type WorkApp = { job: WorkJob | null; available_dates?: string[] | null }
 // ✏️ 사용자 요청 2026-12-13 (2): note 더함 (있으면 '아파서 귀가'를 '퇴근'과 다르게 보여 줌) · 예전: note 없음
-export type WorkAtt = { job_id: string; work_date?: string; clock_in: string; clock_out: string | null; note?: string | null }
+export type WorkAtt = {
+  job_id: string
+  work_date?: string
+  clock_in: string
+  clock_out: string | null
+  note?: string | null
+  // ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 동의한 근무시간 변경 (있으면 '종료 시각 지남'을 그 시각으로 판단) · 예전: 없음
+  sched_start?: string | null
+  sched_end?: string | null
+}
 export type WorkMsg = { job_id: string | null; body: string; created_at: string; from_admin: boolean }
+// ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 이 사람에게 보낸, 답을 기다리는 근무시간 변경 요청 (부르는 쪽에서 이 회사·이 사람 것만 거름)
+export type WorkAsk = { job_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string }
 
 export type WorkLine = {
   /** 점 색 (bg-…) */
@@ -28,6 +40,11 @@ export type WorkLine = {
   title: string
   href: string
   state: 'working' | 'done' | 'before' | 'absent' | 'noRecord' | 'next'
+  /**
+   * ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 근무 중인데 종료 시각이 지남
+   * noEnd: 그대로 '종료 안 누름' (주황) · wait: 더 늦게 끝나는 근무시간 변경에 답을 기다림 (관리자 홈 카드·근무자 상세와 같은 기준)
+   */
+  over?: 'noEnd' | 'wait'
 }
 
 const worksOn = (a: WorkApp, day: string) =>
@@ -41,7 +58,15 @@ function nextDay(a: WorkApp, today: string): string | null {
   return j.start_date > today ? j.start_date : null
 }
 
-export function todayWorkLine(apps: WorkApp[], atts: WorkAtt[], msgs: WorkMsg[], today = kstDate(), now = Date.now()): WorkLine | null {
+// ✏️ 정기 개선 2026-12-17 21:35: more 더함 (asks: 답을 기다리는 근무시간 변경 · userId: 누르면 출퇴근 탭의 그 사람 줄로) · 예전: (apps, atts, msgs, today, now)
+export function todayWorkLine(
+  apps: WorkApp[],
+  atts: WorkAtt[],
+  msgs: WorkMsg[],
+  today = kstDate(),
+  now = Date.now(),
+  more: { asks?: WorkAsk[]; userId?: string } = {},
+): WorkLine | null {
   const todays = apps.filter((a) => worksOn(a, today)).map((a) => a.job!) as WorkJob[]
   const attOf = (jobId: string) => atts.find((x) => x.job_id === jobId && (!x.work_date || x.work_date === today))
   if (todays.length) {
@@ -59,9 +84,31 @@ export function todayWorkLine(apps: WorkApp[], atts: WorkAtt[], msgs: WorkMsg[],
       const sick = att.clock_out ? sickOf(att.note) : null
       // ✏️ (3): sickWord — 개인 사정이면 '오늘 🙏 사정으로 귀가' · 예전: ${sick === '다쳐서' ? '🩹 다쳐서' : '🤒 아파서'}
       if (sick) return { ...base, dot: 'bg-sky-500', live: false, text: `오늘 ${sickWord(sick)} 귀가 ${kstTime(att.clock_out!)}`, state: 'done' }
-      return att.clock_out
-        ? { ...base, dot: 'bg-gray-400', live: false, text: `오늘 퇴근 ${kstTime(att.clock_out)}`, state: 'done' }
-        : { ...base, dot: 'bg-emerald-500', live: true, text: `오늘 근무 중 · ${kstTime(att.clock_in)} 시작`, state: 'working' }
+      if (att.clock_out) return { ...base, dot: 'bg-gray-400', live: false, text: `오늘 퇴근 ${kstTime(att.clock_out)}`, state: 'done' }
+      // ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 근무 중인데 (동의한 변경이 있으면 그) 종료 시각이 지났으면 '오늘 근무 중 · 18:00 끝 · 종료 안 누름' (주황 점)
+      //   더 늦게 끝나는 근무시간 변경에 답을 기다리면 '오늘 근무 중 · 19:00까지로 변경 동의 기다림' (shiftLink.waitingAsk와 같은 기준 · 바뀐 시간도 끝났으면 다시 '종료 안 누름')
+      //   종료 안 누름이고 사람을 알면 누를 때 출퇴근 탭의 그 사람 줄로 바로 (고치기 칸이 열림)
+      //   예전: 종료 시각과 상관없이 늘 '오늘 근무 중 · HH:MM 시작'
+      const shift = shiftOf(job, att)
+      if (workOver(shift, today, now)) {
+        const ask = (more.asks ?? [])
+          .filter((a) => a.job_id === job.id && (a.work_date === null || a.work_date === today))
+          .sort((x, y) => y.created_at.localeCompare(x.created_at))[0]
+        if (ask && !workOver({ start_time: ask.start_time, end_time: ask.end_time }, today, now)) {
+          return { ...base, dot: 'bg-emerald-500', live: true, text: '오늘 근무 중', told: { text: `${hhmm(ask.end_time)}까지로 변경 동의 기다림`, tone: 'text-brand-700' }, state: 'working', over: 'wait' }
+        }
+        return {
+          ...base,
+          href: more.userId ? `${href}&fix=${more.userId}#att-${more.userId}` : href,
+          dot: 'bg-amber-500',
+          live: true,
+          text: '오늘 근무 중',
+          told: { text: `${hhmm(shift.end_time)} 끝 · 종료 안 누름`, tone: 'text-amber-700' },
+          state: 'working',
+          over: 'noEnd',
+        }
+      }
+      return { ...base, dot: 'bg-emerald-500', live: true, text: `오늘 근무 중 · ${kstTime(att.clock_in)} 시작`, state: 'working' }
     }
     if (workOver(job, today, now)) return { ...base, dot: 'bg-amber-400', live: false, text: '오늘 근무 · 출근 기록 없음', state: 'noRecord' }
     if (kstAt(today, job.start_time).getTime() > now) {
