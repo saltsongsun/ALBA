@@ -1287,9 +1287,23 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             </Link>
             {p.user.birth_date && <span className="text-sm text-mute">만 {ageOn(p.user.birth_date)}세</span>}
             {/* 지원한 때 (글자를 늘리면 360px에서 이름 줄이 두 줄로 꺾여서 설명은 title로만 · UI 정리 2026-11-26) */}
-            <span className="ml-auto text-xs text-mute" title="지원한 때">
-              {kstDateTime(p.created_at)}
-            </span>
+            {/* ✏️ 정기 개선 2026-12-17 17:35: 우리 회사가 보통 답하는 시간(위 '보통 n시간 내 답변')보다 오래 기다린 지원이면 시각을 주황 + 앞에 작은 점 (0.25초 톡 · 움직임 줄이기면 없음)
+                  · 글자는 그대로라 이름 줄 길이는 안 바뀜 · 근무자 '확정 대기' 카드의 '늦어지는 중'과 같은 기준
+                  예전: <span className="ml-auto text-xs text-mute" title="지원한 때">{kstDateTime(p.created_at)}</span> */}
+            {(() => {
+              const slow = replyMin != null && (Date.now() - Date.parse(p.created_at)) / 60_000 > Math.max(replyMin, 60)
+              return (
+                <span
+                  className={`ml-auto text-xs ${slow ? 'text-amber-700' : 'text-mute'}`}
+                  title={slow ? `지원한 때 · 보통 ${replySpan(replyMin ?? 0)} 안에 답하는데 더 기다리고 있어요` : '지원한 때'}
+                  data-pending-slow={slow ? '' : undefined}
+                >
+                  {slow && <span aria-hidden className="mr-1 inline-block size-1.5 animate-pop rounded-full bg-amber-500 align-middle [animation-duration:250ms] motion-reduce:animate-none" />}
+                  {kstDateTime(p.created_at)}
+                  {slow && <span className="sr-only"> · 보통보다 오래 기다림</span>}
+                </span>
+              )
+            })()}
           </div>
           <RelLine uid={p.user.id} />
         </div>
@@ -1415,7 +1429,13 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         {p.available_dates?.map(fmtDate).join(', ')}
         {p.message && <div>“{p.message}”</div>}
       </td>
-      <td className="text-xs whitespace-nowrap text-mute">{kstDateTime(p.created_at)}</td>
+      {/* ✏️ 정기 개선 2026-12-17 17:35: 보통 답 시간보다 오래 기다린 지원은 주황 (휴대폰 카드와 같은 기준) · 예전: <td className="text-xs whitespace-nowrap text-mute">{kstDateTime(p.created_at)}</td> */}
+      <td
+        className={`text-xs whitespace-nowrap ${replyMin != null && (Date.now() - Date.parse(p.created_at)) / 60_000 > Math.max(replyMin, 60) ? 'text-amber-700' : 'text-mute'}`}
+        data-pending-slow={replyMin != null && (Date.now() - Date.parse(p.created_at)) / 60_000 > Math.max(replyMin, 60) ? '' : undefined}
+      >
+        {kstDateTime(p.created_at)}
+      </td>
       <td className="whitespace-nowrap">
         <div className="flex gap-1">
           {/* ✏️ 정기 개선 2026-12-13 04:35: 같은 시간 확정이면 누를 수 없는 '확정 불가' (휴대폰 카드와 같게) — 예전: 늘 확정 버튼 */}

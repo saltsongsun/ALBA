@@ -58,7 +58,7 @@ import { dateList, fmtDate, fmtDateRange, hhmm, kstAt, kstDate, kstTime, minutes
 import type { Application, Attendance, Job, ShiftChange, SignedDoc } from '@/lib/types'
 import { canOpenJobDocs, docInquiryHref } from '@/lib/doc-access'
 import { contractNameOf } from '@/lib/members'
-import { docsAutoAt, docsDue } from '@/lib/data'
+import { docsAutoAt, docsDue, replyMinutes, replySpan } from '@/lib/data' // ✏️ 정기 개선 2026-12-17 17:35: replyMinutes·replySpan (확정 대기 카드 '이 회사는 보통 n시간 안에 답해요') · 예전: docsAutoAt, docsDue
 import { accountAskers, askersText } from '@/lib/accountAsk'
 import { VIEW_COOKIE } from '@/lib/view'
 // ✏️ 정기 개선 2026-12-01 20:36: 이번 주 칸의 회사 첫 글자 (문의함·공고 모음과 같은 규칙)
@@ -926,6 +926,24 @@ export default async function MePage(props: PageProps<'/me'>) {
     return [...m.values()].sort((x, y) => y.n - x.n || x.name.localeCompare(y.name, 'ko'))
   })()
   const waitCoChips = waitingRows.length >= 3 && waitCos.length > 1 && waitCos.reduce((s, c) => s + c.n, 0) === waitingRows.length
+  // ✏️ 정기 개선 2026-12-17 17:35 — 새로 추가: 회사마다 지원에 보통 답하는 시간 (공고 화면 '이 회사는 보통 n시간 안에 답해요'와 같은 값 · 회사별로 다름 ·
+  //   결과가 3건이 안 되면 없음 · 진행 중인 대기 지원의 회사만 · 6곳까지 · 못 읽으면 줄 없음)
+  const replyOf = new Map<string, number | null>()
+  await Promise.all(
+    [...new Set(waitingLive.filter((a) => a.job.status !== 'cancelled' && a.job.company_id).map((a) => a.job.company_id))]
+      .slice(0, 6)
+      .map(async (cid) => replyOf.set(cid, await replyMinutes(cid).catch(() => null))),
+  )
+  // 기다린 시간이 그 회사 보통 답 시간보다 길면 '늦어지는 중' · 두 배를 넘고 하루가 지나면 '물어보기 ›' (공고 문의로 '확정 여부가 궁금해요')
+  const waitReply = (a: AppWithJob) => {
+    const min = a.job.company_id ? replyOf.get(a.job.company_id) : null
+    const t = a.created_at ? Date.parse(a.created_at) : NaN
+    if (min == null || !Number.isFinite(t)) return null
+    const waited = (Date.now() - t) / 60_000
+    if (waited < 0) return null
+    const late = waited > min && waited >= 60
+    return { span: replySpan(min), late, ask: late && waited >= Math.max(2 * min, 24 * 60) }
+  }
   // ✏️ 정기 개선 2026-12-17 13:35 — 새로 추가: 지원한 지 며칠 됐는지 (내 지원 시각 created_at · 한국 날짜 기준) — '오늘 지원' · '어제 지원' · 'n일 전 지원'
   const waitAge = (a: AppWithJob) => {
     const t = a.created_at ? Date.parse(a.created_at) : NaN
@@ -1106,6 +1124,37 @@ export default async function MePage(props: PageProps<'/me'>) {
               {!soon && !lapsed && a.job.status !== 'cancelled' && waitNoted.has(a.job_id) && (
                 <WaitNoteLine companyId={a.job.company_id} unread={!waitNoted.get(a.job_id)!.read_at} />
               )}
+              {/* ✏️ 정기 개선 2026-12-17 17:35 — 새로 추가: 이 회사가 지원에 보통 답하는 시간 (회사마다 다름 · 공고 화면과 같은 말)
+                  · 보통보다 오래 기다리면 글씨 주황 + '늦어지는 중' · 두 배가 넘고 하루가 지나면 '물어보기 ›' (공고 문의 '확정 여부가 궁금해요')
+                  · 곧 시작(문의 줄이 따로 있음) · 기다림 안내를 받음 · 끝난 지원 · 취소된 공고엔 없음 · 0.25초 톡 · 누르면 살짝 눌림 · 움직임 줄이기면 없음 */}
+              {!soon && !lapsed && a.job.status !== 'cancelled' && !waitNoted.has(a.job_id) && (() => {
+                const rep = waitReply(a)
+                return (
+                  rep && (
+                    <div className="mt-2 flex min-w-0 items-center justify-between gap-2 text-xs" data-wait-reply={rep.ask ? 'ask' : rep.late ? 'late' : 'ok'}>
+                      <span className={`flex min-w-0 items-center gap-1.5 ${rep.late ? 'text-amber-800' : 'text-mute'}`}>
+                        <Icon name="clock" className={`size-3.5 shrink-0 ${rep.late ? 'text-amber-600' : ''}`} />
+                        <span className="truncate" data-wait-reply-text>
+                          이 회사는 보통 {rep.span} 안에 답해요
+                        </span>
+                      </span>
+                      {rep.ask ? (
+                        <Link
+                          href={`/me/chat?job=${a.job_id}&ask=confirm`}
+                          className="-my-1.5 flex min-h-8 shrink-0 animate-pop items-center rounded-full bg-brand-50 px-2.5 font-bold whitespace-nowrap text-brand-700 ring-1 ring-brand-100 transition [animation-duration:250ms] active:scale-95 motion-reduce:animate-none"
+                          data-wait-reply-ask
+                        >
+                          물어보기 ›
+                        </Link>
+                      ) : rep.late ? (
+                        <span className="shrink-0 animate-pop rounded-full bg-amber-50 px-2 py-0.5 font-semibold whitespace-nowrap text-amber-800 ring-1 ring-amber-200 [animation-duration:250ms] motion-reduce:animate-none" data-wait-reply-late>
+                          늦어지는 중
+                        </span>
+                      ) : null}
+                    </div>
+                  )
+                )
+              })()}
             </div>
           )
         })}
