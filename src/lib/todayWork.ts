@@ -45,6 +45,11 @@ export type WorkLine = {
    * noEnd: 그대로 '종료 안 누름' (주황) · wait: 더 늦게 끝나는 근무시간 변경에 답을 기다림 (관리자 홈 카드·근무자 상세와 같은 기준)
    */
   over?: 'noEnd' | 'wait'
+  /**
+   * ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 지난 시각 (HH:MM) · 관리자 문의 대화 '지금 보낼 버튼' 제안이 씀
+   * 종료 안 누름이면 (동의한 변경이 있으면 그) 종료 시각 · 미출근이면 시작 시각 · 나머지는 없음
+   */
+  due?: string
 }
 
 const worksOn = (a: WorkApp, day: string) =>
@@ -106,6 +111,7 @@ export function todayWorkLine(
           told: { text: `${hhmm(shift.end_time)} 끝 · 종료 안 누름`, tone: 'text-amber-700' },
           state: 'working',
           over: 'noEnd',
+          due: hhmm(shift.end_time), // ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가
         }
       }
       return { ...base, dot: 'bg-emerald-500', live: true, text: `오늘 근무 중 · ${kstTime(att.clock_in)} 시작`, state: 'working' }
@@ -127,6 +133,7 @@ export function todayWorkLine(
       text: `미출근 · ${hhmm(job.start_time)} 시작`,
       told: kind === 'late' ? { text: eta ? `${eta} 도착` : '늦어요', tone: 'text-amber-700' } : kind === 'arrive' ? { text: '현장 확인 요청', tone: 'text-brand-700' } : null,
       state: 'absent',
+      due: hhmm(job.start_time), // ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가
     }
   }
   const next = apps

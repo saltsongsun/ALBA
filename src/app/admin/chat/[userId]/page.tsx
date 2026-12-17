@@ -7,6 +7,7 @@ import { switchCompany } from '@/app/actions/company'
 import OtherCompanyJob from '@/components/OtherCompanyJob'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { ADMIN_CHAT_BUTTONS } from '@/lib/chatButtons'
+import { buttonToken } from '@/lib/chatButtons' // ✏️ 정기 개선 2026-12-18 02:35: '지금 보낼 버튼'을 이미 보냈는지
 import AutoRefresh from '@/components/AutoRefresh'
 import Avatar from '@/components/Avatar'
 import { CHAT_MESSAGE_COLS, ChatMessages, type ChatMessage } from '@/components/Chat'
@@ -30,6 +31,7 @@ import type { JobCondition } from '@/lib/types'
 import { paydayLabel } from '@/lib/payday'
 import { isUuid } from '@/lib/validate'
 import { fmtDate, hhmm, kstAt, kstDate } from '@/lib/time'
+import { kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-18 02:35
 import { todayWorkLine, type WorkApp } from '@/lib/todayWork' // ✏️
 import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
 
@@ -281,6 +283,31 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
     Date.now(),
     { asks: waitAsks, userId },
   )
+
+  // ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: '지금 보낼 버튼' 제안 (입력칸 위 빠른 줄 맨 앞)
+  //   · 오늘 근무 줄이 '종료 안 누름'이면 근무 종료 버튼 · 시작 시각이 지났는데 미출근이고 늦어요/현장 확인 요청이 없으면 근무 시작 버튼
+  //   · 근무자가 오늘 '시작/종료를 못 눌렀어요'를 이미 보냈으면 제안 안 함 (그 말풍선의 처리 버튼으로)
+  //   · 그 시각 뒤에 오늘 이 대화(이 회사)로 같은 버튼을 보냈으면 'HH:MM 보냄/읽음 · 다시 보내기' (근무 종료 확인 알림도 같은 버튼이라 함께 셈)
+  //   messages·workLine 모두 이 회사(company_id) 것만 — 다른 회사 대화·근무는 안 봄
+  let suggest: { key: string; label: string; lead: string; sent: { at: string; read: boolean } | null } | null = null
+  const sugKey = workLine?.due ? (workLine.over === 'noEnd' ? 'clock-out' : workLine.state === 'absent' && !workLine.told ? 'clock-in' : null) : null
+  if (sugKey && workLine?.due) {
+    const from = kstAt(today, workLine.due).getTime()
+    const after = (m: ChatMessage) => kstDate(m.created_at) === today && new Date(m.created_at).getTime() >= from
+    const toldMissing = messages.some((m) => !m.from_admin && after(m) && (sugKey === 'clock-out' ? isNoEndAsk(m.body) : m.body.startsWith(ASK_MISSED.slice(0, 20))))
+    if (!toldMissing) {
+      const sentMsg = messages.filter((m) => m.from_admin && after(m) && m.body.includes(buttonToken(sugKey))).at(-1)
+      suggest = {
+        key: sugKey,
+        label: sugKey === 'clock-out' ? '근무 종료 버튼 보내기' : '근무 시작 버튼 보내기',
+        lead:
+          sugKey === 'clock-out'
+            ? `종료 시각(${workLine.due})이 지났어요. 일이 끝났으면 아래 버튼을 눌러 근무 종료를 해 주세요.`
+            : `시작 시각(${workLine.due})이 지났어요. 현장에 도착했으면 아래 버튼을 눌러 근무 시작을 해 주세요.`,
+        sent: sentMsg ? { at: kstTime(sentMsg.created_at), read: !!sentMsg.read_at } : null,
+      }
+    }
+  }
 
   // 근무자 요청 말풍선 바로 아래의 처리 버튼 (사용자 요청 2026-11-17 "문의 내용 중 자동 내용이 들어오면 그걸 해결하는 버튼을 문의 내용에 넣어줘")
   // 종류마다 가장 최근 요청 하나에만 · 처리하고 나면 버튼 대신 결과 한 줄(또는 없음)
@@ -619,6 +646,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
       <div data-vv="end" className="sticky bottom-[calc(var(--tabbar-space)+6px-var(--vv,0px))] z-10 pt-2 sm:bottom-4">
         <ChatComposer buttons={ADMIN_CHAT_BUTTONS} action={replyInquiry.bind(null, worker.id)} placeholder={`${worker.name}님에게 답장`} quickReplies={[...new Set([...(payReply ? [payReply] : []), ...(infoReply ? [infoReply] : []), ...repliesFor(askOpen), ...QUICK_REPLIES])]}
           leadNote={infoReply && !payReply ? '공고에 적힌 대로' : undefined}
+          suggest={suggest ?? undefined} /* ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 지금 보낼 버튼 */
         />
       </div>
     </div>

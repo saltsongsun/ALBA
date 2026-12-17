@@ -58,7 +58,13 @@ export default function ChatComposer({
   buttons,
   leadNote,
   answers,
+  suggest,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 오늘 근무 줄로 고른 '지금 보낼 버튼' (관리자 문의 대화)
+   * key = 보낼 버튼 · label = 칩 글자 · lead = 입력칸이 비었을 때 함께 보낼 한 줄 · sent = 오늘 그 시각 뒤에 이미 보냈으면 보낸 시각·읽음
+   */
+  suggest?: { key: string; label: string; lead: string; sent: { at: string; read: boolean } | null }
   /** ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 글 → 공고에 적힌 답 (누르면 입력칸 위에 먼저 보여 줌) */
   answers?: Record<string, QuickAnswer>
   action: (state: FormState, form: FormData) => Promise<FormState>
@@ -74,7 +80,8 @@ export default function ChatComposer({
   /** ✏️ 정기 개선 2026-12-01 23:36: 첫 긴 답장 제안이 어디서 왔는지 한마디 (예: '공고에 적힌 대로') — 위에 작게 */
   leadNote?: string
 }) {
-  const [state, formAction] = useActionState(action, null)
+  // ✏️ 정기 개선 2026-12-18 02:35: 세 번째 값(sending) 더함 — 제안 버튼을 보내는 동안 다시 못 누르게 · 예전: [state, formAction]
+  const [state, formAction, sending] = useActionState(action, null)
   const textRef = useRef<HTMLTextAreaElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const [picker, setPicker] = useState(false)
@@ -93,15 +100,76 @@ export default function ChatComposer({
 
   // ── 바로 가기 버튼: 고르면 바로 보냄 (입력칸에 쓴 글이 있으면 그 글과 함께, 비어 있으면 기본 안내 한 줄과 함께) ──
   const [btnPicker, setBtnPicker] = useState(false)
-  const sendButton = (b: ChatButton) => {
+  // ✏️ 정기 개선 2026-12-18 02:35: lead 더함 (제안 버튼은 '종료 시각(18:00)이 지났어요…' 한 줄과 함께) · 예전: (b) — 넘기지 않으면 예전과 같음
+  const sendButton = (b: ChatButton, lead?: string) => {
     const form = formRef.current
     if (!form) return
     const fd = new FormData(form)
-    fd.set('body', `${textRef.current?.value.trim() || b.lead}\n${buttonToken(b.key)}`)
+    fd.set('body', `${textRef.current?.value.trim() || lead || b.lead}\n${buttonToken(b.key)}`)
     setBtnPicker(false)
     haptic(8)
     startTransition(() => formAction(fd))
   }
+
+  // ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: '지금 보낼 버튼' 칩
+  //   아직 안 보냄 → 한 번 누르면 바로 보냄 · 이미 보냄 → 같은 안내가 두 번 가지 않게 한 번 더 눌러야 다시 보냄 (4초 안에)
+  const sugBtn = suggest ? (buttons?.find((b) => b.key === suggest.key) ?? null) : null
+  const [again, setAgain] = useState(false)
+  const againTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (againTimer.current) clearTimeout(againTimer.current) }, [])
+  // 보낸 뒤(서버가 '보냄'으로 바꿔 주면) 다시 누르기 상태는 풀기
+  useEffect(() => setAgain(false), [suggest?.sent?.at])
+  const pressSuggest = () => {
+    if (!suggest || !sugBtn || sending) return
+    if (suggest.sent && !again) {
+      setAgain(true)
+      haptic(8)
+      if (againTimer.current) clearTimeout(againTimer.current)
+      againTimer.current = setTimeout(() => setAgain(false), 4000)
+      return
+    }
+    if (againTimer.current) clearTimeout(againTimer.current)
+    setAgain(false)
+    sendButton(sugBtn, suggest.lead)
+  }
+  const suggestChip = suggest && sugBtn && (
+    <button
+      // 상태가 바뀌면 새로 그려서 0.25초 톡 (보냄 → 읽음도)
+      key={`sug-${suggest.sent ? `${suggest.sent.at}-${suggest.sent.read ? 'r' : 's'}` : 'new'}`}
+      type="button"
+      onClick={pressSuggest}
+      disabled={sending}
+      data-suggest-button={suggest.key}
+      data-suggest-sent={suggest.sent?.at}
+      data-suggest-read={suggest.sent?.read ? '' : undefined}
+      data-suggest-again={again ? '' : undefined}
+      aria-label={suggest.sent ? (again ? '한 번 더 누르면 다시 보내요' : `${suggest.sent.at}에 ${suggest.sent.read ? '보냈고 읽었어요' : '보냈어요'} · 다시 보내기`) : suggest.label}
+      className={`flex shrink-0 animate-pop items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-bold ring-1 transition-[background-color,color,transform] duration-200 [animation-duration:250ms] active:scale-95 disabled:opacity-60 motion-reduce:animate-none ${
+        again ? 'bg-amber-500 text-white ring-amber-500' : suggest.sent ? 'bg-white text-sub ring-line' : 'bg-amber-50 text-amber-800 ring-amber-200'
+      }`}
+    >
+      {sending ? (
+        <span aria-hidden className="inline-block size-3 animate-spin rounded-full border-2 border-current border-r-transparent" />
+      ) : suggest.sent && !again ? (
+        <span aria-hidden className={`font-black ${suggest.sent.read ? 'text-emerald-600' : 'text-mute'}`}>✓</span>
+      ) : (
+        <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${again ? 'bg-white' : 'bg-amber-500'}`} />
+      )}
+      {again ? (
+        '한 번 더 누르면 다시 보내요'
+      ) : suggest.sent ? (
+        <>
+          <span className="tabular-nums">{suggest.sent.at}</span> {suggest.sent.read ? '읽음' : '보냄'}
+          <span className="font-semibold text-mute">· 다시 보내기</span>
+        </>
+      ) : (
+        <>
+          <Icon name={sugBtn.icon} className="shrink-0" />
+          {suggest.label}
+        </>
+      )}
+    </button>
+  )
 
   // ── 사람 부르기(@이름): 커서 바로 앞이 '@글자'면 그 글자로 사람을 거름 ──
   const [mq, setMq] = useState<string | null>(null)
@@ -321,6 +389,7 @@ export default function ChatComposer({
       {lead && quick(lead, true)}
       {(rest.length > 0 || !!buttons?.length) && (
         <div className="fade-x flex gap-1.5 overflow-x-auto pb-0.5" data-quick-replies>
+          {suggestChip /* ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 맨 앞 '지금 보낼 버튼' */}
           {!!buttons?.length && (
             <button
               type="button"
@@ -383,18 +452,28 @@ export default function ChatComposer({
           <p className="text-sm font-bold">어떤 버튼을 보낼까요?</p>
           <p className="mb-2.5 text-xs text-mute">누르면 바로 보내요 · 입력칸에 쓴 글이 있으면 그 글과 함께</p>
           <div className="grid grid-cols-2 gap-1.5">
-            {buttons.map((b) => (
-              <button
-                key={b.key}
-                type="button"
-                data-button-option={b.key}
-                onClick={() => sendButton(b)}
-                className="flex min-w-0 items-center gap-1.5 rounded-xl bg-bg px-2.5 py-2.5 text-left text-[13px] font-semibold text-ink transition active:scale-95"
-              >
-                <Icon name={b.icon} className="shrink-0 text-brand-600" />
-                <span className="min-w-0 truncate">{b.label}</span>
-              </button>
-            ))}
+            {buttons.map((b) => {
+              // ✏️ 정기 개선 2026-12-18 02:35: 지금 보낼 버튼이면 주황 테두리 + 모서리 '지금' (글자 칸은 그대로 · 보낼 때 그 안내 한 줄과 함께) · 예전: 모두 같은 모양
+              const now = suggest?.key === b.key && !!sugBtn
+              return (
+                <button
+                  key={b.key}
+                  type="button"
+                  data-button-option={b.key}
+                  data-button-now={now ? '' : undefined}
+                  onClick={() => sendButton(b, now ? suggest!.lead : undefined)}
+                  className={`relative flex min-w-0 items-center gap-1.5 rounded-xl px-2.5 py-2.5 text-left text-[13px] font-semibold text-ink transition active:scale-95 ${now ? 'bg-amber-50 ring-2 ring-amber-300' : 'bg-bg'}`}
+                >
+                  <Icon name={b.icon} className={`shrink-0 ${now ? 'text-amber-600' : 'text-brand-600'}`} />
+                  <span className="min-w-0 truncate">{b.label}</span>
+                  {now && (
+                    <span className="absolute -top-1.5 -right-1 animate-pop rounded-full bg-amber-500 px-1.5 py-px text-[10px] leading-4 font-bold text-white [animation-duration:250ms] motion-reduce:animate-none">
+                      지금
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
