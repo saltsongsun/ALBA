@@ -53,6 +53,21 @@ const SUPER: { href: string; label: string; icon: IconName }[] = [
   { href: '/admin/insights', label: '인사이트', icon: 'eye' },
   { href: '/admin/community', label: '커뮤니티 관리', icon: 'shield' },
 ]
+/**
+ * ✏️ 정기 개선 2026-12-18 12:35: 칸마다 '무엇을 하는 곳인지' 한 줄 (작은 회색 글씨 · 360px 한 줄에 맞게 짧게)
+ * 예전: 메뉴 이름만 있어서 '정산 · 신고자료'·'외주'·'서류'가 무엇을 하는 곳인지 눌러 봐야 알았음
+ */
+const HINT: Record<string, string> = {
+  '/admin/weekly': '이번 주 시간 보기',
+  '/admin/reports': '급여 지급 · 원천세',
+  '/admin/vendors': '견적 · 대금 · 계산서',
+  '/admin/docs': '계약서 · 서명 현황',
+  '/admin/settings': '회사 정보 · 관리자',
+  '/ops': '전체 운영 현황',
+  '/admin/companies': '가입 회사 확인',
+  '/admin/insights': '방문 · 화면 기록',
+  '/admin/community': '신고 · 가려진 글',
+}
 
 /**
  * 관리자 휴대폰 아래 탭 (근무자 화면과 같은 떠 있는 유리 탭): 홈 · 공고 · 근무자 · 문의 · 더보기
@@ -80,6 +95,15 @@ export default function AdminTabBar({ unread = 0, joinWait = 0, isSuper = false,
   const current = tabAt(path)
   const moreBadge = joinWait + (isSuper ? reports : 0)
   const count = (href: string) => (href === '/admin/settings' ? joinWait : href === '/admin/community' && isSuper ? reports : 0)
+  // ✏️ 정기 개선 2026-12-18 12:35: 묶음(기본 메뉴 / 운영) 칸 수가 홀수면 마지막 칸을 두 칸 너비로 (빈 칸이 안 남게)
+  //   예전: 기본 메뉴 5개라 '회사 설정' 옆이 비어 있었음
+  const wide = (i: number) => {
+    const start = i < MORE.length ? 0 : MORE.length
+    const end = i < MORE.length ? Math.min(MORE.length, more.length) : more.length
+    return i === end - 1 && (end - start) % 2 === 1
+  }
+  // ✏️ 정기 개선 2026-12-18 12:35: 한 줄 설명 · 가입 신청이 있으면 회사 설정 줄은 '가입 신청 n명' (빨간 숫자와 같은 뜻을 글로)
+  const hint = (href: string) => (href === '/admin/settings' && joinWait > 0 ? `가입 신청 ${joinWait > 99 ? '99+' : joinWait}명 기다려요` : href === '/admin/community' && isSuper && reports > 0 ? `신고 ${reports > 99 ? '99+' : reports}건 기다려요` : HINT[href])
 
   return (
     <>
@@ -98,7 +122,13 @@ export default function AdminTabBar({ unread = 0, joinWait = 0, isSuper = false,
                         운영 · 최상위 관리자
                       </li>
                     )}
-                    <li>
+                    {/* ✏️ 정기 개선 2026-12-18 12:35: 칸이 차례로 살짝 올라옴 (0.2초 · 0.025초씩 · 움직임 줄이기면 끔) + 홀수 묶음 마지막 칸은 두 칸 너비
+                        예전: <li> (모든 칸 한 번에 · 한 칸 너비) */}
+                    <li
+                      className={`animate-rise [animation-duration:200ms] motion-reduce:animate-none ${wide(i) ? 'col-span-2' : ''}`}
+                      style={{ animationDelay: `${Math.min(i * 25, 150)}ms` }}
+                      data-more-wide={wide(i) || undefined}
+                    >
                       <Link
                         href={m.href}
                         aria-current={on ? 'page' : undefined}
@@ -107,7 +137,16 @@ export default function AdminTabBar({ unread = 0, joinWait = 0, isSuper = false,
                         <span aria-hidden className={`text-lg ${on ? '' : 'text-sub'}`}>
                           <Icon name={m.icon} />
                         </span>
-                        <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                        {/* ✏️ 정기 개선 2026-12-18 12:35: 이름 아래 한 줄 설명 (가입 신청·신고가 있으면 빨간 글씨로 그 수)
+                            예전: <span className="min-w-0 flex-1 truncate">{m.label}</span> */}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{m.label}</span>
+                          {hint(m.href) && (
+                            <span className={`block truncate text-[11px] leading-4 font-medium ${n > 0 ? 'text-rose-600' : on ? 'text-brand-600' : 'text-mute'}`} data-more-hint>
+                              {hint(m.href)}
+                            </span>
+                          )}
+                        </span>
                         {n > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white">{n > 99 ? '99+' : n}</span>}
                       </Link>
                     </li>

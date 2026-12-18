@@ -7,7 +7,7 @@ import Link from 'next/link'
 import Avatar from '@/components/Avatar'
 import { ContactButtons } from '@/components/Contact'
 import { StarAvg } from '@/components/Stars'
-import { byIds, db, must } from '@/lib/db'
+import { allPages, byIds, db, must } from '@/lib/db' // ✏️ 정기 개선 2026-12-18 12:35: allPages 더함 (예전: { byIds, db, must })
 import { requireAdmin, siteOrigin } from '@/lib/session'
 import { GroupContact } from '@/components/GroupContact'
 import { companyWorkerIds } from '@/lib/company'
@@ -30,6 +30,8 @@ import { ShareButton } from '@/components/ui'
 import { workOver } from '@/lib/pay'
 // ✏️ 정기 개선 2026-11-29 14:36: 관리자 명부에서 대표 관리자가 바로 초대 (회사 설정과 같은 초대 코드)
 import { fmtJoinCode, joinCodeOf } from '@/lib/joinCode'
+// ✏️ 정기 개선 2026-12-18 12:35: '내 다른 회사에서 일함' 칩 · 줄 배지 (회사 이름은 짧은 이름)
+import { companyParts } from '@/components/CompanyMark'
 
 export const metadata: Metadata = { title: '근무자' }
 
@@ -114,12 +116,42 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
         companyName={admin.companyName}
       />
     )
+  // ✏️ 정기 개선 2026-12-18 12:35: 내가 함께 맡은 다른 회사에서 일한 사람 (출근한 날 · 오늘까지) — 거르기 칩 + 줄 배지
+  //   내가 소속된 회사만 (최고 관리자로 둘러보는 회사·지금 보는 회사는 빼고) → 이 회사만 맡은 관리자에겐 아무것도 안 감
+  //   근무자 정보 화면의 '내 다른 회사' 칩과 같은 기준 · 명단에 누가 보이는지(확인 전 회사·탈퇴 회원 규칙)는 그대로 — 예전: 없음
+  const sibCos = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  const sibToday = kstDate()
+  const sibP: Promise<Map<string, Map<string, Set<string>>>> = sibCos.length
+    ? allPages<{ user_id: string; company_id: string; work_date: string; clock_in: string | null }>((from, to) =>
+        db()
+          .from('attendance')
+          .select('user_id, company_id, work_date, clock_in')
+          .in('company_id', sibCos.map((c) => c.id))
+          .lte('work_date', sibToday)
+          .order('id')
+          .range(from, to),
+      )
+        .then((rows) => {
+          const by = new Map<string, Map<string, Set<string>>>()
+          for (const a of rows) {
+            // 한 번 더 확인: 내가 맡은 다른 회사 · 출근한 날만
+            if (!a.clock_in || a.work_date > sibToday || !sibCos.some((c) => c.id === a.company_id)) continue
+            const m = by.get(a.user_id) ?? new Map<string, Set<string>>()
+            m.set(a.company_id, (m.get(a.company_id) ?? new Set<string>()).add(a.work_date))
+            by.set(a.user_id, m)
+          }
+          return by
+        })
+        .catch(() => new Map())
+    : Promise.resolve(new Map())
   const q = typeof sp.q === 'string' ? sp.q.trim().slice(0, 30) : ''
   // 가입한 근무자는 모든 회사 공용 → 목록은 가입 회원 전체 (다른 회사 관리자·외주 업체 계정은 빼고).
   // 근무일수·평가는 이 회사 기록만, 주민번호·계좌 같은 민감 정보는 이 회사에 지원한 사람만 (근무자 화면에서)
   // '접속 중'(최근 5분 안에 앱을 보고 있던 사람)은 최고 관리자만 거르고 봄
+  // ✏️ 정기 개선 2026-12-18 12:35: 'sib'(내 다른 회사에서 일함)은 다른 회사를 함께 맡은 관리자만 — 주소에 직접 넣어도 다른 관리자에겐 무시
+  //   예전: sp.f === 'nophoto' || ... || (sp.f === 'online' && admin.isSuper) ? sp.f : null
   const f =
-    sp.f === 'nophoto' || sp.f === 'noaccount' || sp.f === 'nopush' || sp.f === 'mine' || sp.f === 'new' || (sp.f === 'online' && admin.isSuper) ? sp.f : null
+    sp.f === 'nophoto' || sp.f === 'noaccount' || sp.f === 'nopush' || sp.f === 'mine' || sp.f === 'new' || (sp.f === 'online' && admin.isSuper) || (sp.f === 'sib' && sibCos.length > 0) ? sp.f : null
   // 최근 2일 안에 가입한 회원 (단체로 가입했을 때 사진·계좌 확인하고 공고에 확정하기 쉽게 · 오래 남으면 눈에 안 띄어서 2일만)
   const NEW_DAYS = 2
   const newSince = new Date(Date.now() - NEW_DAYS * 86_400_000).toISOString()
@@ -159,14 +191,17 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
     return query
   }
   // 명단·우리 회사 지원자·관리자 목록을 한꺼번에 읽음 (차례로 기다리지 않게)
-  const [workerIds, rowsRes] = await Promise.all([workerIdsP, mk().order('created_at', { ascending: false }).limit(500)])
+  // ✏️ 정기 개선 2026-12-18 12:35: 다른 회사 근무 기록도 함께 기다림 (예전: [workerIdsP, mk()...] 두 개)
+  const [workerIds, rowsRes, sib] = await Promise.all([workerIdsP, mk().order('created_at', { ascending: false }).limit(500), sibP])
   const applied = new Set(workerIds)
   // 우리 회사 근무자가 보여야 하는 화면 ('우리 회사' 거르기 · 확인 전인 회사 · 근무일·최근 근무·레벨·평가 순)에서는
   // 가입 순서와 상관없이 우리 회사 근무자를 빠짐없이 더함 (전체 회원이 500명을 넘으면 오래 일한 사람이 명단에서 빠졌음)
   const base = (must(rowsRes) as unknown as Row[]).slice(0, 500)
   const needMine = f === 'mine' || !admin.companyVerified || sort === 'days' || sort === 'recent' || sort === 'level' || sort === 'rating'
   const seen = new Set(base.map((u) => u.id))
-  const missing = needMine ? workerIds.filter((id) => !seen.has(id)).slice(0, MINE_MAX) : []
+  // ✏️ 정기 개선 2026-12-18 12:35: '내 다른 회사에서 일함'으로 거르면 그 사람들도 빠짐없이 더함 (최근 가입 500명 밖이어도)
+  //   예전: const missing = needMine ? workerIds.filter((id) => !seen.has(id)).slice(0, MINE_MAX) : []
+  const missing = [...new Set([...(needMine ? workerIds : []), ...(f === 'sib' ? [...sib.keys()] : [])])].filter((id) => !seen.has(id)).slice(0, MINE_MAX)
   const extra = missing.length ? must(await byIds<Row>(missing, (part) => mk().in('id', part))) : []
   const memberIds = new Set(members.map((m) => m.user_id))
   const listed = [...base, ...extra]
@@ -181,6 +216,8 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
       f === 'nophoto' ? !u.photo_at : f === 'noaccount' ? !u.bank_account_enc : f === 'mine' ? applied.has(u.id) : f === 'new' ? isNew(u) : f === 'online' ? !!u.last_seen_at && u.last_seen_at >= onlineSince : true,
     )
     .filter((u) => !t || (u.member_type ?? 'worker') === t)
+    // ✏️ 정기 개선 2026-12-18 12:35: '내 다른 회사에서 일함' (위 규칙을 모두 거친 뒤에 · 예전: 없음)
+    .filter((u) => f !== 'sib' || sib.has(u.id))
   // 휴대폰 알림을 켰는지 (확정·전날 안내·단체방 알림을 받는지) → 꺼진 사람 표시 · '알림 꺼짐'으로 모아 보기
   // (알림 꺼짐으로 거를 때만 먼저 기다림 — 아니면 아래 레벨 계산과 함께 기다림)
   const pushP = pushEnabledIds(listed.map((u) => u.id))
@@ -274,6 +311,39 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
       </>
     )
   }
+  // ✏️ 정기 개선 2026-12-18 12:35: 줄 배지 '다른 회사 둘째 3일' / '내 다른 회사 2곳 · 5일' (근무자 정보 화면 칩과 같은 말 · 회사는 짧은 이름)
+  //   좁은 카드에선 회사 이름만 줄여서(…) 한 줄 유지 · 0.25초 톡 · 움직임 줄이기면 없음 — 예전: 없음
+  const sibBadge = (id: string) => {
+    const m = sib.get(id)
+    if (!m) return null
+    const rows = sibCos
+      .filter((c) => m.has(c.id))
+      .map((c) => ({ name: c.name, days: m.get(c.id)!.size }))
+      .sort((a, b) => b.days - a.days)
+    if (!rows.length) return null
+    const total = rows.reduce((n, r) => n + r.days, 0)
+    const one = rows.length === 1 ? rows[0] : null
+    return (
+      <span
+        className="badge max-w-full animate-pop gap-1 bg-brand-50 text-brand-700 [animation-duration:250ms] motion-reduce:animate-none"
+        title={`내가 함께 맡은 다른 회사에서 일한 날 · ${rows.map((r) => `${r.name} ${r.days}일`).join(' · ')}`}
+        data-roster-sib={rows.length}
+      >
+        {one ? (
+          <>
+            {/* 칸 사이 띄어쓰기: 화면 읽기·복사할 때 '다른 회사 둘째 3일'로 (보이는 간격은 gap) */}
+            <span className="shrink-0">다른 회사</span>{' '}
+            <b className="min-w-0 truncate font-bold">{companyParts(one.name).core}</b>{' '}
+            <span className="shrink-0">{one.days}일</span>
+          </>
+        ) : (
+          <>
+            내 다른 회사 {rows.length}곳 · {total}일
+          </>
+        )}
+      </span>
+    )
+  }
   const roleBadges = (u: Row) => (
     <>
       {admin.isSuper && <Presence iso={u.last_seen_at} />}
@@ -283,6 +353,7 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
         </span>
       )}
       <StarAvg scores={(u.ratings ?? []).map((r) => r.score)} />
+      {sibBadge(u.id) /* ✏️ 정기 개선 2026-12-18 12:35: 내 다른 회사에서 일한 날 (예전: 없음) */}
       {/* 알림을 안 켠 사람: 확정·전날 안내가 휴대폰으로 안 가서 문자·전화로 챙겨야 함 */}
       {!pushOn.has(u.id) && (
         <span className="badge bg-gray-100 text-mute" title="휴대폰 알림을 켜지 않았어요 (확정·전날 안내는 문자로 챙겨 주세요)" data-push-off>
@@ -333,6 +404,8 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
             [null, null, '전체'],
             [null, 'new', '새로 가입'],
             [null, 'mine', '우리 회사 지원자'],
+            // ✏️ 정기 개선 2026-12-18 12:35: 내가 함께 맡은 다른 회사에서 일한 사람 (그런 사람이 있을 때만 · 다른 회사를 맡은 관리자만) — 예전: 없음
+            ...(sibCos.length > 0 && (sib.size > 0 || f === 'sib') ? ([[null, 'sib', '내 다른 회사에서 일함']] as const) : []),
             ['worker', null, '알바'],
             ['expert', null, '전문가'],
             [null, 'nophoto', '사진 없음'],
