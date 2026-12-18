@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import BackButton from '@/components/BackButton'
 import Icon from '@/components/Icon'
+import NotFoundSuggest from '@/components/NotFoundSuggest' // ✏️ 정기 개선 2026-12-18 08:35 — 새로 추가
 import { requireAdmin } from '@/lib/session'
 
 /**
@@ -24,6 +25,8 @@ export default async function AdminNotFound() {
             다른 회사 자료라면 위에서 회사를 바꿔 보세요.
           </p>
         )}
+        {/* ✏️ 정기 개선 2026-12-18 08:35: 잘못 친 메뉴 주소 → '혹시 ‘근무자’ 화면을 찾나요? 가기 →' (/admin/worker · /admin/setting · 지워진 공고 → 공고 목록) — 새로 추가 */}
+        <NotFoundSuggest who="admin" skip={['/admin']} />
         <div className="mt-5 flex gap-2">
           <BackButton fallback="/admin" className="btn-gray flex-1">
             ← 뒤로

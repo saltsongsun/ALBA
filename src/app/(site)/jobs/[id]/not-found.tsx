@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import JobCard from '@/components/JobCard'
 import NotFoundCard from '@/components/NotFoundCard'
+import { isPro } from '@/lib/members' // ✏️ 정기 개선 2026-12-18 08:35 — 새로 추가 (전문가·외주 업체 버튼)
 import { countApps, JOB_WITH_APP_STATUS, type JobWithAppStatus } from '@/lib/data'
 import { db } from '@/lib/db'
 import { workOver } from '@/lib/pay'
@@ -35,11 +36,15 @@ async function openJobs(): Promise<{ jobs: JobWithAppStatus[]; mine: Record<stri
  */
 export default async function JobNotFound() {
   const { jobs, mine } = await openJobs()
+  // ✏️ 정기 개선 2026-12-18 08:35: 전문가·외주 업체는 '의뢰 찾기'·'견적·대금' 버튼 (지워진 의뢰 링크도 이 화면) — 새로 추가 · 근무자·관리자는 예전 그대로
+  const user = await getUser().catch(() => null)
+  const who = user && user.role !== 'admin' && isPro(user.memberType) ? (user.memberType === 'vendor' ? 'vendor' : 'expert') : 'worker'
   const counts = countApps(jobs, 'approved')
   const top = jobs.slice(0, 3)
   return (
     <div className="mx-auto max-w-md space-y-5 pt-6 text-center">
-      <NotFoundCard />
+      {/* ✏️ 정기 개선 2026-12-18 08:35: who 넘김 (예전: <NotFoundCard />) */}
+      <NotFoundCard who={who} />
       {top.length > 0 && (
         <section className="text-left" data-404-jobs>
           <div className="mb-2 flex items-baseline justify-between gap-2">
