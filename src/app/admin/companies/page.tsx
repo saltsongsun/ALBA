@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { removeCompanyAdmin, setCompanyActive, setCompanyVerified, switchCompany } from '@/app/actions/company'
 import { AddAdminForm, CreateCompanyForm, ScrollToNewCompany } from '@/components/company' // ✏️ 정기 개선 2026-12-03 16:36: ScrollToNewCompany
+import CompanyFinder, { JumpToNewCompany } from '@/components/CompanyFinder' // ✏️ 정기 개선 2026-12-18 14:35: 새로 추가 (회사 찾기 · 상태 칩 · '+ 새 회사')
 import { phoneFmt } from '@/lib/format'
 import { ContactButtons } from '@/components/Contact'
 import Flash from '@/components/Flash'
@@ -87,7 +88,12 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
       <Flash m={sp.m} floating={!!newId /* ✏️ 정기 개선 2026-12-03 16:36 */} />
       {newId && <ScrollToNewCompany id={`company-${newId}`} />}
       <div>
-        <h1 className="text-2xl font-extrabold">회사 관리</h1>
+        {/* ✏️ 정기 개선 2026-12-18 14:35: 회사가 2곳 이상이면 제목 오른쪽에 '+ 새 회사' (맨 아래 만들기 칸으로 내려가 이름 칸에 커서)
+            예전: <h1 className="text-2xl font-extrabold">회사 관리</h1> (제목만) */}
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-2xl font-extrabold">회사 관리</h1>
+          {companies.length >= 2 && <JumpToNewCompany />}
+        </div>
         <p className="mt-1 text-sm text-sub">
           회사마다 공고·근무자 기록·서류·문의·외주가 따로 관리돼요. 근무자는 한 번 가입하면 모든 회사 공고에 지원할 수 있어요.
         </p>
@@ -104,6 +110,19 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
           </a>
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-18 14:35: 회사 카드 목록을 '회사 찾기 · 상태 칩'으로 감쌈 (4곳 이상일 때만 칸이 보이고, 적으면 예전 그대로)
+          찾는 말은 이 화면 카드에 이미 보이는 것만 (상호 · 대표 · 사업자번호 · 문의 담당자) · 예전: <div className="space-y-3">{companies.map(…)}</div> 그대로 */}
+      <CompanyFinder
+        list={companies.map((c) => ({
+          id: c.id,
+          state: c.verified === false && c.active ? ('waiting' as const) : c.active ? ('active' as const) : ('off' as const),
+          q: [c.company_name, c.ceo_name, c.business_no, c.business_no?.replace(/\D/g, ''), c.contact_name]
+            .filter(Boolean)
+            .join('|')
+            .toLowerCase()
+            .replace(/[\s-]/g, ''),
+        }))}
+      >
       <div className="space-y-3">
         {companies.map((c) => {
           const list = members.filter((m) => m.company_id === c.id)
@@ -229,8 +248,10 @@ export default async function CompaniesPage(props: PageProps<'/admin/companies'>
           )
         })}
       </div>
+      </CompanyFinder>
 
-      <section className="card space-y-3">
+      {/* ✏️ 정기 개선 2026-12-18 14:35: id·scroll-mt·data-target-flash 더함 ('+ 새 회사'로 내려올 곳 · 테두리 한 번) — 예전: <section className="card space-y-3"> */}
+      <section id="new-company" className="card scroll-mt-24 space-y-3" data-target-flash>
         <h2 className="section-title mb-0">새 회사 만들기</h2>
         {/* ✏️ 정기 개선 2026-12-03 16:36: 이미 있는 회사 이름을 넘겨 같은 이름이면 알려 줌 (최고 관리자 화면에 이미 보이는 목록만) */}
         <CreateCompanyForm existing={companies.map((c) => ({ id: c.id, name: c.company_name, active: c.active }))} />
