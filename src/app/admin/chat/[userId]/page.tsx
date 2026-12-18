@@ -18,6 +18,7 @@ import Flash from '@/components/Flash'
 import Icon from '@/components/Icon'
 import ReadSync from '@/components/ReadSync'
 import { db, must } from '@/lib/db'
+import { chatDoneKeys } from '@/lib/chatDone' // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
 import { requireAdmin } from '@/lib/session'
 import { workerInCompany } from '@/lib/company'
 import { ASK_CONFIRM, ASK_INVOICE, ASK_MISSED, ASK_PAYDUE, ASK_PAYLATE, invoiceTag, isDocsAsk, isNoEndAsk, isRequestAnswer, parsePayday, SIGNAL } from '@/lib/signals'
@@ -151,6 +152,13 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
     )
   }
 
+  // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가): 보낸 버튼 중 근무자가 이미 한 일 (계좌·사진·서명·근무시간 답 · 서명·답은 이 회사 것만) — 버튼 꼬리표 '✓ 등록함' 등 · 미리 출발
+  //   계좌 '✓ 등록함'은 이 회사에 지원했거나 소속된 사람만 (근무자 정보를 볼 수 있는 회사와 같은 기준 · 문의만 보낸 사람은 '버튼' 그대로)
+  const chatDoneP = (async () => {
+    const keys = messages.filter((m) => m.from_admin).flatMap((m) => [...m.body.matchAll(/::b:([a-z-]+)::/g)].map((x) => x[1]))
+    const seeAccount = keys.includes('account') && (await workerInCompany(admin.companyId, userId))
+    return chatDoneKeys(userId, admin.companyId, keys.filter((k) => k !== 'account' || seeAccount))
+  })().catch(() => undefined)
   // 시나리오: '돈 언제 들어와요?' 문의 → 가장 최근 일한 공고의 정산 예정일로 답장 제안 (알린 날짜가 있으면 그것, 없으면 공고의 지급일)
   const lastAsk = messages.filter((m) => !m.from_admin).at(-1)
   // 그 요청(정정·출근 확인)을 이미 버튼으로 처리했으면 그 요청에 맞춘 답장('확인해 보고 다시 알려 드릴게요' 등)은 권하지 않음
@@ -548,6 +556,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
       }
     }
   }
+  const chatDone = await chatDoneP // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -641,7 +650,8 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
           아래에 쓰면 {worker.name}님 앱의 &lsquo;문의&rsquo;에 바로 보여요.
         </Empty>
       ) : (
-        <ChatMessages messages={messages} viewer="admin" viewerId={admin.id} resolve={resolve} />
+        // ✏️ 정기 개선 2026-12-18 06:35: done 추가 (근무자가 이미 한 버튼 '✓') · 예전: <ChatMessages messages={messages} viewer="admin" viewerId={admin.id} resolve={resolve} />
+        <ChatMessages messages={messages} viewer="admin" viewerId={admin.id} resolve={resolve} done={chatDone} />
       )}
       <div data-vv="end" className="sticky bottom-[calc(var(--tabbar-space)+6px-var(--vv,0px))] z-10 pt-2 sm:bottom-4">
         <ChatComposer buttons={ADMIN_CHAT_BUTTONS} action={replyInquiry.bind(null, worker.id)} placeholder={`${worker.name}님에게 답장`} quickReplies={[...new Set([...(payReply ? [payReply] : []), ...(infoReply ? [infoReply] : []), ...repliesFor(askOpen), ...QUICK_REPLIES])]}

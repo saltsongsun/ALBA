@@ -14,6 +14,7 @@ import Empty from '@/components/Empty'
 import { getJob, getSettings, platformCompanyId, SUPPORT_NAME } from '@/lib/data'
 import ReadSync from '@/components/ReadSync'
 import { db, must } from '@/lib/db'
+import { chatDoneKeys } from '@/lib/chatDone' // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
 import { requireUser } from '@/lib/session'
 import { roomEnded, workerRooms, type RoomJob, type RoomLast } from '@/lib/room'
 import { isDate, isUuid } from '@/lib/validate'
@@ -251,6 +252,10 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           .is('read_at', null),
       ])
     : [[], null]
+  // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가): 담당자가 보낸 버튼 중 내가 이미 한 일 (계좌·사진·서명·근무시간 답 · 서명·답은 이 회사 것만) — 아래에서 기다리지 않고 미리 출발
+  const chatDoneP = companyId
+    ? chatDoneKeys(user.id, companyId, messages.filter((m) => m.from_admin).flatMap((m) => [...m.body.matchAll(/::b:([a-z-]+)::/g)].map((x) => x[1]))).catch(() => undefined)
+    : Promise.resolve(undefined)
   // 오늘 이 회사에서: 근무 중 · 마침 · 아직 (빠른 답장을 지금 상황에 맞게) — 이 회사 기록만
   const todayAtts =
     companyId && !support(companyId)
@@ -352,6 +357,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
     askPay && sp.ask === 'paydue' && !askPay.paid_at && askPay.due_date && askPay.due_date < kstDate()
       ? `${ASK_PAYDUE} ${invoiceTag(askPay.title, won(askPay.amount))} (지급 예정 ${fmtDate(askPay.due_date)})`
       : null
+  const chatDone = await chatDoneP // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
 
   return (
     <div className="space-y-4">
@@ -432,6 +438,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           viewer="worker"
           viewerId={user.id}
           clock={companyId && messages.some((m) => m.from_admin && /::b:clock-(in|out)::/.test(m.body)) ? <ChatClock userId={user.id} companyId={companyId} /> : undefined}
+          done={chatDone /* ✏️ 정기 개선 2026-12-18 06:35: 이미 한 일 '✓' (새로 추가) */}
         />
       )}
 

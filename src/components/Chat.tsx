@@ -5,6 +5,7 @@ import { deletedText, isDeleted } from '@/lib/deleted'
 import { ARRIVE_OK, fixDateOf, isAutoNotice, isFullTimeAsk, parseFix, pendingFix, SIGNAL, signalOf } from '@/lib/signals'
 import { plainBody, stickerOf } from '@/lib/stickers'
 import { splitButtons, type ChatButton } from '@/lib/chatButtons'
+import { DONE_TEXT, type DoneKey } from '@/lib/chatDone' // ✏️ 정기 개선 2026-12-18 06:35: 이미 한 일 버튼 '✓' (새로 추가)
 import Icon from './Icon'
 import { linkify } from './Linkify'
 import MessageMenu from './MessageMenu'
@@ -127,6 +128,7 @@ export function ChatMessages({
   viewerId,
   clock,
   resolve,
+  done,
 }: {
   messages: ChatMessage[]
   viewer: 'worker' | 'admin'
@@ -135,6 +137,8 @@ export function ChatMessages({
   clock?: React.ReactNode
   /** 관리자 화면: 근무자 요청 말풍선 바로 아래의 처리 버튼 (메시지 id → 버튼 · 서버에서 지금 상황을 보고 정함) */
   resolve?: Record<number, React.ReactNode>
+  /** ✏️ 정기 개선 2026-12-18 06:35 (새로 추가): 근무자가 이미 한 버튼 (계좌·사진·서명·근무시간 답 · chatDoneKeys) — 버튼에 '✓ 했어요' */
+  done?: ReadonlySet<string>
 }) {
   let lastDay = ''
   // 진짜 근무 버튼은 맨 마지막 '근무 시작·종료' 버튼 메시지 아래 한 곳에만 (예전 것은 바로 가기 링크로)
@@ -177,7 +181,7 @@ export function ChatMessages({
                     {linkify(rest.join('\n').trim(), false)}
                   </p>
                 )}
-                {buttons.length > 0 && <ChatButtons buttons={buttons} live={false} />}
+                {buttons.length > 0 && <ChatButtons buttons={buttons} live={false} done={done} />}{/* ✏️ 정기 개선 2026-12-18 06:35: done 추가 · 예전: done 없음 */}
               </details>
             </li>
           )
@@ -236,7 +240,8 @@ export function ChatMessages({
                   {kstTime(m.created_at)}
                 </span>
               </div>
-              {buttons.length > 0 && <ChatButtons buttons={buttons} live={viewer === 'worker'} clock={i === clockAt ? clock : undefined} />}
+              {/* ✏️ 정기 개선 2026-12-18 06:35: done 추가 (이미 한 일 '✓') · 예전: done 없음 */}
+              {buttons.length > 0 && <ChatButtons buttons={buttons} live={viewer === 'worker'} clock={i === clockAt ? clock : undefined} done={done} />}
               {/* 근무자의 현장 알림·요청: 대화에서 바로 처리 (정정·출근 확인) · 그 밖은 처리할 화면으로 */}
               {viewer === 'admin' &&
                 (() => {
@@ -266,14 +271,37 @@ export function ChatMessages({
  */
 const CLOCK_KEYS = ['clock-in', 'clock-out']
 
-function ChatButtons({ buttons, live, clock }: { buttons: ChatButton[]; live: boolean; clock?: React.ReactNode }) {
+// ✏️ 정기 개선 2026-12-18 06:35: done 추가 · 예전: function ChatButtons({ buttons, live, clock }: { buttons: ChatButton[]; live: boolean; clock?: React.ReactNode })
+function ChatButtons({ buttons, live, clock, done }: { buttons: ChatButton[]; live: boolean; clock?: React.ReactNode; done?: ReadonlySet<string> }) {
   // 근무 시작·종료 버튼이 둘 다 있어도 진짜 근무 버튼은 한 번만
   const shown = clock ? buttons.filter((b, i) => !CLOCK_KEYS.includes(b.key) || buttons.findIndex((x) => CLOCK_KEYS.includes(x.key)) === i) : buttons
+  // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가): 이미 한 일 (계좌·사진·서명·근무시간 답) — 무엇을 했는지 + 다시 누르면 할 수 있는 것
+  const doneOf = (key: string) => (done?.has(key) && key in DONE_TEXT ? DONE_TEXT[key as DoneKey] : null)
   return (
     <div className={`mt-1.5 flex max-w-[78vw] flex-col gap-1.5 sm:max-w-md ${live ? 'items-start' : 'items-end'}`}>
       {shown.map((b) =>
         clock && CLOCK_KEYS.includes(b.key) ? (
           <div key={b.key}>{clock}</div>
+        ) : live && doneOf(b.key) ? (
+          // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가): 근무자 — 이미 한 일은 흰 버튼 + 초록 ✓ (눌러서 다시 보기·바꾸기는 그대로)
+          <Link
+            key={b.key}
+            href={b.href}
+            data-chat-button={b.key}
+            data-chat-done
+            title={b.label}
+            className="flex animate-pop items-center gap-2 rounded-2xl bg-white py-2 pr-3.5 pl-2 text-[14px] font-bold text-ink shadow-sm ring-1 ring-emerald-200 transition active:scale-95"
+          >
+            <span aria-hidden className="grid size-6 shrink-0 animate-pop place-items-center rounded-full bg-emerald-500 text-white [animation-duration:250ms] [animation-delay:120ms] motion-reduce:animate-none">
+              <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+            </span>
+            <span className="min-w-0 truncate">{doneOf(b.key)!.worker}</span>
+            <span className="shrink-0 text-[13px] font-semibold text-mute">
+              {doneOf(b.key)!.again} <span aria-hidden>›</span>
+            </span>
+          </Link>
         ) : live ? (
           <Link
             key={b.key}
@@ -289,12 +317,19 @@ function ChatButtons({ buttons, live, clock }: { buttons: ChatButton[]; live: bo
           <span
             key={b.key}
             data-chat-button={b.key}
-            title="근무자 화면에서는 누르는 버튼으로 보여요"
+            title={doneOf(b.key) ? '근무자가 이미 했어요 · 근무자 화면에서는 누르는 버튼으로 보여요' : '근무자 화면에서는 누르는 버튼으로 보여요'} // ✏️ 정기 개선 2026-12-18 06:35: 이미 했으면 앞에 한 줄 · 예전: 늘 같은 글
             className="flex items-center gap-2 rounded-2xl bg-white py-2 pr-3.5 pl-3 text-sm font-bold text-brand-700 ring-1 ring-brand-200"
           >
             <Icon name={b.icon} className="shrink-0" />
             <span className="min-w-0 truncate">{b.label}</span>
-            <span className="shrink-0 rounded bg-brand-50 px-1 text-[10px] font-bold text-brand-600">버튼</span>
+            {/* ✏️ 정기 개선 2026-12-18 06:35: 근무자가 이미 했으면 '버튼' 대신 초록 '✓ 등록함/올림/서명 끝/답함' · 예전: 늘 '버튼' */}
+            {doneOf(b.key) ? (
+              <span data-chat-done className="shrink-0 animate-pop rounded bg-emerald-50 px-1 text-[10px] font-bold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none">
+                ✓ {doneOf(b.key)!.admin}
+              </span>
+            ) : (
+              <span className="shrink-0 rounded bg-brand-50 px-1 text-[10px] font-bold text-brand-600">버튼</span>
+            )}
           </span>
         ),
       )}
