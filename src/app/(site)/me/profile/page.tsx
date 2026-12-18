@@ -14,6 +14,7 @@ import TextSizeToggle from '@/components/TextSizeToggle'
 import ThemeToggle from '@/components/ThemeToggle'
 import { PinForm, ProfileForm, WithdrawForm } from '@/components/worker'
 import type { Career } from '@/lib/careers'
+import { workedCareers, type CareerSuggest } from '@/lib/careerSuggest' // ✏️ 정기 개선 2026-12-18 10:35: 이 앱에서 일한 행사
 import { decrypt } from '@/lib/crypto'
 import { db } from '@/lib/db'
 import { phoneFmt } from '@/lib/format'
@@ -134,6 +135,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
   if (!me) return null
   // 커뮤니티 별명 (따로 읽음: 못 읽어도 내 정보 화면은 그대로)
   const type: MemberType = me.member_type === 'expert' || me.member_type === 'vendor' ? me.member_type : 'worker'
+  // ✏️ 정기 개선 2026-12-18 10:35: 이 앱에서 일한 행사 (내 근무 기록만 · 업체 계정은 경력 칸이 없어 안 읽음 · 못 읽으면 빈 목록 → 예전 화면 그대로)
+  const workedP = type !== 'vendor' ? workedCareers(user.id).catch(() => [] as CareerSuggest[]) : Promise.resolve([] as CareerSuggest[])
   // ✏️ 정기 개선 2026-12-04 22:36: owed 추가 (예전: [nickname, activity, seenBy, askers, infoViews])
   const [nickname, activity, seenBy, askers, infoViews, owed] = await Promise.all([ // ✏️ 2026-12-03 07:36 infoViews
     db()
@@ -153,6 +156,9 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
     me.bank_account_enc ? unpaidCompanies(user.id).catch(() => []) : [],
   ])
   const vendor = type === 'vendor'
+  const worked = await workedP // ✏️ 정기 개선 2026-12-18 10:35
+  // ✏️ 정기 개선 2026-12-18 10:35: 경력이 비어 있고 일한 행사가 있으면 '정보 채우기' 칸 아래 말을 '일한 행사 n개 넣기'로 (누르면 경력 칸이 펼쳐짐 · 예전: '확정될 때 참고해요'만)
+  const careerWhy = worked.length > 0 ? `일한 행사 ${worked.length}개 넣기` : '확정될 때 참고해요'
   // 정보 채우기: 비어 있는 항목을 눌러 바로 그 칸으로 (급여·현장 연락이 빨라지게). 유형마다 다름
   const checks = vendor
     ? [
@@ -167,7 +173,7 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
         type === 'expert'
           ? { key: 'specialty', label: '전문 분야', done: !!me.specialty, href: '#pro', why: '맞는 의뢰를 받아요' }
           : { key: 'address', label: '주소', done: !!me.address, href: '#address', why: '계약서에 들어가요' },
-        { key: 'careers', label: type === 'expert' ? '참여한 행사' : '행사 경력', done: Array.isArray(me.careers) && me.careers.length > 0, href: '#careers', why: '확정될 때 참고해요' },
+        { key: 'careers', label: type === 'expert' ? '참여한 행사' : '행사 경력', done: Array.isArray(me.careers) && me.careers.length > 0, href: '#careers', why: careerWhy }, // ✏️ 정기 개선 2026-12-18 10:35: why (예전: '확정될 때 참고해요')
       ]
   const doneN = checks.filter((c) => c.done).length
   // ✏️ 정기 개선 2026-12-07 08:35: 방금 채운 항목 알림에 넘길 값 (항목 이름만 · 값은 넘기지 않음)
@@ -355,7 +361,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
       </div>
       {!vendor && (
         <div id="careers" className="scroll-mt-20">
-          <CareerForm initial={(me.careers as Career[] | null) ?? []} />
+          {/* ✏️ 정기 개선 2026-12-18 10:35: suggest 넘김 (예전: <CareerForm initial={(me.careers as Career[] | null) ?? []} />) */}
+          <CareerForm initial={(me.careers as Career[] | null) ?? []} suggest={worked} />
         </div>
       )}
       <div id="push" className="card scroll-mt-20 space-y-3 p-4" data-push-settings>

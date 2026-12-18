@@ -128,7 +128,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   await ad.evaluate(() => scrollTo(0, 0))
   await ad.waitForTimeout(200)
   await pill.click()
-  await ad.waitForTimeout(700)
+  // ✏️ 정기 개선 2026-12-18 10:35: 긴 화면은 부드러운 스크롤이 1초쯤 걸려서, 칸이 화면 안에 들어올 때까지 최대 2초 기다림 (예전: await ad.waitForTimeout(700) — 0.7초에 칸 위치가 화면 끝 바로 위라 가끔 실패)
+  await ad.waitForFunction(() => { const el = document.getElementById('change-preview'); if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight }, null, { timeout: 2000 }).catch(() => {})
   ok('한 줄을 누르면 미리 보기 칸이 화면 안으로 · 반짝', await ad.locator('#change-preview').evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight && el.hasAttribute('data-filled') }))
 
   // 알리기 끄기
