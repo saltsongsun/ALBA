@@ -40,6 +40,7 @@ import { careerText } from '@/lib/careers'
 import SlotBar from '@/components/SlotBar'
 import KeepChipInView from '@/components/KeepChipInView'
 import AvailDays from '@/components/AvailDays' // ✏️ 정기 개선 2026-12-17 06:35: 가능일 날짜 칩
+import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-18 17:35: 내 다른 회사에서 일한 날 배지 (예전: 없음)
 import { smsHead, won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { WAIT_HEAD } from '@/lib/signals'
@@ -171,6 +172,7 @@ export default async function AppsTab({
   day = null,
   canAddDirect = true,
   company = '',
+  sibCos = [],
 }: {
   job: Job
   apps: AppRow[]
@@ -182,8 +184,48 @@ export default async function AppsTab({
   day?: string | null
   /** 문자 머리에 회사 이름 */
   company?: string
+  /** ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사 (소속된 곳만 · 최고 관리자로 둘러보는 회사·지금 회사는 빼고 · 예전: 없음) */
+  sibCos?: { id: string; name: string }[]
 }) {
   const ids = apps.map((a) => a.user_id)
+  // ✏️ 정기 개선 2026-12-18 17:35: 지원자가 내가 함께 맡은 다른 회사에서 일한 날 (출근한 날 · 오늘까지 · 회사별 날 수)
+  //   근무자 명단 배지와 같은 기준 · 이 공고 회사는 한 번 더 뺌 · 이 회사만 맡은 관리자에겐 조회도 안 함 — 예전: 없음
+  const sibMine = sibCos.filter((c) => c.id !== job.company_id)
+  const sibToday = kstDate()
+  const sibP: Promise<Map<string, SibWork[]>> =
+    sibMine.length && ids.length
+      ? allByIds<{ user_id: string; company_id: string; work_date: string; clock_in: string | null }>(ids, (part, a, b) =>
+          db()
+            .from('attendance')
+            .select('id, user_id, company_id, work_date, clock_in')
+            .in('company_id', sibMine.map((c) => c.id))
+            .in('user_id', part)
+            .lte('work_date', sibToday)
+            .order('id')
+            .range(a, b),
+        ).then(
+          (rows) => {
+            const by = new Map<string, Map<string, Set<string>>>()
+            for (const r of rows) {
+              // 한 번 더 확인: 내가 맡은 다른 회사 · 출근한 날 · 오늘까지
+              if (!r.clock_in || r.work_date > sibToday || !sibMine.some((c) => c.id === r.company_id)) continue
+              const m = by.get(r.user_id) ?? new Map<string, Set<string>>()
+              m.set(r.company_id, (m.get(r.company_id) ?? new Set<string>()).add(r.work_date))
+              by.set(r.user_id, m)
+            }
+            return new Map(
+              [...by].map(([uid, m]) => [
+                uid,
+                sibMine
+                  .filter((c) => m.has(c.id))
+                  .map((c) => ({ name: c.name, days: m.get(c.id)!.size }))
+                  .sort((x, y) => y.days - x.days),
+              ]),
+            )
+          },
+          () => new Map<string, SibWork[]>(),
+        )
+      : Promise.resolve(new Map<string, SibWork[]>())
   // 모집 중인 공고면 예전 근무자에게 모집을 알릴 수 있게
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전에는 하나씩 차례로 기다려 지원자 탭이 늦게 떴음)
   const pastP = job.status === 'open' && job.end_date >= kstDate() ? pastWorkers(job, apps) : Promise.resolve([] as PastWorker[])
@@ -247,6 +289,7 @@ export default async function AppsTab({
     () => new Set<string>(),
   )
   const [past, levels, [rel, ratings, others, notes], impact, noted] = await Promise.all([pastP, levelsP, relP, impactP, notedP])
+  const sib = await sibP // ✏️ 정기 개선 2026-12-18 17:35: 위 조회들과 함께 이미 출발해 있음 (예전: 없음)
   const today = kstDate()
   const clashOf = new Map<string, { id: string; title: string; at: string }>()
   for (const a of apps) {
@@ -339,6 +382,13 @@ export default async function AppsTab({
   }
   // 보류한 지원자는 '대기'에서 빼고 따로 (확정·미선발을 나중에 정함)
   const isHeld = (a: AppRow) => a.status === 'applied' && !!a.held_at
+  // ✏️ 정기 개선 2026-12-18 17:35: 방금(1분 안) 결과를 바꾼 지원 (확정·미선발은 decided_at · 보류는 held_at) — 상태 배지 톡 (예전: 없음)
+  const decideNow = Date.now()
+  const justDecided = (a: AppRow) => {
+    const t = isHeld(a) ? a.held_at : a.status === 'approved' || a.status === 'rejected' ? a.decided_at : null
+    const ms = t ? decideNow - Date.parse(t) : NaN
+    return ms >= 0 && ms < 60_000
+  }
   const waiting = apps.filter((a) => a.status === 'applied' && !a.held_at).length
   const heldN = apps.filter(isHeld).length
   const approved = apps.filter((a) => a.status === 'approved')
@@ -455,40 +505,52 @@ export default async function AppsTab({
         <div className="flex items-center gap-3">
           {pickBox(a)}
           <Avatar id={a.user_id} name={a.user.name} photoAt={a.user.photo_at} size="lg" />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <Link href={`/admin/workers/${a.user_id}`} className="text-[17px] font-bold">
-              {a.user.name}
-            </Link>
-            <LevelBadge x={levels.get(a.user_id)} />
-            {age != null && <span className="text-sm text-mute">만 {age}세</span>}
-            {a.user.member_type && a.user.member_type !== 'worker' && (
-              <span className={`badge ${MEMBER_TYPES[a.user.member_type].badge}`}>
-                {MEMBER_TYPES[a.user.member_type].emoji} {MEMBER_TYPES[a.user.member_type].short}
-                {a.user.specialty ? ` · ${a.user.specialty.split(',').slice(0, 2).join('·')}` : ''}
-              </span>
-            )}
-            {/* ✏️ 정기 개선 2026-12-01 17:36: 전문가 의뢰 — 지원자 전문 분야 말이 의뢰 글(제목·업무·행사 이름)에 들어 있으면 '✓ 분야 맞음' (맞는 사람을 빨리 고르게 · 분야 이름은 옆 배지에 이미 있어 되풀이하지 않음) */}
-            {job.audience === 'expert' && specialtyMatch(a.user.specialty, `${job.title} ${job.task ?? ''} ${job.event_name ?? ''}`).length > 0 && (
-              <span className="badge animate-pop bg-emerald-50 text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-app-field-match>
-                ✓ 분야 맞음
-              </span>
-            )}
-            {scores[a.user_id] && <StarAvg scores={scores[a.user_id]} />}
-            {age != null && age < 18 && <span className="badge bg-rose-50 text-rose-600">연소자</span>}
-            {minorWarn(a) && <span className="badge bg-rose-600 text-white">🌙 {minorWarn(a)}</span>}
-            {isHeld(a) ? (
-              <span className="badge ml-auto bg-violet-50 text-violet-700" data-held>
-                보류
-              </span>
-            ) : (
-              <span className={`badge ml-auto ${APP_STATUS[a.status].cls}`}>{adminLabel(a.status)}</span>
-            )}
+          {/* ✏️ 정기 개선 2026-12-18 17:35: 머리 두 줄 — 1줄 이름 ··· 상태(확정 대기·보류…) / 2줄 레벨·나이·배지
+               360px에서 상태 배지만 홀로 둘째 줄 오른쪽 끝으로 밀려 빈칸이 생기던 것 고침 · 긴 배지는 2줄 전체 너비로 그대로
+               예전: 한 칸에 이름·레벨·나이·배지·상태(ml-auto)를 모두 넣어 줄바꿈 */}
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-w-0 items-center gap-2" data-app-head>
+              <Link href={`/admin/workers/${a.user_id}`} className="min-w-0 truncate text-[17px] font-bold">
+                {a.user.name}
+              </Link>
+              {/* 방금(1분 안) 확정·미선발·보류로 바꾼 카드는 상태가 0.25초 톡 (눌렀더니 바뀐 게 보이게 · 움직임 줄이기면 없음) */}
+              {isHeld(a) ? (
+                <span className={`badge ml-auto shrink-0 bg-violet-50 text-violet-700 ${justDecided(a) ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`} data-held data-app-status={justDecided(a) ? 'new' : undefined}>
+                  보류
+                </span>
+              ) : (
+                <span className={`badge ml-auto shrink-0 ${APP_STATUS[a.status].cls} ${justDecided(a) ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`} data-app-status={justDecided(a) ? 'new' : undefined}>
+                  {adminLabel(a.status)}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 empty:hidden" data-app-meta>
+              <LevelBadge x={levels.get(a.user_id)} />
+              {age != null && <span className="text-sm text-mute">만 {age}세</span>}
+              {a.user.member_type && a.user.member_type !== 'worker' && (
+                <span className={`badge ${MEMBER_TYPES[a.user.member_type].badge}`}>
+                  {MEMBER_TYPES[a.user.member_type].emoji} {MEMBER_TYPES[a.user.member_type].short}
+                  {a.user.specialty ? ` · ${a.user.specialty.split(',').slice(0, 2).join('·')}` : ''}
+                </span>
+              )}
+              {/* ✏️ 정기 개선 2026-12-01 17:36: 전문가 의뢰 — 지원자 전문 분야 말이 의뢰 글(제목·업무·행사 이름)에 들어 있으면 '✓ 분야 맞음' (맞는 사람을 빨리 고르게 · 분야 이름은 옆 배지에 이미 있어 되풀이하지 않음) */}
+              {job.audience === 'expert' && specialtyMatch(a.user.specialty, `${job.title} ${job.task ?? ''} ${job.event_name ?? ''}`).length > 0 && (
+                <span className="badge animate-pop bg-emerald-50 text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" data-app-field-match>
+                  ✓ 분야 맞음
+                </span>
+              )}
+              {scores[a.user_id] && <StarAvg scores={scores[a.user_id]} />}
+              {age != null && age < 18 && <span className="badge bg-rose-50 text-rose-600">연소자</span>}
+              {minorWarn(a) && <span className="badge bg-rose-600 text-white">🌙 {minorWarn(a)}</span>}
+            </div>
           </div>
         </div>
         <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-mute">
           <span>
             {relText(a.user_id)} · 지원 {kstDateTime(a.created_at)}
           </span>
+          {/* ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사에서 일한 날 '다른 회사 둘째 3일' (예전: 없음) */}
+          <SibWorkBadge rows={sib.get(a.user_id)} />
           {/* 결과가 늦어 '조금만 기다려 주세요' 안내가 자동으로 간 사람 (누르면 그 대화) */}
           {a.status === 'applied' && noted.has(a.user_id) && (
             <Link href={`/admin/chat/${a.user_id}`} className="badge bg-bg text-mute" title="결과가 늦어 '조금만 기다려 주세요' 안내가 자동으로 갔어요 · 누르면 대화" data-app-noted>
@@ -799,6 +861,16 @@ export default async function AppsTab({
                     summary={
                       <>
                         {label} {list.length}명
+                        {/* ✏️ 정기 개선 2026-12-18 17:35: 방금(1분 안) 확정·보류·미선발로 옮긴 사람이 있으면 접힌 칸 제목에 '방금 n명' 0.25초 톡
+                             (대기 카드가 사라지고 어디로 갔는지 보이게 · 움직임 줄이기면 없음) — 예전: 없음 */}
+                        {list.some(justDecided) && (
+                          <span
+                            className={`badge ml-1.5 animate-pop align-middle [animation-duration:250ms] motion-reduce:animate-none ${label === '확정' ? 'bg-emerald-50 text-emerald-700' : label === '보류' ? 'bg-violet-50 text-violet-700' : 'bg-bg text-sub'}`}
+                            data-app-group-new={list.filter(justDecided).length}
+                          >
+                            방금 {list.filter(justDecided).length}명
+                          </span>
+                        )}
                       </>
                     }
                   >
@@ -877,6 +949,12 @@ export default async function AppsTab({
                         </td>
                         <td className="text-xs whitespace-nowrap text-sub">
                           {relText(a.user_id)}
+                          {/* ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사에서 일한 날 (예전: 없음) */}
+                          {sib.has(a.user_id) && (
+                            <div className="mt-0.5">
+                              <SibWorkBadge rows={sib.get(a.user_id)} />
+                            </div>
+                          )}
                           <div>
                             <Clash uid={a.user_id} />
                             <Weekly a={a} />

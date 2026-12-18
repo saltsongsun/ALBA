@@ -698,6 +698,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           sort={typeof sp.sort === 'string' ? sp.sort : 'time'}
           day={typeof sp.day === 'string' && isDate(sp.day) ? sp.day : null}
           canAddDirect={admin.companyVerified}
+          // ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사 (소속된 곳만 · 근무자 명단과 같은 기준 · 예전: 없음)
+          sibCos={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => ({ id: c.id, name: c.name }))}
         />
       )}
       {/* ✏️ 정기 개선 2026-11-27 11:36: bulk·in — 정산 탭 '일찍 찍힌 출근 · 한 번에 고치기'로 왔을 때 '여러 명 시간 한 번에 고치기'를 그 사람들·시작 시각으로 엶 */}
