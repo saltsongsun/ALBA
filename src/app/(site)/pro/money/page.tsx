@@ -12,6 +12,8 @@ import { DUE_TONE, payDue, quoteDue } from '@/lib/due'
 import { db } from '@/lib/db'
 // ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
 import ChipInView from '@/components/ChipInView'
+// ✏️ 정기 개선 2026-12-19 01:35: 회사 칩에 부르는 이름만 (법인 표시는 1px 안쪽) · 예전: 없음
+import { companyParts } from '@/components/CompanyMark'
 import { ASK_INVOICE, ASK_PAYDUE, invoiceTag } from '@/lib/signals'
 // ✏️ 정기 개선 2026-12-05 20:36: 받은 대금을 달별로 묶을 때 '2026년 11월' (회사 쪽 대금 지급·서류 메뉴와 같은 글자)
 import { monthLabel } from '@/lib/docList'
@@ -106,7 +108,21 @@ export default async function ProMoney(props: PageProps<'/pro/money'>) {
               aria-current={co === f.id ? 'true' : undefined}
               data-pro-firm={f.id}
             >
-              <span className="max-w-[9.5rem] truncate">{f.name || '회사'}</span>
+              {/* ✏️ 정기 개선 2026-12-19 01:35: '주식회사 테…'처럼 정작 이름이 잘리지 않게 부르는 이름만 보이고 '주식회사'·㈜는 1px 안쪽 (읽어 주기·검색엔 전체 이름)
+                  예전: <span className="max-w-[9.5rem] truncate">{f.name || '회사'}</span> */}
+              <span className="max-w-[9.5rem] truncate" title={f.name || undefined} data-pro-firm-name={companyParts(f.name || '회사').core.trim()}>
+                {(() => {
+                  const cp = companyParts(f.name || '회사')
+                  const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                  return (
+                    <>
+                      {cp.pre && <span className={legal}>{cp.pre}</span>}
+                      {cp.core}
+                      {cp.post && <span className={legal}>{cp.post}</span>}
+                    </>
+                  )
+                })()}
+              </span>
               {f.unpaid > 0 && <span className={`text-xs font-medium ${co === f.id ? 'text-white/75' : 'text-mute'}`}>받을 {wonReadable(f.unpaid)}</span>}
             </Link>
           ))}

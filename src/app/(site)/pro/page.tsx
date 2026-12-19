@@ -19,6 +19,9 @@ import PushToggle from '@/components/PushToggle'
 import { pushPublicKey } from '@/lib/push'
 import { fmtDate, kstDate } from '@/lib/time'
 import { DUE_TONE, payDue, quoteDue } from '@/lib/due'
+// ✏️ 정기 개선 2026-12-19 01:35: 받을 대금 회사별 요약 + 회사 줄 첫 글자 표시·부르는 이름 (예전: 없음)
+import ProOwedCos from '@/components/ProOwedCos'
+import { CompanyLabel } from '@/components/CompanyMark'
 
 export const metadata: Metadata = { title: '전문가·외주 파트너' }
 
@@ -113,7 +116,9 @@ export default async function ProHome(props: PageProps<'/pro'>) {
     return (
       <Link key={q.id} href={`/quote/${q.token}`} className="card-link flex items-center justify-between gap-3 p-4" data-pro-quote={q.status}>
         <span className="min-w-0">
-          <span className="block truncate text-xs font-semibold text-mute">{q.company}</span>
+          {/* ✏️ 정기 개선 2026-12-19 01:35: 회사 줄 → 첫 글자 표시 + 부르는 이름 ('주식회사' 같은 말은 1px 안쪽 · 근무자 화면과 같게)
+              예전: <span className="block truncate text-xs font-semibold text-mute">{q.company}</span> */}
+          <CompanyLabel name={q.company || '회사'} className="text-xs font-semibold text-mute" />
           <span className="block font-bold">{q.request?.title}</span>
           <span className="block text-sm text-sub">
             {q.request?.due_date ? `마감 ${fmtDate(q.request.due_date)}` : '마감일 없음'}
@@ -323,6 +328,8 @@ export default async function ProHome(props: PageProps<'/pro'>) {
           <h2 className="section-title">
             <Icon name="card" className="text-brand-600" /> 받을 대금
           </h2>
+          {/* ✏️ 정기 개선 2026-12-19 01:35: 두 회사 이상이면 회사별 받을 대금 (막대 · 늦은 회사 먼저 · 누르면 견적·대금에서 그 회사만) — 예전: 없음 */}
+          <ProOwedCos unpaid={unpaid} today={today} />
           <div className="card divide-y divide-line py-1">
             {unpaid.slice(0, 4).map((p) => {
               // 늦은 대금이 바로 눈에 띄게: 오른쪽 금액 아래 'n일 지남' · '오늘 지급' · 'D-n'
@@ -330,7 +337,8 @@ export default async function ProHome(props: PageProps<'/pro'>) {
               return (
                 <div key={p.id} className="flex items-center justify-between gap-3 py-3" data-pay-row={p.title}>
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-semibold text-mute">{p.company}</span>
+                    {/* ✏️ 정기 개선 2026-12-19 01:35: 회사 줄 → 첫 글자 표시 + 부르는 이름 · 예전: <span className="block truncate text-xs font-semibold text-mute">{p.company}</span> */}
+                    <CompanyLabel name={p.company || '회사'} className="text-xs font-semibold text-mute" />
                     <span className="block truncate font-semibold">{p.title}</span>
                     <span className={`block text-xs ${due.tone === 'late' ? 'font-semibold text-rose-600' : 'text-sub'}`}>{p.due_date ? `지급 예정 ${fmtDate(p.due_date)}` : '지급일 협의 중'}</span>
                   </span>
@@ -344,8 +352,9 @@ export default async function ProHome(props: PageProps<'/pro'>) {
               )
             })}
           </div>
-          <Link href="/pro/money#pay" className="mt-2 inline-block text-sm font-semibold text-brand-600">
-            대금 전체 보기 →
+          {/* ✏️ 정기 개선 2026-12-19 01:35: 4건이 넘으면 안 보이는 건수를 함께 ('외 n건') · 예전: 늘 '대금 전체 보기 →' */}
+          <Link href="/pro/money#pay" className="mt-2 inline-block text-sm font-semibold text-brand-600" data-pro-pay-all={Math.max(unpaid.length - 4, 0)}>
+            대금 전체 보기{unpaid.length > 4 ? ` · 외 ${unpaid.length - 4}건` : ''} →
           </Link>
         </section>
       )}

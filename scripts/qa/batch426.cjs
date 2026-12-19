@@ -88,8 +88,12 @@ const kday = (n = 0) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOStrin
   const tile = one(await p.locator('[data-pro-tile="quotes"]').innerText().catch(() => ''))
   ok('위 칸 숫자는 그대로 8건', /8/.test(tile), tile)
   ok('마감한 요청은 안 보임', !(await p.locator('main').innerText()).includes('마감한요청426'))
-  const co = one(await p.locator(`a[href="/quote/tok426caaaaaaaaaaaaaaaa"]`).innerText().catch(() => ''))
-  ok('다른 회사 요청에는 그 회사 이름', co.startsWith('둘째상사426'), co)
+  // ✏️ 정기 개선 2026-12-19 01:35: 회사 이름 앞에 첫 글자 표시(CompanyLabel)가 붙어서, 줄 글자 대신 회사 이름 칸으로 확인
+  // 예전: const co = one(await p.locator(`a[href="/quote/tok426caaaaaaaaaaaaaaaa"]`).innerText().catch(() => ''))
+  // 예전: ok('다른 회사 요청에는 그 회사 이름', co.startsWith('둘째상사426'), co)
+  const coLab = p.locator(`a[href="/quote/tok426caaaaaaaaaaaaaaaa"] [data-company-label]`).first()
+  const co = `${await coLab.getAttribute('data-company-label').catch(() => '')} · ${one(await coLab.innerText().catch(() => ''))}`
+  ok('다른 회사 요청에는 그 회사 이름', co.startsWith('둘째상사426 · ') && co.includes('둘째상사426', 12), co)
 
   // ── 2. 마감 배지
   const badge = async (k) => p.locator(`a[href="/quote/tok426${k}aaaaaaaaaaaaaaaa"] [data-pro-quote-due]`).evaluate((e) => ({ k: e.getAttribute('data-pro-quote-due'), t: e.textContent.trim(), a: getComputedStyle(e).animationName, d: getComputedStyle(e).animationDuration, c: getComputedStyle(e).color })).catch(() => null)
