@@ -4,6 +4,8 @@
 // 휴대폰 달력(날짜 고르기 창)을 열지 않고 '오늘·내일·다가오는 토·일'과 '하루·2일·3일'을 바로 · 칩은 칸을 채우기만 하고 저장은 '공고 등록'
 // 고른 칩은 지금 칸 값으로 정함 (칸에 직접 써도 맞는 칩에 ✓) · ✓는 0.2초 톡 · 누르면 0.15초 살짝 눌림 · 움직임 줄이기면 둘 다 없음
 import { kstDate } from '@/lib/time'
+// ✏️ 정기 개선 2026-12-18 21:35: busy — 이미 행사(이 회사 공고·내 다른 회사 행사)가 있는 날 칸 오른쪽 위에 작은 점 (새로 추가 · 고르는 건 그대로)
+import type { DayJob } from './SameDayJobs'
 
 const addDays = (d: string, n: number) => {
   const t = new Date(d + 'T00:00:00Z')
@@ -30,7 +32,7 @@ export function quickDates(today: string = kstDate()): { key: string; label: str
 
 // 네 칸 달력 한 칸 (위 줄: 이름 · 아래 줄: 날짜) — 날짜 칸·기간 칸이 같이 씀
 const tile = (on: boolean) =>
-  `flex min-w-0 flex-col items-center rounded-xl border py-1.5 text-[13px] font-semibold leading-tight transition duration-150 active:scale-95 motion-reduce:transition-none ${
+  `relative flex min-w-0 flex-col items-center rounded-xl border py-1.5 text-[13px] font-semibold leading-tight transition duration-150 active:scale-95 motion-reduce:transition-none ${
     on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line bg-white text-sub hover:border-brand-500 hover:text-brand-700'
   }`
 
@@ -46,7 +48,7 @@ function Check() {
  * sd·ed: 지금 시작일·종료일 칸 값 ('' = 비어 있음) · onPick: 칸 이름 → 값 (JobForm의 put — 칸을 채우고 초록 테두리 0.7초)
  * 시작일을 바꾸면 고른 기간(2일 이상)은 그대로 따라감 (예: 2일짜리 → 토요일을 누르면 토~일)
  */
-export default function DateQuick({ sd, ed, onPick }: { sd: string; ed: string; onPick: (pairs: Record<string, string>) => void }) {
+export default function DateQuick({ sd, ed, onPick, busy = [] }: { sd: string; ed: string; onPick: (pairs: Record<string, string>) => void; busy?: Pick<DayJob, 'sd' | 'ed'>[] }) {
   const today = kstDate()
   const days = quickDates(today)
   const validStart = /^\d{4}-\d{2}-\d{2}$/.test(sd)
@@ -57,6 +59,8 @@ export default function DateQuick({ sd, ed, onPick }: { sd: string; ed: string; 
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="시작일 빠르게 고르기">
         {days.map((d) => {
           const on = sd === d.date
+          // ✏️ 정기 개선 2026-12-18 21:35: 그날 행사 수 (새로 추가)
+          const n = busy.filter((j) => j.sd <= d.date && j.ed >= d.date).length
           return (
             <button
               key={d.key}
@@ -64,12 +68,21 @@ export default function DateQuick({ sd, ed, onPick }: { sd: string; ed: string; 
               className={tile(on)}
               aria-pressed={on}
               data-quick-date={d.key}
+              data-quick-busy={n || undefined}
+              title={n ? `이날 행사 ${n}개` : undefined}
               onClick={() => onPick(span > 1 ? { start_date: d.date, end_date: addDays(d.date, span - 1) } : { start_date: d.date })}
             >
               <span className="whitespace-nowrap">
                 {on && <Check />} {d.label}
               </span>
               <span className={`text-xs font-medium ${d.tone === 'sat' ? 'text-sky-600' : d.tone === 'sun' ? 'text-rose-500' : on ? 'text-brand-600' : 'text-mute'}`}>{md(d.date)}</span>
+              {/* ✏️ 정기 개선 2026-12-18 21:35: 이미 행사가 있는 날 — 오른쪽 위 점 (칸 크기 그대로 · 읽어 주는 글은 '· 행사 n개') */}
+              {n > 0 && (
+                <>
+                  <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-amber-400" data-quick-dot />
+                  <span className="sr-only"> · 행사 {n}개</span>
+                </>
+              )}
             </button>
           )
         })}

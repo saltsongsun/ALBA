@@ -17,6 +17,7 @@ import { FormMessage, keepInputs, SubmitButton } from './ui'
 import UnsavedBar from './UnsavedBar'
 import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: 집결 칸으로 오면 가운데로·테두리 (기존 부품)
 import DateQuick from './DateQuick' // ✏️ 정기 개선 2026-12-13 07:35: 새 공고 — 날짜 빠른 고르기 칩 (새 부품)
+import SameDayJobs, { type DayJob } from './SameDayJobs' // ✏️ 정기 개선 2026-12-18 21:35: 같은 날 다른 행사 (새 부품)
 import { ChangePill, ChangePreview, changesOf, sendState } from './JobChangePreview' // ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 바뀐 내용·알림 받을 사람 미리 보기 (새 부품)
 
 // ✏️ 정기 개선 2026-12-09 14:35: gaps — 서식에 빠진 꼭 넣을 칸 이름 (근로·용역계약서만 · 서버가 계산) · 예전: gaps 없음
@@ -510,6 +511,7 @@ export default function JobForm({
   company,
   fallbackContact = null,
   openSchedule = false,
+  sameDay = [], // ✏️ 정기 개선 2026-12-18 21:35: 새로 추가
 }: {
   job: Job | null
   templates: Tpl[]
@@ -528,6 +530,8 @@ export default function JobForm({
   fallbackContact?: string | null
   /** 복사해서 막 만든 공고: '일정 · 인원' 칸을 펼치고 테두리를 한 번 반짝 (날짜부터 바꾸게 · 기본 정보는 한 줄 요약으로 접음) */
   openSchedule?: boolean
+  /** ✏️ 정기 개선 2026-12-18 21:35: 오늘부터 120일 안의 이 회사 공고 + 내 다른 회사 행사 (고른 날짜와 겹치면 '같은 날 다른 행사' · 새로 추가) */
+  sameDay?: DayJob[]
 }) {
   const [state, action] = useActionState(saveJob.bind(null, job?.id ?? null), null)
   // 현장 담당 번호를 썼는지 (비우면 근무자에게 무엇이 보이는지 바로 아래에 알려 줌 · 최근 담당 칩으로 채워도 같게)
@@ -816,7 +820,8 @@ export default function JobForm({
           {/* ✏️ 정기 개선 2026-12-13 07:35: 새 공고만 — 날짜 칸 바로 아래 한 줄 전체에 '오늘·내일·토·일' + '하루·2일·3일' 칩 (넓은 화면은 맨 아래 줄) · 공고 수정에는 없음 (확정자가 있을 수 있어서) (새로 추가) */}
           {isNew && (
             <div className="col-span-2 sm:order-last sm:col-span-5">
-              <DateQuick sd={sd} ed={ed} onPick={put} />
+              {/* ✏️ 정기 개선 2026-12-18 21:35: busy 추가 — 이미 행사가 있는 날 칸에 작은 점 (예전: sd·ed·onPick만) */}
+              <DateQuick sd={sd} ed={ed} onPick={put} busy={sameDay} />
             </div>
           )}
           <Field label="시작 시각 *">
@@ -825,6 +830,12 @@ export default function JobForm({
           <Field label="종료 시각 *" hint={overnight ? `다음날 ${et} 끝 (밤샘)` : est && est.paidMin > 0 ? `휴게 빼고 ${hoursOf(est.paidMin)}` : '시작보다 이르면 다음날'}>
             <input type="time" name="end_time" className="input" defaultValue={job?.end_time.slice(0, 5) ?? '18:00'} required />
           </Field>
+          {/* ✏️ 정기 개선 2026-12-18 21:35: 고른 날짜에 이미 있는 이 회사 공고·내 다른 회사 행사 (한 줄 전체 · 넓은 화면은 맨 아래 줄 · 없으면 칸도 없음) — 새로 추가 */}
+          {sameDay.length > 0 && (
+            <div className="col-span-2 empty:hidden sm:order-last sm:col-span-5">
+              <SameDayJobs jobs={sameDay} sd={sd} ed={ed} st={st} et={et} isNew={isNew} />
+            </div>
+          )}
           {/* 휴대폰에서는 한 줄 전체 (인원 미정 안내가 반 칸에서 꺾이지 않게) */}
           <Field label={tbd ? '최대 인원 *' : '모집 인원 *'} className="col-span-2 sm:col-span-1">
             <input

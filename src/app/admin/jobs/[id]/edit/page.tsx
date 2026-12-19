@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import Flash from '@/components/Flash'
 import JobForm from '@/components/JobForm'
+import { sameDayJobs } from '@/lib/sameDayJobs' // ✏️ 정기 개선 2026-12-18 21:35: 같은 날 다른 행사 (새로 추가)
 import OtherCompanyJob from '@/components/OtherCompanyJob'
 import { getSettings } from '@/lib/data'
 import { companyJob, jobInMyOtherCompany } from '@/lib/company'
@@ -21,7 +22,8 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
   const sp = await props.searchParams
   if (!isUuid(id)) notFound()
   // ✏️ 정기 개선 2026-12-10 15:35: applied(지원 대기 인원) 추가 · 예전: [job, settings, allTemplates, approved, otherTpls]
-  const [job, settings, allTemplates, approved, otherTpls, applied] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-18 21:35: sameDay 추가 (이 공고 자신은 뺌 · 예전: [job, settings, allTemplates, approved, otherTpls, applied])
+  const [job, settings, allTemplates, approved, otherTpls, applied, sameDay] = await Promise.all([
     companyJob(admin, id),
     getSettings(admin.companyId),
     db()
@@ -48,6 +50,7 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
       .eq('job_id', id)
       .eq('status', 'applied')
       .then((r) => r.count ?? 0, () => 0),
+    sameDayJobs(admin, id),
   ])
   if (!job) {
     // 내가 맡은 다른 회사의 공고면: 없는 화면 대신 그 회사로 바꿔서 이 화면 열기 (정기 개선 2026-11-24 05:35)
@@ -63,7 +66,7 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
         ← 공고로 돌아가기
       </Link>
       <h1 className="mt-2 mb-4 text-2xl font-extrabold">공고 수정</h1>
-      <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} />
+      <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} sameDay={job.status === 'cancelled' ? [] : sameDay /* ✏️ 정기 개선 2026-12-18 21:35 */} />
     </div>
   )
 }
