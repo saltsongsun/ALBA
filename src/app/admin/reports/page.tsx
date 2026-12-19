@@ -16,6 +16,8 @@ import RosterLock, { RosterOpenBar } from '@/components/RosterLock'
 import { ROSTER_MINUTES, rosterUnlockedFor } from '@/lib/rosterLock'
 import SettleNow from './SettleNow' // ✏️ 사용자 요청 2026-12-02
 import { SwipePeriod } from '@/components/SwipePeriod' // ✏️ 정기 개선 2026-12-06 08:35: 달 칸 옆으로 밀기
+import { Suspense } from 'react' // ✏️ 정기 개선 2026-12-19 11:35: 다른 회사 칸은 따로 늦게 와도 화면이 먼저 뜨게
+import OtherCoUnpaid from './OtherCoUnpaid' // ✏️ 정기 개선 2026-12-19 11:35: '내 다른 회사 · 지급 전'
 
 export const metadata: Metadata = { title: '정산 · 신고자료' }
 
@@ -144,6 +146,13 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
       <h1 className="text-2xl font-extrabold">정산 · 신고자료</h1>
       {/* ✏️ 사용자 요청 2026-12-02: 맨 위 '지금 정산할 일' (끝난 행사 미지급 · 바로 지급 완료·이체 목록 · 대금 시트 연동) — 근무 기록이 있는 회사만 */}
       {!never && <SettleNow companyId={admin.companyId} today={today} ledgerOn={ledgerOn} filesOpen={filesOpen} />}
+      {/* ✏️ 정기 개선 2026-12-19 11:35 — 새로 추가: 내가 대표·관리자로 있는 다른 회사에 끝난 행사 지급 전이 있으면 회사별 한 줄 (누르면 그 회사 정산으로 · 없으면 칸 없음)
+          따로 읽어서 늦게 와도 이 화면은 먼저 뜸 (못 읽으면 칸 없음) · 회사가 하나뿐이면 아무것도 안 읽음 */}
+      {admin.companies.length > 1 && (
+        <Suspense fallback={null}>
+          <OtherCoUnpaid admin={admin} today={today} />
+        </Suspense>
+      )}
 
       {never ? (
         <section className="card flex flex-col items-center gap-3 py-8 text-center" data-report-first>
@@ -197,6 +206,37 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
             근무자 <b className="text-ink">{rows.length}명</b>
           </p>
         </div>
+        {/* ✏️ 정기 개선 2026-12-19 11:35 — 새로 추가: 지급총액을 '실지급 · 공제' 두 칸 막대로 (이미 구한 합계 total.net만 보여 줌 · 계산 규칙은 그대로)
+            이체할 돈(실지급)이 숫자로 바로 보이게 · 0원인 달은 없음 · 달을 바꾸면 막대가 0.25초 차오름 (공제 칸은 살짝 뒤에) · 움직임 줄이기면 바로 */}
+        {total.gross > 0 &&
+          (() => {
+            const net = Math.max(0, Math.min(total.net, total.gross))
+            const cut = total.gross - net
+            // 공제가 아주 적어도 공제 칸이 보이게 실지급 칸은 98%까지
+            const pct = Math.max(1, Math.min(98, Math.round((net / total.gross) * 100)))
+            return (
+              <div className="space-y-1.5" data-report-split>
+                <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-bg" aria-hidden>
+                  <span
+                    className="h-full shrink-0 origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-brand-500 motion-reduce:animate-none"
+                    style={{ width: cut > 0 ? `calc(${pct}% - 2px)` : '100%' }}
+                    data-split-net
+                  />
+                  {cut > 0 && <span className="h-full min-w-1 flex-1 origin-left animate-[grow_0.25s_ease-out_0.08s_both] rounded-full bg-amber-400 motion-reduce:animate-none" data-split-cut />}
+                </div>
+                <p className="flex items-center justify-between gap-2 text-xs text-sub">
+                  <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+                    <i aria-hidden className="size-2 shrink-0 rounded-full bg-brand-500" />
+                    실지급 <b className="truncate text-ink tabular-nums" data-report-net>{won(net)}</b>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+                    <i aria-hidden className="size-2 shrink-0 rounded-full bg-amber-400" />
+                    공제 <b className={`tabular-nums ${cut === 0 ? 'text-mute' : 'text-ink'}`} data-report-cut>{won(cut)}</b>
+                  </span>
+                </p>
+              </div>
+            )
+          })()}
         <dl className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-center">
           {(
             [
