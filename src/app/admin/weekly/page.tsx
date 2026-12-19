@@ -9,6 +9,8 @@ import { dateList, fmtDate, kstDate } from '@/lib/time'
 import type { Job } from '@/lib/types'
 import { addDays, hoursText, plannedPay, WEEKLY_PAY_FROM, weekStart, weeklyChecks, weeklyImpact, weeklyJob, type WeekCheck, type WeekImpact } from '@/lib/weekly'
 import { SwipePeriod } from '@/components/SwipePeriod' // ✏️ 정기 개선 2026-12-06 08:35: 주 칸 옆으로 밀기
+import { Suspense } from 'react' // ✏️ 정기 개선 2026-12-19 16:35: '내 다른 회사 · 주휴' 칸을 따로 늦게 그림 (새로 더함)
+import OtherCoWeekly from './OtherCoWeekly' // ✏️ 정기 개선 2026-12-19 16:35 (새로 더함)
 
 export const metadata: Metadata = { title: '주간 근무 · 주휴' }
 
@@ -34,6 +36,15 @@ const CELL: Record<DayState, { tone: string; label: string }> = {
   none: { tone: 'bg-bg text-mute/60', label: '' },
 }
 const WEEKDAY = '월화수목금토일'
+// ✏️ 정기 개선 2026-12-19 16:35: 공고 줄 월~일 7칸 — 그 공고가 잡힌 날 (새로 더함 · 예전: 공고 줄엔 날짜 글자만)
+//   run 지난 날·오늘 · plan 아직 안 온 날 · off 취소된 공고의 날 · none 공고 기간 밖
+type JobDay = 'run' | 'plan' | 'off' | 'none'
+const JOB_CELL: Record<JobDay, { tone: string; label: string }> = {
+  run: { tone: 'bg-brand-500 text-white', label: '진행' },
+  plan: { tone: CELL.plan.tone, label: '예정' },
+  off: { tone: 'bg-line text-mute', label: '취소' },
+  none: { tone: CELL.none.tone, label: '' },
+}
 
 type WApp = { job_id: string; user_id: string; status: string; available_dates: string[] | null; held_at?: string | null }
 
@@ -251,12 +262,40 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
   const briefFold = sorted.filter((c) => c.status === 'brief' && !fixOf(c))
   const folded = new Set(briefFold.length >= 2 ? briefFold.map((c) => c.userId) : [])
   const shown = folded.size ? sorted.filter((c) => !folded.has(c.userId)) : sorted
-  const Row = ({ href, title, sub: s2, right, data }: { href: string; title: string; sub: string; right: React.ReactNode; data: Record<string, string> }) => (
+  // ✏️ 정기 개선 2026-12-19 16:35: 공고 줄 월~일 7칸 (근무자 줄 7칸과 같은 크기 · 지난 날·오늘 진한 칸 · 남은 날 연한 칸 · 취소 회색 · 오늘 테두리)
+  //   칸이 왼쪽부터 0.2초씩 톡 (움직임 줄이기면 없음) · 새로 더함 — 공고 줄 날짜 글자·금액은 예전 그대로
+  const jobStrip = (j: Job) => {
+    const states: JobDay[] = days.map((d) => (d < j.start_date || d > j.end_date ? 'none' : j.status === 'cancelled' ? 'off' : d <= today ? 'run' : 'plan'))
+    return (
+      <span
+        className="mt-1 flex gap-[3px]"
+        role="img"
+        aria-label={states.map((s, i) => (s === 'none' ? '' : `${WEEKDAY[i]} ${JOB_CELL[s].label}`)).filter(Boolean).join(' · ')}
+        data-weekly-job-days
+      >
+        {states.map((s, i) => (
+          <span
+            key={days[i]}
+            className={`grid size-4 animate-[pop_0.2s_var(--ease-spring)_both] place-items-center rounded-[5px] text-[9px] leading-none font-bold motion-reduce:animate-none ${JOB_CELL[s].tone} ${days[i] === today ? 'outline outline-offset-1 outline-ink/40' : ''}`}
+            style={{ animationDelay: `${i * 30}ms` }}
+            data-day={days[i]}
+            data-day-state={s}
+            data-today={days[i] === today || undefined}
+          >
+            {WEEKDAY[i]}
+          </span>
+        ))}
+      </span>
+    )
+  }
+  // ✏️ 정기 개선 2026-12-19 16:35: strip(둘째 줄 아래 칸) 받을 수 있게 (새로 더함 · 없으면 예전 그대로)
+  const Row = ({ href, title, sub: s2, right, data, strip }: { href: string; title: string; sub: string; right: React.ReactNode; data: Record<string, string>; strip?: React.ReactNode }) => (
     <li>
       <Link href={href} className="flex items-center gap-3 px-4 py-2.5 active:bg-bg" {...data}>
         <span className="min-w-0 flex-1">
           <b className="block truncate text-sm">{title}</b>
           <span className="block truncate text-xs text-sub">{s2}</span>
+          {strip}
         </span>
         {right}
       </Link>
@@ -312,6 +351,14 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
         <p className="rounded-xl bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900" data-weekly-before>
           자동 계산 전 주 · 확인용 (정산 금액엔 없음)
         </p>
+      )}
+
+      {/* ✏️ 정기 개선 2026-12-19 16:35: 내 다른 회사 · 주휴 (회사를 여러 곳 맡은 관리자만 · 다른 회사에 이 주 주휴 대상·종료 안 찍힘이 있을 때만 · 숫자만) — 새로 더함
+          화면 위쪽이 먼저 뜨고 이 칸은 다 읽으면 나타남 (못 읽으면 칸 없음) */}
+      {admin.companies.length > 1 && (
+        <Suspense fallback={null}>
+          <OtherCoWeekly admin={admin} ws={ws} we={we} today={today} />
+        </Suspense>
       )}
 
       {/* 추가 근로 → 주휴수당 (관리자에게만): 대기 지원자를 확정하면 이 주 15시간을 넘는 사람 */}
@@ -402,6 +449,7 @@ export default async function WeeklyPage(props: { searchParams: Promise<Record<s
                 sub={`${inWeek.length === 1 ? fmtDate(inWeek[0]) : `${fmtDate(inWeek[0])}~${fmtDate(inWeek[inWeek.length - 1])}`} · 확정 ${approved}명`}
                 right={<span className="shrink-0 text-sm font-bold tabular-nums">{j.status === 'cancelled' ? <span className="text-xs text-mute">취소</span> : won(cost)}</span>}
                 data={{ 'data-weekly-job': '' }}
+                strip={jobStrip(j)}
               />
             ))}
           </ul>

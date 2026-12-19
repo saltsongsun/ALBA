@@ -24,11 +24,16 @@ function back(path: string, msg: string): never {
 }
 
 /** 회사를 바꾼 뒤 돌아갈 수 있는 관리자 화면 (정해 둔 목록만 — 다른 주소로는 보내지 않음) */
-const SECTIONS = ['jobs', 'workers', 'chat', 'reports', 'vendors', 'docs', 'settings', 'companies', 'community']
+// ✏️ 정기 개선 2026-12-19 16:35: 'weekly'(주간 근무·주휴) 더함 — 주휴 화면에서 회사를 바꾸면 그 회사 주휴 화면으로 (예전: 목록에 없어서 관리자 첫 화면으로 감)
+//   예전: const SECTIONS = ['jobs', 'workers', 'chat', 'reports', 'vendors', 'docs', 'settings', 'companies', 'community']
+const SECTIONS = ['jobs', 'workers', 'chat', 'reports', 'vendors', 'docs', 'settings', 'companies', 'community', 'weekly']
+// ✏️ 정기 개선 2026-12-19 16:35: 주휴 화면 '내 다른 회사 · 주휴' 줄 — 보고 있던 주(?w=날짜)를 그대로 (이 모양 하나만 · 새로 더함)
+const WEEKLY_WEEK = /^\/admin\/weekly\?w=\d{4}-\d{2}-\d{2}$/
 /** 보고 있던 화면의 같은 메뉴로 (공고 하나·근무자 한 명처럼 회사마다 다른 화면이면 그 목록으로) */
 function switchTarget(path: string): string {
   // 새 공고 화면은 회사마다 같은 화면이라 그대로 (다른 회사로 올리려던 것을 알아채고 위에서 바꾼 경우 — 공고 목록으로 나가지 않게)
   if (path === '/admin/jobs/new') return path
+  if (WEEKLY_WEEK.test(path)) return path // ✏️ 정기 개선 2026-12-19 16:35 (새로 더함 · 회사 확인은 위 switchCompany 그대로)
   const seg = /^\/admin\/([a-z]+)(?:[/?#]|$)/.exec(path)?.[1]
   return seg && SECTIONS.includes(seg) ? `/admin/${seg}` : '/admin'
 }
