@@ -1,6 +1,8 @@
 // 휴대폰 달력에 넣는 일정 파일(.ics, RFC 5545). 한국 시간은 서머타임이 없어 UTC로 바꿔 적음
-import { kstAt } from './time'
+// ✏️ 정기 개선 2026-12-19 04:35: dateList·Job 추가 ('확정 근무 모두 달력에 넣기'에 들어갈 날 계산) · 예전: import { kstAt } from './time'
+import { dateList, kstAt } from './time'
 import { APP_NAME } from './brand'
+import type { Job } from './types'
 
 export type IcsEvent = {
   uid: string
@@ -62,4 +64,19 @@ export function buildIcs(events: IcsEvent[], calName = APP_NAME): string {
   }
   lines.push('END:VCALENDAR')
   return lines.map(fold).join('\r\n') + '\r\n'
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-19 04:35 — 새로 추가: '확정 근무 모두 달력에 넣기'에 들어갈 근무와 날
+ * 오늘부터 · 내가 고른 근무 날만(available_dates) · 취소된 공고 뺌 · 날이 하나도 없으면 뺌
+ * (/me 화면의 'n일' 숫자와 달력 파일이 같은 규칙을 쓰도록 한곳에)
+ */
+export function upcomingWorkDays<A extends { available_dates: string[] | null; job: Pick<Job, 'start_date' | 'end_date' | 'status'> }>(
+  apps: A[],
+  today: string,
+): { app: A; days: string[] }[] {
+  return apps
+    .filter((a) => a.job.status !== 'cancelled' && a.job.end_date >= today)
+    .map((a) => ({ app: a, days: dateList(a.job.start_date, a.job.end_date).filter((d) => d >= today && (!a.available_dates || a.available_dates.includes(d))) }))
+    .filter((x) => x.days.length > 0)
 }

@@ -36,6 +36,7 @@ import { mapLinks } from '@/lib/map'
 import PrepChecklist from '@/components/PrepChecklist'
 import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
+import { upcomingWorkDays } from '@/lib/ics' // ✏️ 정기 개선 2026-12-19 04:35: '확정 근무 모두 달력에 넣기'에 들어갈 날 (새로 추가)
 import HashFlash from '@/components/HashFlash'
 import { won } from '@/lib/format'
 import { answerOvertime, answerShift, confirmComing } from '@/app/actions/worker'
@@ -455,6 +456,11 @@ export default async function MePage(props: PageProps<'/me'>) {
     return [...m.values()].sort((x, y) => y.n - x.n || x.name.localeCompare(y.name, 'ko'))
   })()
   const upCoChips = restUpcoming.length >= 3 && upCos.length > 1 && upCos.reduce((s, c) => s + c.n, 0) === restUpcoming.length
+  // ✏️ 정기 개선 2026-12-19 04:35 — 새로 추가: '근무 n일 모두 달력에 넣기' (내 확정 근무 · 오늘부터 · 고른 날만 · 취소 공고 뺌 — 달력 파일 /me/calendar/all 과 같은 규칙)
+  //   확정 근무가 두 건 이상일 때만 '예정된 근무' 맨 아래에 한 줄 · 회사가 두 곳 이상이면 '· 회사 n곳'
+  const calAll = upcomingWorkDays(approved, today)
+  const calAllDays = calAll.reduce((s, x) => s + x.days.length, 0)
+  const calAllCos = new Set(calAll.map((x) => x.app.job.company_id).filter(Boolean)).size
   // ✏️ 정기 개선 2026-12-16 22:35 — 새로 추가: 최근 24시간 안에 새로 확정된 예정 근무 (내 지원 · 담당자가 확정한 시각 decided_at · 취소된 공고 뺌)
   //   여러 회사에 지원해 두면 문자로 '확정됐어요'를 받아도 어느 근무인지 찾기 어려워서 → 맨 위 한 줄 '새로 확정된 근무 n건' + 카드마다 '✓ 새로 확정 · 오늘 14:05' + 이번 주 칸 초록 점
   const freshAt = (a: AppWithJob) => (a.decided_at ? Date.parse(a.decided_at) : NaN)
@@ -2616,6 +2622,36 @@ export default async function MePage(props: PageProps<'/me'>) {
               </div>
             ))}
           </div>
+          )}
+          {/* ✏️ 정기 개선 2026-12-19 04:35 — 새로 추가: 확정 근무 두 건 이상이면 한 번에 달력에 넣기 (여러 회사 근무도 한 파일 · 위 카드의 '달력에 넣기'는 그대로)
+              누르면 '✓ n일 달력 여는 중' + 같이 들어가는 근무 칸도 위에서부터 차례로 '✓ 같이 넣는 중' (0.25초 톡 · 움직임 줄이기면 톡 없음) */}
+          {calAll.length >= 2 && (
+            <CalendarLink
+              href="/me/calendar/all"
+              covers={calAll.map((x) => x.app.id)}
+              className="tap mt-2 flex w-full min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 rounded-2xl border border-dashed border-line bg-white px-3 py-2.5 text-[13px] font-semibold"
+              label={
+                <>
+                  <Icon name="calendar" />
+                  <span className="whitespace-nowrap text-ink">
+                    근무 <b className="text-brand-700">{calAllDays}</b>일 모두 달력에 넣기
+                  </span>
+                  {calAllCos > 1 && (
+                    <>
+                      {' '}
+                      <span className="font-medium whitespace-nowrap text-mute">· 회사 {calAllCos}곳</span>
+                    </>
+                  )}
+                </>
+              }
+              onLabel={
+                <>
+                  <Icon name="check" /> {calAllDays}일 달력 여는 중
+                </>
+              }
+              data-cal-all={String(calAllDays)}
+              data-cal-all-cos={String(calAllCos)}
+            />
           )}
         </section>
       )}
