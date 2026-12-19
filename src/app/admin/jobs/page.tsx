@@ -11,7 +11,8 @@ import { won } from '@/lib/format'
 import { db, must } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { requireAdmin } from '@/lib/session'
-import { fmtDateRange, kstDate } from '@/lib/time'
+// ✏️ 정기 개선 2026-12-19 07:35: fmtDate 추가 (진행·예정 '오늘 · 12/19(토)' 묶음 제목) · 예전: import { fmtDateRange, kstDate } from '@/lib/time'
+import { fmtDate, fmtDateRange, kstDate } from '@/lib/time'
 import { fullAhead as fullAheadOf, JOB_WITH_APP_DATES } from '@/lib/fullness'
 import { workOver } from '@/lib/pay'
 import type { Job } from '@/lib/types'
@@ -19,6 +20,9 @@ import { viewStats } from '@/lib/views'
 import SearchInput from '@/components/SearchInput'
 // ✏️ 정기 개선 2026-12-05 13:36: 지난 공고를 달별로 묶을 때 '2026년 11월' (서류 메뉴와 같은 글자)
 import { monthLabel } from '@/lib/docList'
+// ✏️ 정기 개선 2026-12-19 07:35: 진행·예정 행사를 휴대폰 달력에 한 번에 넣기 (여러 회사 행사도 한 파일) · 새로 추가
+import CalendarLink from '@/components/CalendarLink'
+import { adminCalendarJobs } from '@/lib/adminCalendar'
 
 export const metadata: Metadata = { title: '공고' }
 
@@ -126,6 +130,11 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
     admin.companyId,
     tab === 'active' ? jobs.filter((j) => j.status !== 'cancelled' && j.contract_method !== 'paper' && j.contract_method !== 'external').map((j) => j.id) : [],
   )
+  // ✏️ 정기 개선 2026-12-19 07:35 — 새로 추가: 진행·예정 행사를 휴대폰 달력에 한 번에 넣기 ('행사 n일 모두 달력에 넣기' · 찾는 중엔 안 보임)
+  //   이 회사 + 내가 대표·관리자로 있는 다른 회사 행사 (최고 관리자 권한으로만 보이는 회사는 뺌) · 날 수·회사 수만 (못 읽으면 줄 없음)
+  const cal = tab === 'active' && !term ? await adminCalendarJobs(admin).catch(() => null) : null
+  const calDays = cal ? cal.rows.reduce((s, x) => s + x.days.length, 0) : 0
+  const calCos = cal ? new Set(cal.rows.map((x) => x.j.company_id)).size : 0
   // 공고 모음 링크를 열면 근무자에게 지금 보이는 '지원받는' 공고 수 (홈 '모집 중 n개'와 같은 기준:
   // 모집 중 · 근무자 공고 · 오늘이 마지막 날이고 근무까지 끝난 공고는 빼고) → 빈 링크를 올리는 일이 없게
   const linkCount = all.filter((j) => j.status === 'open' && j.audience === 'worker' && !(j.end_date === today && workOver(j, j.end_date))).length
@@ -139,6 +148,35 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
         : j.start_date === tomorrow
           ? ['내일', 'bg-sky-50 text-sky-700']
           : null
+  // ✏️ 정기 개선 2026-12-19 07:35 — 새로 추가: 진행·예정 공고를 날짜로 묶어 보기 (오늘 · 내일 · 이번 주 · 다음 주 · 그 뒤)
+  //   공고 3개 이상이고 묶음이 2개 이상일 때만 · 찾는 중엔 예전처럼 한 줄로 · 카드·표 내용은 그대로 (묶음 제목만 더함)
+  //   예전: 진행·예정 공고를 날짜 구분 없이 한 줄로 (오늘 행사·이번 주 행사를 날짜를 하나씩 봐야 했음)
+  const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+  const thisSun = addDays(today, (7 - new Date(`${today}T00:00:00Z`).getUTCDay()) % 7)
+  const nextSun = addDays(thisSun, 7)
+  const nextMon = addDays(thisSun, 1)
+  // '12/21' (요일 없이 짧게)
+  const md = (d: string) => fmtDate(d).replace(/\(.\)$/, '')
+  const dayGroups: { key: string; label: string; sub: string; list: JobWithAppStatus[] }[] = []
+  if (tab === 'active' && !term) {
+    const groupOf = (j: JobWithAppStatus): [string, string, string] =>
+      j.start_date <= today
+        ? ['today', '오늘', fmtDate(today)]
+        : j.start_date === tomorrow
+          ? ['tomorrow', '내일', fmtDate(tomorrow)]
+          : j.start_date <= thisSun
+            ? ['week', '이번 주', `~${fmtDate(thisSun)}`]
+            : j.start_date <= nextSun
+              ? ['next', '다음 주', nextMon.slice(0, 7) === nextSun.slice(0, 7) ? `${md(nextMon)}~${Number(nextSun.slice(8))}` : `${md(nextMon)}~${md(nextSun)}`]
+              : ['later', '그 뒤', `${md(addDays(nextSun, 1))}부터`]
+    for (const j of jobs) {
+      const [key, label, sub] = groupOf(j)
+      const g = dayGroups.find((x) => x.key === key)
+      if (g) g.list.push(j)
+      else dayGroups.push({ key, label, sub, list: [j] })
+    }
+  }
+  const grouped = dayGroups.length >= 2 && jobs.length >= 3
   const grossOf = (id: string) => wages[id]?.gross ?? 0
   const waitingBy = countApps(jobs, 'applied')
   // 남은 날이 모두 확정으로 다 참 (끝난 행사·인원 미정·취소 빼고 · 지원자 탭 '✓ 인원 다 참'과 같은 기준 · lib/fullness) — 막대를 초록으로
@@ -533,6 +571,30 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                 )
               })}
             </div>
+          ) : grouped ? (
+            // ✏️ 정기 개선 2026-12-19 07:35: 진행·예정 공고 날짜 묶음 (묶음마다 제목 한 줄 + 아래 카드·표는 예전 그대로) · 예전: listView(jobs) 한 번
+            <div className="space-y-4" data-jobs-day-groups>
+              {dayGroups.map((g) => {
+                const crew = g.list.reduce((s, j) => s + (counts[j.id] ?? 0), 0)
+                return (
+                  <section key={g.key} aria-label={`${g.label} 공고 ${g.list.length}개`} data-jobs-day-group={g.key}>
+                    {/* 제목 줄: '오늘 12/19(토)' · 오른쪽 '공고 n개 · 확정 n명' (처음 보일 때 0.25초 올라옴 · 움직임 줄이기면 바로) */}
+                    <div className="mb-1.5 flex animate-rise items-baseline gap-2 px-1 [animation-duration:250ms] motion-reduce:animate-none">
+                      <h2 className="flex min-w-0 items-baseline gap-1.5 text-[15px] font-bold">
+                        {g.key === 'today' && <span className="size-2 shrink-0 self-center rounded-full bg-emerald-500" aria-hidden />}
+                        <span className="whitespace-nowrap">{g.label}</span>{' '}
+                        <span className="truncate text-xs font-medium text-mute tabular-nums">{g.sub}</span>
+                      </h2>
+                      <p className="ml-auto shrink-0 text-xs text-sub tabular-nums" data-jobs-day-sum>
+                        공고 <b className="text-ink">{g.list.length}</b>개
+                        <span className={crew > 0 ? '' : 'text-mute'}> · 확정 {crew}명</span>
+                      </p>
+                    </div>
+                    {listView(g.list)}
+                  </section>
+                )
+              })}
+            </div>
           ) : (
             listView(jobs)
           )}
@@ -542,6 +604,35 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
               <span className="block">최근 공고 {PAST_MAX}개까지 보여요</span>
               <span className="block">더 오래된 공고는 위 찾기 칸에서 찾아요</span>
             </p>
+          )}
+          {/* ✏️ 정기 개선 2026-12-19 07:35 — 새로 추가: 진행·예정 행사를 휴대폰 달력에 한 번에 (내 다른 회사 행사도 같이 · 날마다 1시간 30분 전 알림)
+              누르면 '✓ n일 달력 여는 중' (0.25초 톡 · 움직임 줄이기면 끔) · 근무자 이름·번호는 안 넣음 (행사·인원 숫자만) */}
+          {calDays > 0 && (
+            <CalendarLink
+              href="/admin/calendar"
+              className="tap mt-1 flex w-full min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 rounded-2xl border border-dashed border-line bg-white px-3 py-2.5 text-[13px] font-semibold"
+              label={
+                <>
+                  <Icon name="calendar" />
+                  <span className="whitespace-nowrap text-ink">
+                    행사 <b className="text-brand-700 tabular-nums">{calDays}</b>일 모두 달력에 넣기
+                  </span>
+                  {calCos > 1 && (
+                    <>
+                      {' '}
+                      <span className="font-medium whitespace-nowrap text-mute">· 회사 {calCos}곳</span>
+                    </>
+                  )}
+                </>
+              }
+              onLabel={
+                <>
+                  <Icon name="check" /> {calDays}일 달력 여는 중
+                </>
+              }
+              data-admin-cal={String(calDays)}
+              data-admin-cal-cos={String(calCos)}
+            />
           )}
         </>
       )}

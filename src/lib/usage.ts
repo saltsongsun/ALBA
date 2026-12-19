@@ -102,6 +102,7 @@ const SCREEN_MORE: Record<string, string> = {
   '/admin/vendors/[id]': '외주사 정보',
   '/admin/vendors/requests/[id]': '견적 비교',
   '/me/calendar/all': '달력에 모두 넣기', // ✏️ 정기 개선 2026-12-19 04:35: 새 화면 이름 (확정 근무를 한 번에 달력에)
+  '/admin/calendar': '행사 달력에 넣기', // ✏️ 정기 개선 2026-12-19 07:35: 새 화면 이름 (진행·예정 행사를 한 번에 달력에)
 }
 // ✏️ 정기 개선 2026-12-06 05:35: 위 이름 다음에 SCREEN_MORE도 봄 (예전: SCREEN만 · 모르는 화면은 모양 그대로 — 이건 그대로)
 export const screenName = (p: string) => (Object.hasOwn(SCREEN, p) ? SCREEN[p] : Object.hasOwn(SCREEN_MORE, p) ? SCREEN_MORE[p] : p)
