@@ -17,6 +17,8 @@ import type { Quote, QuoteRequest, Vendor, VendorPayment } from '@/lib/types'
 import { isUuid } from '@/lib/validate'
 import { payState, QUOTE_STATUS } from '@/lib/vendors'
 import BankCheck from '@/components/BankCheck' // ✏️ 정기 개선 2026-12-12 01:35
+import { Suspense } from 'react' // ✏️ 정기 개선 2026-12-19 20:35: '내 다른 회사에서도 거래해요' 칸을 따로 늦게 그림 (새로 더함)
+import OtherCoVendor from './OtherCoVendor' // ✏️ 정기 개선 2026-12-19 20:35 (새로 더함)
 
 export const metadata: Metadata = { title: '외주사 정보' }
 
@@ -62,6 +64,9 @@ export default async function VendorPage(props: PageProps<'/admin/vendors/[id]'>
   const today = kstDate()
   const paid = payments.filter((p) => p.paid_at).reduce((s, p) => s + p.amount, 0)
   const unpaid = payments.filter((p) => !p.paid_at).reduce((s, p) => s + p.amount, 0)
+  // ✏️ 정기 개선 2026-12-19 20:35 — 새로 추가: 지급일이 지난 미지급 (아래 '지급 완료 · 미지급' 막대의 빨간 칸 · 건수 칩) — 위 합계·지급 규칙은 그대로
+  const lateList = payments.filter((p) => payState(p, today).key === 'overdue')
+  const late = lateList.reduce((s, p) => s + p.amount, 0)
 
   return (
     <div className="space-y-4">
@@ -102,14 +107,74 @@ export default async function VendorPage(props: PageProps<'/admin/vendors/[id]'>
           ).map(([k, n, unit]) => (
             <div key={k} className="flex items-center justify-between gap-3 py-2.5">
               <dt className="text-sub">{k}</dt>
-              <dd className="font-bold whitespace-nowrap tabular-nums" data-vendor-sum={k}>
+              {/* ✏️ 정기 개선 2026-12-19 20:35: 0이면 옅은 글자 (예전: 늘 진한 글자 · className="font-bold whitespace-nowrap tabular-nums") */}
+              <dd className={`font-bold whitespace-nowrap tabular-nums ${n === 0 ? 'text-mute' : ''}`} data-vendor-sum={k}>
                 <LiveNumber value={Math.round(n)} countUp />
                 {unit}
               </dd>
             </div>
           ))}
         </dl>
+        {/* ✏️ 정기 개선 2026-12-19 20:35 — 새로 추가: 위 '지급 완료 · 미지급' 합계를 한 줄 막대로 (지급 완료 초록 · 미지급 주황 · 그중 지급일 지난 몫 빨강)
+            숫자는 위 칸 그대로 · 지급 건이 없으면 막대 없음 · 0.25초 차오름 (칸마다 조금씩 늦게) · 지급일 지남 칩 0.25초 톡 · 움직임 줄이기면 바로 */}
+        {paid + unpaid > 0 &&
+          (() => {
+            const total = paid + unpaid
+            const soon = unpaid - late
+            // 아주 적은 몫도 칸이 보이게 최소 4% · 한 칸만 있으면 꽉 채움
+            const pct = (n: number) => `${Math.max(4, Math.round((n / total) * 100))}%`
+            const parts = (
+              [
+                ['paid', paid, 'bg-emerald-500'],
+                ['open', soon, 'bg-amber-400'],
+                ['late', late, 'bg-rose-500'],
+              ] as const
+            ).filter(([, n]) => n > 0)
+            return (
+              <div className="space-y-1.5 pt-1" data-vendor-split>
+                <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-bg" aria-hidden>
+                  {parts.map(([k, n, bg], i) => (
+                    <span
+                      key={k}
+                      className={`h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full motion-reduce:animate-none ${bg} ${i === parts.length - 1 ? 'min-w-1 flex-1' : 'shrink-0'}`}
+                      style={{ width: i === parts.length - 1 ? undefined : pct(n), animationDelay: `${i * 0.06}s` }}
+                      data-vendor-split-part={k}
+                    />
+                  ))}
+                </div>
+                <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-sub">
+                  <span className="flex items-center gap-1 whitespace-nowrap">
+                    <i aria-hidden className="size-2 shrink-0 rounded-full bg-emerald-500" />
+                    지급 완료 <b className={`tabular-nums ${paid === 0 ? 'text-mute' : 'text-ink'}`}>{Math.round((paid / total) * 100)}%</b>
+                  </span>
+                  {late > 0 ? (
+                    <b
+                      className="inline-flex animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 whitespace-nowrap text-rose-700 motion-reduce:animate-none"
+                      data-vendor-late
+                    >
+                      <i aria-hidden className="size-2 shrink-0 rounded-full bg-rose-500" />
+                      지급일 지남 {lateList.length}건 · {won(late)}
+                    </b>
+                  ) : (
+                    unpaid > 0 && (
+                      <span className="flex items-center gap-1 whitespace-nowrap">
+                        <i aria-hidden className="size-2 shrink-0 rounded-full bg-amber-400" />
+                        미지급 <b className="text-ink tabular-nums">{payments.filter((p) => !p.paid_at).length}건</b>
+                      </span>
+                    )
+                  )}
+                </p>
+              </div>
+            )
+          })()}
       </section>
+
+      {/* ✏️ 정기 개선 2026-12-19 20:35 — 새로 추가: 내가 맡은 다른 회사에도 같은 업체가 있으면 회사마다 지급 전·지급일 지남 (따로 늦게 그림 · 회사가 하나면 없음) */}
+      {admin.companies.length > 1 && (
+        <Suspense fallback={null}>
+          <OtherCoVendor admin={admin} vendor={{ id: v.id, user_id: v.user_id, name: v.name, phone: v.phone, business_no: v.business_no }} today={today} />
+        </Suspense>
+      )}
 
       {/* ✏️ 정기 개선 2026-11-28 09:36: '계좌 넣기 ›'로 오면 펼친 채로 테두리 한 번 (id·open·flash만 더함) */}
       <Fold id="vendor-edit" title="정보 수정" summary="연락처·계좌·메모·거래 여부" open={sp.edit === 'bank'} flash={sp.edit === 'bank'} className="space-y-4">
@@ -145,6 +210,8 @@ export default async function VendorPage(props: PageProps<'/admin/vendors/[id]'>
                     <p className="truncate font-semibold">{p.title}</p>
                     <p className="text-xs text-mute">
                       {p.paid_at ? `${fmtDate(p.paid_at)} 지급` : p.due_date ? `지급 예정 ${fmtDate(p.due_date)}` : '지급 예정일 없음'}
+                      {/* ✏️ 정기 개선 2026-12-19 20:35 — 새로 추가: 지급 전이면 지급일까지 남은 날 ('D+n' 지난 날 빨강 · 'D-day'·'D-n' 주황 · 4일 넘게 남으면 안 씀 · 짧게 써서 360px에서 한 줄) */}
+                      <DueLeft p={p} today={today} />
                       {p.invoice_at ? ' · 계산서 받음' : ' · 계산서 안 받음'}
                     </p>
                   </div>
@@ -180,5 +247,20 @@ export default async function VendorPage(props: PageProps<'/admin/vendors/[id]'>
         )}
       </section>
     </div>
+  )
+}
+
+/** ✏️ 정기 개선 2026-12-19 20:35 — 새로 추가: 지급 전 대금의 지급일까지 남은 날 (지급 완료·예정일 없음·4일 넘게 남음은 안 씀 · 날짜 계산만) */
+function DueLeft({ p, today }: { p: Pick<VendorPayment, 'paid_at' | 'due_date'>; today: string }) {
+  if (p.paid_at || !p.due_date) return null
+  const d = Math.round((Date.parse(`${p.due_date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+  if (d > 3) return null
+  return (
+    <>
+      {' · '}
+      <b className={`whitespace-nowrap font-semibold tabular-nums ${d < 0 ? 'text-rose-600' : 'text-amber-700'}`} data-vendor-due-left>
+        {d < 0 ? `D+${-d}` : d === 0 ? 'D-day' : `D-${d}`}
+      </b>
+    </>
   )
 }
