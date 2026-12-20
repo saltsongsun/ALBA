@@ -9,7 +9,7 @@ import { GroupContact } from '@/components/GroupContact'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { decrypt } from '@/lib/crypto'
 import { maskAccount, smsHead, won } from '@/lib/format'
-import { calcDay, settle, TAX_LABEL, workingToday, roundCut, shiftOf } from '@/lib/pay'
+import { calcDay, settle, TAX_LABEL, workingToday, roundCut, shiftOf, scheduledEnd } from '@/lib/pay' // ✏️ 정기 개선 2026-12-20 08:35: scheduledEnd 추가 (예전: shiftOf 까지)
 import { fmtDate, kstAt, kstDate, kstDateTime, minutesText } from '@/lib/time'
 import { paydayDate, paydayGuess } from '@/lib/payday'
 import { ASK_PAYLATE, isPayLateAsk, parsePayday, SIGNAL } from '@/lib/signals'
@@ -36,6 +36,7 @@ import { newAccountDate } from '@/lib/newAccount'
 import BankCheck from '@/components/BankCheck'
 import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35: 큰 금액이 칸에서 잘리지 않게 글자 크기 맞춤
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 (새로 추가)
+import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 08:35: 일찍 끝난 근무에서 먼저 귀가·귀가 조치 기록은 빼려고 (새로 추가)
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
@@ -190,6 +191,24 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           })
           .sort((x, y) => y.m - x.m)
   const farHref = farRecs[0] ? `/admin/jobs/${job.id}?tab=att&date=${farRecs[0].a.work_date}&fix=${farRecs[0].a.user_id}&from=pay#att-${farRecs[0].a.user_id}` : null
+  // ✏️ 정기 개선 2026-12-20 08:35: 예정 종료보다 1시간 넘게 일찍 누른 퇴근 (새로 추가 · 알리기만 · 계산 규칙·금액은 그대로 — 일한 만큼만 들어감)
+  //   종료를 잘못 일찍 눌렀거나, 일찍 끝났는데 담당자가 모르는 경우를 지급 전에 한 번 보게
+  //   기준 시각: 그 기록의 예정 종료 (동의한 근무시간 변경은 출근 기록 sched_end에 들어가 있어 shiftOf가 그대로 씀 · 밤샘은 다음 날)
+  //   빼는 것: 이미 고친 퇴근(보정)·지급 끝남·아직 근무 중·아파서/다쳐서/개인 사정으로 먼저 귀가·귀가 조치 (이유를 이미 아는 기록)
+  const short = atts
+    .filter((a) => a.clock_in && a.clock_out && !a.adj_out && !a.paid && a.work_date && !sickOf(a.note) && !a.note?.startsWith(DISMISS_NOTE))
+    .map((a) => {
+      const sh = shiftOf(job, a)
+      const startAt = kstAt(a.work_date, sh.start_time).getTime()
+      const endAt = scheduledEnd(sh, a.work_date).getTime()
+      const out = Date.parse(a.clock_out as string)
+      // 막대용: 예정 시간 중 몇 %까지 했는지 (시작 전에 끝났으면 0)
+      const pct = endAt > startAt ? Math.max(0, Math.min(100, Math.round(((out - startAt) / (endAt - startAt)) * 100))) : 0
+      return { a, end: sh.end_time.slice(0, 5), out, min: Math.round((endAt - out) / 60_000), pct }
+    })
+    .filter((x) => x.min > 60)
+    .sort((x, y) => y.min - x.min)
+  const shortHref = short[0] ? `/admin/jobs/${job.id}?tab=att&date=${short[0].a.work_date}&fix=${short[0].a.user_id}&from=pay#att-${short[0].a.user_id}` : null
 
   // 한눈에: 지급할 사람 중 몇 명에게 보냈는지 · 남은 금액 (계산은 위 정산과 같은 값 — 규칙은 그대로)
   const payable = rows.filter((r) => r.done > 0)
@@ -484,6 +503,31 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
             {nameOf(farRecs[0].a.user_id)} · {md(farRecs[0].a.work_date)} {farRecs[0].side === 'out' ? '퇴근' : '출근'}{' '}
             <b className="tabular-nums">약 {distText(farRecs[0].m)}</b>
             {farRecs.length > 1 && ` (외 ${farRecs.length - 1}건)`} · <span className="whitespace-nowrap">시간이 맞는지 보고 지급해요</span>
+          </span>
+        </Link>
+      )}
+      {/* ✏️ 정기 개선 2026-12-20 08:35: 예정보다 1시간 넘게 일찍 끝난 근무 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 두 상자와 같은 두 줄 모양)
+          윗줄: 몇 건 + 확인 · 아랫줄: 가장 많이 일찍 끝난 사람 · 날짜 · 종료 몇 시보다 얼마나 일찍 (외 n건) · 일한 만큼만 들어감
+          맨 아래 얇은 막대: 그 사람 예정 시간 중 한 만큼 (자라는 0.25s · 움직임 줄이기면 멈춤) */}
+      {short.length > 0 && shortHref && (
+        <Link
+          href={shortHref}
+          className="block animate-rise rounded-xl bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900 transition [animation-delay:80ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+          data-pay-short={short.length}
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="clock" className="shrink-0 text-indigo-600" />
+            <b className="min-w-0 flex-1 truncate">일찍 끝난 근무 {short.length}건</b>
+            <span className="shrink-0 font-bold whitespace-nowrap" data-pay-short-go>
+              확인 ›
+            </span>
+          </span>
+          <span className="mt-0.5 block text-xs break-keep text-pretty text-indigo-800/90" data-pay-short-top={short[0].min}>
+            {nameOf(short[0].a.user_id)} · {md(short[0].a.work_date)} 종료 {short[0].end}보다 <b className="tabular-nums">{minutesText(short[0].min)}</b> 일찍
+            {short.length > 1 && ` (외 ${short.length - 1}건)`} · <span className="whitespace-nowrap">일한 만큼만 들어가요</span>
+          </span>
+          <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-indigo-100" aria-hidden data-pay-short-bar={short[0].pct}>
+            <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-indigo-400 motion-reduce:animate-none" style={{ width: `${short[0].pct}%` }} />
           </span>
         </Link>
       )}
