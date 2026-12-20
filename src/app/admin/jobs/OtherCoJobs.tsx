@@ -1,0 +1,205 @@
+// ✏️ 정기 개선 2026-12-20 04:35 — 새 파일: 공고 목록 '내 다른 회사 · 행사' (오늘·내일)
+//   여러 회사를 맡은 관리자가 회사를 하나씩 바꿔 보지 않아도, 다른 회사의 오늘·내일 행사가 어떻게 돌아가는지 한 화면에서
+//   - 내가 대표·관리자로 있는 다른 회사만 (지금 보는 회사 · 최고 관리자 권한으로만 보이는 회사는 뺌 · 정산·주휴 '내 다른 회사' 카드와 같은 기준)
+//   - 모집 중·모집 마감 공고만 (임시저장·취소·종료 뺌) · 오늘 근무가 끝났고 근무 중인 사람도 없으면 뺌 (여러 날이면 내일로)
+//   - 숫자만: 확정 인원(그날 근무하기로 한 사람 · 근무 가능한 날 반영) · 지금 근무 중 인원 · 모집 인원 — 근무자 이름·번호는 안 보여 줌
+//   - 줄을 누르면 그 회사로 바꾸고 그 공고를 바로 엶 (오늘은 출퇴근 탭 · switchCompany가 내 회사인지·그 회사 공고인지 다시 확인)
+//   - 다른 회사에 오늘·내일 행사가 없으면 칸 자체를 안 띄움 · 못 읽으면 조용히 안 띄움 · 읽기만 (저장·확정·출퇴근 규칙은 그대로)
+//   - 카드 0.25초 올라옴 · '오늘' 칩 0.25초 톡 · 근무 중 점 깜빡임 · 근무 중인 행사는 시간 막대 · 움직임 줄이기면 모두 없음
+import { switchCompany } from '@/app/actions/company'
+import CompanyMark, { companyParts } from '@/components/CompanyMark'
+import DayTrack from '@/components/DayTrack'
+import Icon from '@/components/Icon'
+import { SubmitButton } from '@/components/ui'
+import { allByIds, db } from '@/lib/db'
+import { headcountTbd } from '@/lib/jobFields'
+import { scheduledEnd } from '@/lib/pay'
+import type { AdminUser } from '@/lib/session'
+import { hhmm, kstAt } from '@/lib/time'
+
+const SHOW = 5
+const ORDER = { live: 0, before: 1, over: 2, tomorrow: 3 } as const
+
+type Row = {
+  id: string
+  company_id: string
+  title: string
+  status: string
+  start_date: string
+  end_date: string | null
+  start_time: string
+  end_time: string
+  headcount: number
+  hidden_fields: string[] | null
+}
+
+export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: AdminUser; today: string; tomorrow: string }) {
+  const mine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').slice(0, 8)
+  if (!mine.length) return null
+  const ids = mine.map((c) => c.id)
+  const now = Date.now()
+  let jobs: Row[] = []
+  let apps: { job_id: string; company_id: string; available_dates: string[] | null }[] = []
+  let live: { job_id: string; company_id: string; work_date: string }[] = []
+  try {
+    const r = await db()
+      .from('jobs')
+      .select('id, company_id, title, status, start_date, end_date, start_time, end_time, headcount, hidden_fields')
+      .in('company_id', ids)
+      .in('status', ['open', 'closed'])
+      .gte('end_date', today)
+      .lte('start_date', tomorrow)
+      .order('start_date')
+      .limit(60)
+    if (r.error) return null
+    // 한 번 더 확인 (내 다른 회사 공고 · 모집 중·마감 · 오늘이나 내일에 걸친 공고만)
+    jobs = ((r.data ?? []) as Row[]).filter(
+      (j) => ids.includes(j.company_id) && (j.status === 'open' || j.status === 'closed') && j.start_date <= tomorrow && (j.end_date || j.start_date) >= today,
+    )
+    if (!jobs.length) return null
+    const jobIds = jobs.map((j) => j.id)
+    ;[apps, live] = await Promise.all([
+      allByIds<{ job_id: string; company_id: string; available_dates: string[] | null }>(jobIds, (part, a, b) =>
+        db().from('applications').select('job_id, company_id, available_dates').in('job_id', part).in('company_id', ids).eq('status', 'approved').range(a, b),
+      ),
+      allByIds<{ job_id: string; company_id: string; work_date: string }>(jobIds, (part, a, b) =>
+        db().from('attendance').select('job_id, company_id, work_date').in('job_id', part).in('company_id', ids).is('clock_out', null).range(a, b),
+      ),
+    ])
+  } catch {
+    return null
+  }
+  const coOf = new Map(jobs.map((j) => [j.id, j.company_id]))
+  const rows = jobs
+    .map((j) => {
+      const end = j.end_date || j.start_date
+      const runsToday = j.start_date <= today && end >= today
+      // 지금 근무 중 (근무 시작을 눌렀고 종료를 안 누른 사람 · 그 공고 회사 기록만 · 오늘 날짜)
+      const working = live.filter((a) => a.job_id === j.id && a.company_id === j.company_id && a.work_date === today).length
+      const todayOver = runsToday && now >= scheduledEnd(j, today).getTime()
+      // 오늘 근무가 끝났고 근무 중인 사람도 없으면: 내일도 있으면 내일 줄로, 아니면 뺌
+      const day = runsToday && !(todayOver && working === 0) ? today : j.start_date <= tomorrow && end >= tomorrow ? tomorrow : null
+      if (!day) return null
+      // 그날 근무하기로 한 확정 인원 (근무 가능한 날을 고르지 않았으면 모든 날)
+      const crew = apps.filter((a) => a.job_id === j.id && coOf.get(a.job_id) === a.company_id && (a.available_dates ?? [day]).includes(day)).length
+      const startAt = kstAt(day, j.start_time)
+      const endAt = scheduledEnd(j, day)
+      const state: keyof typeof ORDER = day === tomorrow ? 'tomorrow' : now >= endAt.getTime() ? 'over' : now >= startAt.getTime() ? 'live' : 'before'
+      const name = mine.find((c) => c.id === j.company_id)?.name ?? ''
+      return { j, day, crew, working, startAt, endAt, state, name, tbd: headcountTbd(j) }
+    })
+    .filter((r): r is NonNullable<typeof r> => !!r)
+    // 오늘 먼저 (근무 중 → 시작 전 → 끝남) → 내일 → 시작 시각 → 짧은 회사 이름 가나다
+    .sort(
+      (a, b) =>
+        ORDER[a.state] - ORDER[b.state] || a.startAt.getTime() - b.startAt.getTime() || companyParts(a.name).core.localeCompare(companyParts(b.name).core, 'ko'),
+    )
+  if (!rows.length) return null
+  const shown = rows.slice(0, SHOW)
+  const nToday = rows.filter((r) => r.day === today).length
+  const nTomorrow = rows.length - nToday
+  const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+  return (
+    <section className="card animate-[rise_0.25s_var(--ease-spring)_both] space-y-1 motion-reduce:animate-none" aria-labelledby="other-jobs-h" data-other-jobs>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="other-jobs-h" className="min-w-0 truncate font-bold">
+          <Icon name="building" /> 내 다른 회사 · 행사
+        </h2>
+        <span className="shrink-0 text-xs text-sub tabular-nums" data-other-jobs-sum>
+          <span className={nToday > 0 ? '' : 'text-mute'}>
+            오늘 <b className={nToday > 0 ? 'text-emerald-700' : ''}>{nToday}</b>
+          </span>
+          {' · '}
+          <span className={nTomorrow > 0 ? '' : 'text-mute'}>
+            내일 <b className={nTomorrow > 0 ? 'text-ink' : ''}>{nTomorrow}</b>
+          </span>
+        </span>
+      </div>
+      <ul className="-mx-2 divide-y divide-line">
+        {shown.map((r) => {
+          const p = companyParts(r.name)
+          const short = r.tbd || r.j.headcount <= 0 ? 0 : Math.max(0, r.j.headcount - r.crew)
+          return (
+            <li key={r.j.id} data-other-jobs-row={r.state}>
+              <form action={switchCompany}>
+                <input type="hidden" name="company" value={r.j.company_id} />
+                <input type="hidden" name="open" value={r.day === today ? `/admin/jobs/${r.j.id}?tab=att&date=${r.day}` : `/admin/jobs/${r.j.id}`} />
+                <input type="hidden" name="back" value="/admin/jobs" />
+                <SubmitButton
+                  className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors duration-150 active:bg-bg"
+                  pendingText="그 회사 공고로 바꾸는 중…"
+                  track="다른 회사 행사 열기"
+                >
+                  <CompanyMark name={r.name} className="size-8 rounded-lg text-sm" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-bold" title={r.j.title}>
+                      {r.j.title}
+                    </span>
+                    <span className="flex min-w-0 items-baseline gap-1 text-xs text-sub" data-other-jobs-sub>
+                      <span className="min-w-0 truncate font-semibold text-ink" title={r.name}>
+                        {p.pre && <span className={legal}>{p.pre}</span>}
+                        {p.core}
+                        {p.post && <span className={legal}>{p.post}</span>}
+                      </span>
+                      <span className="shrink-0">·</span>
+                      {/* 지금 상태 한 덩어리 (줄이 좁아도 끊기지 않게) */}
+                      <span className="shrink-0 whitespace-nowrap tabular-nums" data-other-jobs-state>
+                        {r.state === 'live' ? (
+                          <b className={r.working > 0 || r.crew === 0 ? 'text-emerald-700' : 'text-rose-600'}>
+                            {r.working > 0 && (
+                              <span className="relative mr-1 inline-flex size-1.5 align-middle" aria-hidden>
+                                <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 motion-reduce:animate-none" />
+                                <span className="relative size-1.5 rounded-full bg-emerald-500" />
+                              </span>
+                            )}
+                            근무 중 {r.working}명
+                          </b>
+                        ) : r.state === 'before' ? (
+                          <b className="text-brand-700">{hhmm(r.j.start_time)} 시작</b>
+                        ) : r.state === 'over' ? (
+                          // 끝났는데 아직 종료를 안 누른 사람만 남은 경우 (사람 수만)
+                          <span className="text-mute">
+                            {hhmm(r.j.end_time)} 끝{r.working > 0 && <b className="text-amber-700"> · 근무 중 {r.working}명</b>}
+                          </span>
+                        ) : (
+                          `${hhmm(r.j.start_time)}~${hhmm(r.j.end_time)}`
+                        )}
+                      </span>
+                    </span>
+                    {r.state === 'live' && (
+                      <DayTrack
+                        startAt={r.startAt.toISOString()}
+                        endAt={r.endAt.toISOString()}
+                        start={hhmm(r.j.start_time)}
+                        end={hhmm(r.j.end_time)}
+                        serverNow={now}
+                        compact
+                        className="mt-1.5"
+                      />
+                    )}
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+                    <span
+                      className={`badge ${r.day === today ? 'animate-[pop_0.25s_var(--ease-spring)_both] bg-emerald-50 text-emerald-700 motion-reduce:animate-none' : 'bg-gray-100 text-sub'}`}
+                      data-other-jobs-day={r.day === today ? 'today' : 'tomorrow'}
+                    >
+                      {r.day === today ? '오늘' : '내일'}
+                    </span>
+                    {/* 확정 인원 / 모집 인원 (모자라면 주황 · 인원 미정이면 확정 인원만) */}
+                    <span className={`text-xs tabular-nums ${short > 0 ? 'font-semibold text-amber-700' : r.crew > 0 ? 'text-sub' : 'text-mute'}`} data-other-jobs-crew>
+                      {r.tbd || r.j.headcount <= 0 ? `확정 ${r.crew}명` : `확정 ${r.crew}/${r.j.headcount}`}
+                    </span>
+                  </span>
+                  <span aria-hidden className="shrink-0 text-mute">
+                    ›
+                  </span>
+                </SubmitButton>
+              </form>
+            </li>
+          )
+        })}
+      </ul>
+      {rows.length > SHOW && <p className="text-xs text-mute">외 {rows.length - SHOW}개</p>}
+    </section>
+  )
+}

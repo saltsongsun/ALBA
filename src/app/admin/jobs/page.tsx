@@ -23,6 +23,8 @@ import { monthLabel } from '@/lib/docList'
 // ✏️ 정기 개선 2026-12-19 07:35: 진행·예정 행사를 휴대폰 달력에 한 번에 넣기 (여러 회사 행사도 한 파일) · 새로 추가
 import CalendarLink from '@/components/CalendarLink'
 import { adminCalendarJobs } from '@/lib/adminCalendar'
+// ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 '내 다른 회사 · 행사' (오늘·내일 · 숫자만 · 줄 누르면 그 회사 공고로)
+import OtherCoJobs from './OtherCoJobs'
 
 export const metadata: Metadata = { title: '공고' }
 
@@ -522,6 +524,13 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
               <p>끝난 행사의 공고가 여기에 남아요. 복사해서 다시 쓸 수 있어요.</p>
             </Empty>
           )}
+          {/* ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 이 회사 진행 공고가 없어도 다른 회사 오늘·내일 행사는 보이게 (검색 중·처음 시작한 회사는 안 띄움)
+              예전: 빈 화면 안내만 */}
+          {tab === 'active' && !term && !firstTime && (
+            <div className="mt-3">
+              <OtherCoJobs admin={admin} today={today} tomorrow={tomorrow} />
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -605,6 +614,9 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
               <span className="block">더 오래된 공고는 위 찾기 칸에서 찾아요</span>
             </p>
           )}
+          {/* ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 아래 '내 다른 회사 · 행사' (오늘·내일 · 근무 중·확정 인원 숫자만 · 줄 누르면 그 회사로 바꾸고 그 공고 열기)
+              검색 중이면 안 띄움 · 다른 회사에 오늘·내일 행사가 없으면 칸 자체가 없음 (예전: 이 자리에 달력 넣기 줄만) */}
+          {tab === 'active' && !term && <OtherCoJobs admin={admin} today={today} tomorrow={tomorrow} />}
           {/* ✏️ 정기 개선 2026-12-19 07:35 — 새로 추가: 진행·예정 행사를 휴대폰 달력에 한 번에 (내 다른 회사 행사도 같이 · 날마다 1시간 30분 전 알림)
               누르면 '✓ n일 달력 여는 중' (0.25초 톡 · 움직임 줄이기면 끔) · 근무자 이름·번호는 안 넣음 (행사·인원 숫자만) */}
           {calDays > 0 && (

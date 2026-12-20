@@ -9,6 +9,9 @@ import Link from 'next/link'
 // ✏️ 정기 개선 2026-12-03 13:36: 다른 회사 칩 이름 나누기 · 시작하기 '내 다른 회사 공고로 시작'의 회사 첫 글자
 import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
+// ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 오늘 진행 행사 카드 근무 시간 막대 (그날 끝 시각은 밤샘이면 다음 날 · 계산 규칙 그대로)
+import { scheduledEnd } from '@/lib/pay'
+import DayTrack from '@/components/DayTrack'
 import JobActions from '@/components/JobActions'
 import { InstallBanner } from '@/components/InstallGuide'
 import { decideApplication, decideSelected, holdApplication, holdSelected, issueDocsNow, nudgeWorkers, rejectWaiting, setJobStatus } from '@/app/actions/admin'
@@ -2226,6 +2229,18 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                   </span>
                 </p>
                 <SlotBar value={workingBy[j.id] ?? 0} max={counts[j.id] ?? 0} color="bg-emerald-500" className="mt-2" />
+                {/* ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 시작한 뒤에만 근무 시간 막대 (09:00 ─ 지금 점 ─ '종료까지 n시간 n분 · 18:00' / 끝나면 '18:00 끝')
+                    30초마다 점이 움직임 · 처음 0.25초 차오름 · 움직임 줄이기면 없음 · 시작 전에는 위 '시작까지'가 있어서 안 띄움 (예전: 사람 수 막대만) */}
+                {started(j) && (
+                  <DayTrack
+                    startAt={kstAt(today, j.start_time).toISOString()}
+                    endAt={scheduledEnd(j, today).toISOString()}
+                    start={hhmm(j.start_time)}
+                    end={hhmm(j.end_time)}
+                    serverNow={Date.now()}
+                    className="mt-2.5"
+                  />
+                )}
                 </Link>
                 {/* 시작했는데 아직 안 온 사람: 이름을 누르면 바로 전화 (출퇴근 탭까지 가지 않게) */}
                 {callJobs.includes(j) && (
