@@ -832,7 +832,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       // ✏️ 정기 개선 2026-12-14 04:35: sick: 0 추가 (예전: … change: 0, changeToday: 0, joined: true)
       // ✏️ 정기 개선 2026-12-15 02:35: ot: 0 추가 (예전: … changeToday: 0, sick: 0, joined: true)
       // ✏️ 정기 개선 2026-12-15 06:35: arrive: 0 추가 (예전: … sick: 0, ot: 0, joined: true)
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, joined: true })),
+      // ✏️ 정기 개선 2026-12-20 00:35: vpay: 0, vpaySum: 0 추가 (예전: … ot: 0, arrive: 0, joined: true)
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -1607,7 +1608,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             {/* ✏️ 정기 개선 2026-12-14 04:35: '|| c.sick > 0' 추가 (오늘 쉼 · 먼저 귀가도 확인할 일 — 빈자리) */}
             {/* ✏️ 정기 개선 2026-12-15 02:35: '|| c.ot > 0' 추가 (연장 확인 요청도 확인할 일 · 예전: … || c.sick > 0 || c.waiting > 0 …) */}
             {/* ✏️ 정기 개선 2026-12-15 06:35: '|| c.arrive > 0' 추가 (출근 확인 요청도 확인할 일 · 예전: … || c.ot > 0 || c.waiting > 0 …) */}
-            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0)
+            {/* ✏️ 정기 개선 2026-12-20 00:35: '|| c.vpay > 0' 추가 (외주 대금 지급일 지남도 확인할 일 · 예전: … || c.nodoc > 0) */}
+            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.vpay > 0)
               ? '다른 회사에 확인할 일'
               : otherUnread.some((c) => c.n > 0)
                 ? '다른 회사에 새 문의'
@@ -1715,6 +1717,17 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                 {c.payLate > 0 && (
                   <span className="shrink-0 whitespace-nowrap" data-other-paylate>
                     정산일 지남 <b className="text-rose-600">{c.payLate}</b>
+                  </span>
+                )}
+                {/* ✏️ 정기 개선 2026-12-20 00:35 — 새로 추가: 그 회사 외주 대금 중 지급 예정일이 지났는데 아직 지급 안 한 건 (회사를 바꾸면 '외주 대금 지급일 지남' 할 일 → 외주 관리 대금 지급 탭)
+                    근무자 '정산일 지남'과 같은 꼴로 짧게 · 빨강 · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 건수와 금액 */}
+                {c.vpay > 0 && (
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap motion-reduce:animate-none"
+                    title={`외주 대금 지급일이 지났는데 아직 지급 안 한 건 ${c.vpay}건 · ${won(c.vpaySum)}`}
+                    data-other-vpay={c.vpay}
+                  >
+                    대금 지남 <b className="text-rose-600">{c.vpay}</b>
                   </span>
                 )}
                 {c.n > 0 && (

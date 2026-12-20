@@ -194,6 +194,46 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
             <span className="text-xs font-semibold text-mute">지급할 금액</span>
             <span className="truncate text-xl font-extrabold tabular-nums">{won(unpaid.reduce((n, p) => n + p.amount, 0))}</span>
           </Link>
+          {/* ✏️ 정기 개선 2026-12-20 00:35 — 새로 추가: 위 '지급할 금액'을 언제 줘야 하는지 한 줄 막대로 (지급일 지남 빨강 · 3일 안 주황 · 그 뒤·예정일 없음 회색)
+              대금 지급 탭 배지와 같은 기준(payState) · 지남·3일 안이 하나도 없으면 막대 없음 (다 회색이라 볼 게 없음) · 0원인 칸은 설명에서 뺌
+              숫자는 위 금액을 나눈 것뿐 (계산 규칙·저장 자료는 그대로) · 0.25초 차오름 (칸마다 조금씩 늦게) · 움직임 줄이기면 바로
+              '대금 지급' 탭에서만 보임 — 첫 화면(견적·업체 탭) 위 칸은 예전처럼 낮게 (batch116 '카드 낮게') */}
+          {(() => {
+            const total = unpaid.reduce((n, p) => n + p.amount, 0)
+            const part = (k: 'overdue' | 'soon' | 'planned') => unpaid.filter((p) => payState(p, today).key === k).reduce((n, p) => n + p.amount, 0)
+            const parts = (
+              [
+                ['overdue', '지남', part('overdue'), 'bg-rose-500'],
+                ['soon', '3일 안', part('soon'), 'bg-amber-400'],
+                ['planned', '예정', part('planned'), 'bg-gray-300'],
+              ] as const
+            ).filter(([, , n]) => n > 0)
+            if (tab !== 'pay' || total <= 0 || !parts.some(([k]) => k !== 'planned')) return null
+            // 아주 적은 몫도 칸이 보이게 최소 4% · 마지막 칸은 남은 자리를 채움
+            const pct = (n: number) => `${Math.max(4, Math.round((n / total) * 100))}%`
+            return (
+              <Link href="/admin/vendors?tab=pay" className="block space-y-1.5" data-vendor-timing>
+                <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-bg" aria-hidden>
+                  {parts.map(([k, , n, bg], i) => (
+                    <span
+                      key={k}
+                      className={`h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full motion-reduce:animate-none ${bg} ${i === parts.length - 1 ? 'min-w-1 flex-1' : 'shrink-0'}`}
+                      style={{ width: i === parts.length - 1 ? undefined : pct(n), animationDelay: `${i * 0.06}s` }}
+                      data-vendor-timing-part={k}
+                    />
+                  ))}
+                </div>
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-sub">
+                  {parts.map(([k, label, n, bg]) => (
+                    <span key={k} className="flex items-center gap-1 whitespace-nowrap" data-vendor-timing-key={k}>
+                      <i aria-hidden className={`size-2 shrink-0 rounded-full ${bg}`} />
+                      {label} <b className={`tabular-nums ${k === 'overdue' ? 'text-rose-700' : 'text-ink'}`}>{won(n)}</b>
+                    </span>
+                  ))}
+                </p>
+              </Link>
+            )
+          })()}
           <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
             {(
               [
@@ -412,7 +452,9 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className={`badge ${st.cls}`}>{st.label}</span>
-                    {p.paid_at ? <span className="text-mute">{fmtDate(p.paid_at)} 지급</span> : p.due_date ? <span className="text-sub">지급 예정 {fmtDate(p.due_date)}</span> : <span className="text-amber-700">지급 예정일 없음</span>}
+                    {/* ✏️ 정기 개선 2026-12-20 00:35: '지급 예정 M/D' 뒤에 남은 날 짧게 (D+n 빨강 · D-n 주황, 3일 안만) — 업체 화면과 같은 꼴 · 오늘은 배지가 '오늘 지급'이라 안 붙임
+                        예전: … <span className="text-sub">지급 예정 {fmtDate(p.due_date)}</span> … */}
+                    {p.paid_at ? <span className="text-mute">{fmtDate(p.paid_at)} 지급</span> : p.due_date ? <span className="text-sub">지급 예정 {fmtDate(p.due_date)}<DueLeft p={p} today={today} /></span> : <span className="text-amber-700">지급 예정일 없음</span>}
                     {p.invoice_at ? (
                       <span className="badge bg-emerald-50 text-emerald-700">계산서 받음 {fmtDate(p.invoice_at)}</span>
                     ) : (
@@ -603,5 +645,20 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
         </div>
       )}
     </div>
+  )
+}
+
+/** ✏️ 정기 개선 2026-12-20 00:35 — 새로 추가: 지급 전 대금 카드의 지급일까지 남은 날 (업체 화면 DueLeft와 같은 꼴 · 지급 완료·예정일 없음·4일 넘게 남음·오늘(배지가 '오늘 지급')은 안 씀 · 날짜 계산만) */
+function DueLeft({ p, today }: { p: Pick<VendorPayment, 'paid_at' | 'due_date'>; today: string }) {
+  if (p.paid_at || !p.due_date) return null
+  const d = Math.round((Date.parse(`${p.due_date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+  if (d > 3 || d === 0) return null
+  return (
+    <>
+      {' · '}
+      <b className={`whitespace-nowrap font-semibold tabular-nums ${d < 0 ? 'text-rose-600' : 'text-amber-700'}`} data-vendor-due-left>
+        {d < 0 ? `D+${-d}` : `D-${d}`}
+      </b>
+    </>
   )
 }
