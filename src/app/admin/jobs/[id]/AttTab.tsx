@@ -39,6 +39,7 @@ import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 202
 import { approveArrivalAll } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-15 09:35: 출근 요청 n명 모두 처리 (새로 추가)
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 06:35: 출근 확인 요청 때 잡힌 거리 판단 (새로 추가)
 import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
+import { fixTime } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 12:35: 정정·시간 인정 요청대로 고치면 근무가 얼마나 바뀌는지 (새로 추가)
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
 // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 관리자 사유 칸 이름 (새로 추가 · 예전: 아파서·다쳐서 둘만 안에 적혀 있었음)
@@ -890,6 +891,13 @@ export default async function AttTab({
                 .filter((x): x is { side: '출근' | '퇴근'; m: number; fixed: boolean } => x.m != null && ['mid', 'far'].includes(arriveFar(x.m, job.gps_radius_m)))
                 .sort((x, y) => y.m - x.m)
           const farFix = a && !a.paid ? farSides.filter((x) => !x.fixed) : []
+          // ✏️ 정기 개선 2026-12-20 12:35 (새로 추가): 예정 종료보다 일찍 끝난 기록 — 정산 탭 '일찍 끝난 근무'와 같은 기준 (그 기록의 예정 종료 · 동의한 변경 · 밤샘은 다음 날)
+          //   shortMin = 예정 종료 − 종료(고친 종료가 있으면 그것) · 10분 넘으면 기록 줄에 '일찍 끝남 n' 배지
+          //   먼저 귀가(아파서·다쳐서·개인 사정)·귀가 조치는 따로 배지가 있어 뺌 · 근무 중·퇴근 없음도 뺌
+          //   shortFix = 60분 넘게 일찍 · 종료를 아직 안 고침 · 지급 전 (정산 탭 상자에 드는 기록) → 배지를 누르면 기록 칸이 열리고 안내 한 줄 · 금액 계산은 그대로
+          const shortEnd = a?.clock_out ? scheduledEnd(shiftOf(job, a), a.work_date).getTime() : 0
+          const shortMin = a?.clock_out && !sickOf(a.note) && !a.note?.startsWith(DISMISS_NOTE) ? Math.round((shortEnd - Date.parse(a.adj_out ?? a.clock_out)) / 60_000) : 0
+          const shortFix = !!a && shortMin > 60 && !a.adj_out && !a.paid
           const late = !a ? lateOf.get(uid) : undefined
           const ask = !a ? arriveOf.get(uid) : undefined
           const status = !a
@@ -1113,6 +1121,22 @@ export default async function AttTab({
                         if (diff < -10) return <span className="badge bg-sky-50 text-sky-700">조기 {minutesText(Math.round(-diff))}{job.early_clamp ? '(미인정)' : ''}</span>
                         return null
                       })()}
+                      {/* ✏️ 정기 개선 2026-12-20 12:35 (새로 추가): 예정 종료보다 10분 넘게 일찍 끝남 → '일찍 끝남 n' (남색 · 정산 탭 '일찍 끝난 근무'와 같은 색)
+                          1시간 넘고 아직 안 고친 지급 전 기록이면 배지를 눌러 이 사람 기록 칸을 엶 ('· 보기 ›' · 이미 열려 있으면 그냥 배지) */}
+                      {shortMin > 10 &&
+                        (shortFix && fix !== uid ? (
+                          <Link
+                            href={`/admin/jobs/${job.id}?tab=att&date=${date}&fix=${uid}#att-${uid}`}
+                            className="badge bg-indigo-50 text-indigo-700 transition active:scale-95"
+                            data-att-short={shortMin}
+                          >
+                            일찍 끝남 {minutesText(shortMin)} · 보기 ›
+                          </Link>
+                        ) : (
+                          <span className="badge bg-indigo-50 text-indigo-700" data-att-short={shortMin}>
+                            일찍 끝남 {minutesText(shortMin)}
+                          </span>
+                        ))}
                       {(a.adj_in || a.adj_out) && <span className="badge bg-amber-50 text-amber-700">보정</span>}
                       {a.source === 'admin' && <span className="badge bg-gray-100 text-sub">관리자 등록</span>}
                       {/* ✏️ 정기 개선 2026-12-16 10:35: 많이 먼 쪽은 '· 퇴근 약 12km'를 뒤에 붙임 (보이는 조건·색 그대로) — 예전: '위치 벗어남'만 */}
@@ -1193,12 +1217,33 @@ export default async function AttTab({
                     (() => {
                       const f = fixOf.get(uid)
                       if (!f) return null
+                      // ✏️ 정기 개선 2026-12-20 12:35 (새로 추가): 요청대로 고치면 근무가 얼마나 늘거나 주는지 '근무 +4시간' 칩
+                      //   기록된 시각(고친 시각이 있으면 그것)과 요청 시각의 분 차이만 · 금액은 말하지 않음 (휴게·단위는 고친 뒤 정산에서) — 근무자 화면 정정 요청 줄과 같은 기준
+                      //   늘면 초록 · 줄면 주황 · 0.2초 톡 (움직임 줄이기면 없음) · 버튼·고치는 규칙은 그대로
+                      const fixDiff = (() => {
+                        const inAt = new Date(a.adj_in ?? a.clock_in)
+                        const cur = f.field === 'in' ? inAt.getTime() : Date.parse((a.adj_out ?? a.clock_out)!)
+                        const min = Math.round((fixTime(a.work_date, f, inAt).getTime() - cur) / 60_000)
+                        if (!min) return null
+                        const longer = f.field === 'in' ? min < 0 : min > 0
+                        return (
+                          <span
+                            className={`ml-1 inline-block animate-pop rounded-full px-1.5 py-px align-[1px] text-[11px] font-bold whitespace-nowrap tabular-nums [animation-duration:200ms] motion-reduce:animate-none ${longer ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}
+                            data-fix-diff-admin={longer ? 'longer' : 'shorter'}
+                          >
+                            근무 {longer ? '+' : '−'}
+                            {minutesText(Math.abs(min))}
+                          </span>
+                        )
+                      })()
                       // 일찍 끝났어도 근로조건대로 인정해 달라는 요청 (승인하면 종료 시각을 예정 종료 시각으로)
                       if (f.full)
                         return (
                           <div className="mt-2.5 space-y-2 rounded-xl bg-violet-50 px-3 py-2.5 text-sm text-violet-900 ring-1 ring-violet-200" data-full-time-ask>
                             <p>
                               🙏 {f.at} <b>시간 인정 요청</b> · {kstTime((a.adj_out ?? a.clock_out)!)}에 끝났지만 <b>근로조건대로 {f.time}까지</b>
+                              {/* ✏️ 정기 개선 2026-12-20 12:35: 인정하면 늘어나는 근무 (새로 추가) */}
+                              {fixDiff}
                               {f.reason && <span className="text-violet-800"> · {f.reason}</span>}
                             </p>
                             <div className="flex flex-wrap gap-2">
@@ -1223,6 +1268,8 @@ export default async function AttTab({
                               {' '}
                               (지금 {kstTime(f.field === 'in' ? (a.adj_in ?? a.clock_in) : (a.adj_out ?? a.clock_out)!)})
                             </span>
+                            {/* ✏️ 정기 개선 2026-12-20 12:35: 요청대로 고치면 바뀌는 근무 (새로 추가) */}
+                            {fixDiff}
                             {f.reason && <span className="text-violet-800"> · {f.reason}</span>}
                           </p>
                           <div className="flex flex-wrap gap-2">
@@ -1510,6 +1557,41 @@ export default async function AttTab({
                           </span>
                         </p>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-20 12:35 (새로 추가): 예정보다 1시간 넘게 일찍 끝났고 아직 그대로인 기록 (지급 전) — 무엇을 보면 되는지 한 줄 + 얇은 막대
+                          막대 = 그날 예정 시간(시작 → 예정 종료) 중 종료까지 한 만큼 (정산 탭 막대와 같은 계산 · 0.25초 차오름 · 움직임 줄이기면 없음)
+                          근무자가 '시간 인정 요청'을 보냈으면 위 요청 칸이 같은 일을 하니 안 보임 · 퇴근을 고치거나(보정) 지급하면 사라짐 · 금액 계산은 그대로
+                          정산 탭 '일찍 끝난 근무'에서 왔으면 톡 튀어나옴 (0.25초) */}
+                      {shortFix &&
+                        !fixOf.get(uid)?.full &&
+                        (() => {
+                          const sh = shiftOf(job, a)
+                          const startAt = kstAt(a.work_date, sh.start_time).getTime()
+                          const out = Date.parse(a.clock_out!)
+                          const pct = shortEnd > startAt ? Math.max(0, Math.min(100, Math.round(((out - startAt) / (shortEnd - startAt)) * 100))) : 0
+                          return (
+                            <div
+                              className={`mt-2 rounded-xl bg-indigo-50 px-3 py-2 text-xs text-indigo-900 ${fix === uid && fromPay ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                              data-att-short-note={shortMin}
+                            >
+                              <p className="flex items-start gap-1.5">
+                                <Icon name="clock" className="mt-0.5 shrink-0 text-indigo-600" />
+                                <span className="min-w-0 break-keep text-pretty">
+                                  <b className="block">예정보다 {minutesText(shortMin)} 일찍 끝났어요</b>
+                                  지금은 일한 시간만 계산돼요 · 실제와 다르면 아래 퇴근 칸을 고쳐 주세요
+                                </span>
+                              </p>
+                              <div className="mt-1.5 flex items-center gap-2 tabular-nums" data-att-short-bar={pct}>
+                                <span className="shrink-0">{sh.start_time.slice(0, 5)}</span>
+                                <span aria-hidden="true" className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white ring-1 ring-indigo-100">
+                                  <span className="absolute inset-y-0 left-0 origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-indigo-500 motion-reduce:animate-none" style={{ width: `${pct}%` }} />
+                                </span>
+                                <span className="shrink-0" data-att-short-ends>
+                                  {kstTime(a.clock_out!)} 끝 · 예정 {sh.end_time.slice(0, 5)}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })()}
                       <form action={saveAttendance.bind(null, a.id)} className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-6" data-att-edit={fix === uid ? 'open' : undefined}>
                         {fromPay && fix === uid && <input type="hidden" name="back" value="pay" />}
                         <label className="col-span-2 sm:col-span-2">
