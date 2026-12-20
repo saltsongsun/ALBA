@@ -8,12 +8,14 @@ import { won } from '@/lib/format'
 import { calcDay, effectiveTimes, scheduledEnd, settle, shiftOf, workingToday, roundCut } from '@/lib/pay'
 import { requireUser } from '@/lib/session'
 import { fmtDate, fmtDateRange, kstDate, kstTime, minutesText } from '@/lib/time'
+import { hhmm, kstAt } from '@/lib/time' // ✏️ 정기 개선 2026-12-20 17:35: 일찍 끝난 날 막대 (새로 추가)
 import type { Attendance, Job, SignedDoc } from '@/lib/types'
 import { canOpenJobDocs, docInquiryHref } from '@/lib/doc-access'
 import { canWrite, myReviewedJobs } from '@/lib/community'
 import { workerPaydays } from '@/lib/worker-payday'
 import PaydayLine from '@/components/PaydayLine'
 import { FIX_DAYS, parseFix, pendingFix } from '@/lib/signals'
+import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 17:35: 아파서 쉼·귀가 조치 날은 '일찍 끝남'에서 뺌 (새로 추가)
 import { FixRequest } from '@/components/worker'
 import { farPunch } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 14:35
 import { CopyButton } from '@/components/ui'
@@ -139,6 +141,18 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
               : null,
           // ✏️ 정기 개선 2026-12-16 14:35 (새로 추가): 현장에서 많이 먼 곳에서 누른 쪽 (정정 요청 줄에만 씀)
           far: farPunch(r, job),
+          // ✏️ 정기 개선 2026-12-20 17:35 (새로 추가): 예정 종료보다 10분 넘게 일찍 끝난 날 — 보여 주기만 (계산은 그대로 · 일한 시간만)
+          //   동의한 시간 변경(sched_*)·밤샘 근무 기준 · 담당자가 고친 종료가 있으면 그 시각으로 · 아파서 쉼·귀가 조치 메모가 있는 날은 뺌
+          short: (() => {
+            if (!t.end || sickOf(r.note) || r.note?.startsWith(DISMISS_NOTE)) return null
+            const sh = shiftOf(job, r)
+            const end = scheduledEnd(sh, r.work_date).getTime()
+            const min = Math.round((end - t.end.getTime()) / 60_000)
+            if (min <= 10) return null
+            const start = kstAt(r.work_date, sh.start_time).getTime()
+            const pct = end > start ? Math.max(0, Math.min(100, Math.round(((t.end.getTime() - start) / (end - start)) * 100))) : 0
+            return { min, end: hhmm(sh.end_time), pct }
+          })(),
         }
       }),
   }))
@@ -610,6 +624,13 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                             · 먼 곳에서 누름 {days.filter((d) => d.fix && !d.fix.sent && d.far).length}
                           </span>
                         )}
+                        {/* ✏️ 정기 개선 2026-12-20 17:35 (새로 추가): 아직 정정 요청할 수 있는 날 중 예정보다 일찍 끝난 날 (요청 보낸 날·지급 끝난 날은 뺌) — 접힌 채로도 알게 */}
+                        {days.some((d) => d.fix && !d.fix.sent && d.short) && (
+                          <span className="text-indigo-700" data-history-short-count>
+                            {' '}
+                            · 일찍 끝남 {days.filter((d) => d.fix && !d.fix.sent && d.short).length}일
+                          </span>
+                        )}
                       </summary>
                       {/* ✏️ 2026-11-27 05:36: 펼치면 목록이 위에서 짧게 내려옴 (0.25초 · 움직임 줄이기면 바로 — globals.css 전체 규칙) */}
                       <ul className="mt-1.5 space-y-1 text-[13px] tabular-nums group-open:animate-slide-down group-open:[animation-duration:250ms]">
@@ -632,6 +653,23 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                               <p className="text-xs break-keep text-sub" data-history-fixed>
                                 <span className="rounded-full bg-amber-50 px-1.5 py-px text-[11px] font-semibold text-amber-700">담당자가 고침</span>{' '}
                                 {d.fixedBy}
+                              </p>
+                            )}
+                            {/* ✏️ 정기 개선 2026-12-20 17:35 (새로 추가): 예정보다 일찍 끝난 날 — '예정 18:00 · 4시간 일찍' + 예정 시간 중 일한 만큼 막대
+                                (펼칠 때 0.25초 차오름 · 움직임 줄이기면 바로) · 실제로 더 일했으면 바로 아래 정정 요청으로 */}
+                            {d.short && (
+                              <p className="flex min-w-0 items-center gap-1.5 text-xs text-indigo-900" data-history-short={d.short.min}>
+                                <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-px text-[11px] font-semibold text-indigo-700">일찍 끝남</span>
+                                <span className="shrink-0 whitespace-nowrap tabular-nums" data-history-short-text>
+                                  예정 {d.short.end} · {minutesText(d.short.min)} 일찍
+                                </span>
+                                <span aria-hidden className="relative h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-indigo-100" data-history-short-bar={d.short.pct}>
+                                  <span
+                                    className="absolute inset-y-0 left-0 origin-left rounded-full bg-indigo-500 group-open:animate-[grow_0.25s_ease-out_both] motion-reduce:group-open:animate-none"
+                                    style={{ width: `${d.short.pct}%` }}
+                                    data-history-short-fill
+                                  />
+                                </span>
                               </p>
                             )}
                             {/* 지난 며칠 근무: 시각이 틀렸으면 여기서 바로 정정 요청 (담당자가 문의 대화에서 한 번에 고침) */}
