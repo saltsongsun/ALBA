@@ -29,11 +29,23 @@ function back(path: string, msg: string): never {
 const SECTIONS = ['jobs', 'workers', 'chat', 'reports', 'vendors', 'docs', 'settings', 'companies', 'community', 'weekly']
 // ✏️ 정기 개선 2026-12-19 16:35: 주휴 화면 '내 다른 회사 · 주휴' 줄 — 보고 있던 주(?w=날짜)를 그대로 (이 모양 하나만 · 새로 더함)
 const WEEKLY_WEEK = /^\/admin\/weekly\?w=\d{4}-\d{2}-\d{2}$/
+// ✏️ 정기 개선 2026-12-21 06:35: 회사 고르기에서 바꿔도 보던 달·탭 그대로 — 정산(?month=YYYY-MM) · 공고 목록(?tab=past|draft) 이 모양만 (새로 더함)
+const REPORTS_MONTH = /^\/admin\/reports\?month=\d{4}-(0[1-9]|1[0-2])$/
+const JOBS_TAB = /^\/admin\/jobs\?tab=(past|draft)$/
+/** ✏️ 정기 개선 2026-12-21 06:35: 그대로 둔 달·주·탭을 안내 끝에 짧게 ('· 11월 그대로' · '· 보던 주 그대로' · '· 지난 공고 그대로') — 없으면 빈 말 */
+function keptNote(path: string): string {
+  const m = /\?month=\d{4}-(\d{2})$/.exec(path)?.[1]
+  if (m && REPORTS_MONTH.test(path)) return ` · ${Number(m)}월 그대로`
+  if (WEEKLY_WEEK.test(path)) return ' · 보던 주 그대로'
+  if (JOBS_TAB.test(path)) return path.endsWith('draft') ? ' · 임시저장 그대로' : ' · 지난 공고 그대로'
+  return ''
+}
 /** 보고 있던 화면의 같은 메뉴로 (공고 하나·근무자 한 명처럼 회사마다 다른 화면이면 그 목록으로) */
 function switchTarget(path: string): string {
   // 새 공고 화면은 회사마다 같은 화면이라 그대로 (다른 회사로 올리려던 것을 알아채고 위에서 바꾼 경우 — 공고 목록으로 나가지 않게)
   if (path === '/admin/jobs/new') return path
   if (WEEKLY_WEEK.test(path)) return path // ✏️ 정기 개선 2026-12-19 16:35 (새로 더함 · 회사 확인은 위 switchCompany 그대로)
+  if (REPORTS_MONTH.test(path) || JOBS_TAB.test(path)) return path // ✏️ 정기 개선 2026-12-21 06:35 (새로 더함 · 회사 확인은 위 switchCompany 그대로)
   const seg = /^\/admin\/([a-z]+)(?:[/?#]|$)/.exec(path)?.[1]
   return seg && SECTIONS.includes(seg) ? `/admin/${seg}` : '/admin'
 }
@@ -95,7 +107,9 @@ export async function switchCompany(form: FormData) {
     maxAge: 60 * 60 * 24 * 365,
   })
   const open = await openTarget(str(form, 'open', 300), companyId)
-  back(open ?? switchTarget(str(form, 'back', 300)), `${target.name} 화면으로 바꿨어요`)
+  // ✏️ 정기 개선 2026-12-21 06:35: 그대로 둔 달·주·탭이면 안내 끝에 '· 11월 그대로'처럼 (예전: back(open ?? switchTarget(…), `${target.name} 화면으로 바꿨어요`) · 가는 곳은 그대로)
+  const dest = open ?? switchTarget(str(form, 'back', 300))
+  back(dest, `${target.name} 화면으로 바꿨어요${open ? '' : keptNote(dest)}`)
 }
 
 /**

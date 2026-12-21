@@ -2,12 +2,58 @@
 
 import { usePathname } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react' // ✏️ 정기 개선 2026-12-03 16:36: useEffect·useState (같은 이름 알림 · 만든 회사로 내려가기)
+import { useFormStatus } from 'react-dom' // ✏️ 정기 개선 2026-12-21 06:35: 회사 바꾸는 중 표시 (새로 더함)
 import { addCompanyAdmin, createCompany, switchCompany } from '@/app/actions/company'
 import BizNoField from './BizNoField'
 // ✏️ 정기 개선 2026-11-30 17:36: 회사 고르기 옆 첫 글자 표시
 import CompanyMark, { companyParts } from './CompanyMark' // ✏️ 정기 개선 2026-12-03 16:36: companyParts (같은 이름 비교)
 import { onPhoneInput } from './phoneTyping'
 import { FormMessage, SubmitButton } from './ui'
+
+/**
+ * ✏️ 정기 개선 2026-12-21 06:35: 회사를 바꿔도 보던 달·주·탭 그대로 — 정산(?month=)·주휴(?w=)·공고 목록(?tab=지난/임시) 화면의 이 값만
+ * 모양이 맞을 때만 붙임 (서버 switchTarget도 같은 모양만 받음 · 회사 확인은 그대로). 다른 화면·다른 값은 예전처럼 주소만 보냄
+ */
+export function keepPeriod(path: string, search: string): string {
+  const q = new URLSearchParams(search)
+  if (path === '/admin/reports') {
+    const m = q.get('month') ?? ''
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? `?month=${m}` : ''
+  }
+  if (path === '/admin/weekly') {
+    const w = q.get('w') ?? ''
+    return /^\d{4}-\d{2}-\d{2}$/.test(w) ? `?w=${w}` : ''
+  }
+  if (path === '/admin/jobs') {
+    const t = q.get('tab')
+    return t === 'past' || t === 'draft' ? `?tab=${t}` : ''
+  }
+  return ''
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-21 06:35: 회사를 고른 순간부터 새 화면이 올 때까지 — 동그라미가 고른 회사 첫 글자로 바로 바뀌고(0.25초 톡) 둘레에 도는 고리
+ * 예전: 고른 뒤 새 화면이 올 때까지 아무 표시가 없어 한 번 더 고르거나 멈춘 줄 알기 쉬웠음 (링크가 아니라 위 진행 막대도 안 나옴)
+ * 움직임 줄이기면 톡·회전 없이 고리만 보임 · 글자 표시(data-company-mark)는 예전처럼 하나만
+ */
+function SwitchMark({ current, companies, other }: { current: string; companies: { id: string; name: string }[]; other: number }) {
+  const { pending, data } = useFormStatus()
+  const picked = pending ? String(data?.get('company') ?? current) : current
+  const switching = pending && picked !== current
+  return (
+    <span aria-hidden className="relative shrink-0" data-switcher-mark>
+      <CompanyMark
+        key={picked}
+        name={companies.find((c) => c.id === picked)?.name ?? '?'}
+        className="size-6 animate-pop rounded-full text-xs [animation-duration:250ms] motion-reduce:animate-none"
+      />
+      {switching && (
+        <span data-switching className="pointer-events-none absolute -inset-[3px] animate-spin rounded-full border-2 border-brand-100 border-t-brand-600 [animation-duration:700ms] motion-reduce:animate-none" />
+      )}
+      {other > 0 && !switching && <span data-other-unread className="absolute -top-0.5 -right-1 size-2 animate-pop rounded-full bg-rose-500 ring-2 ring-white" />}
+    </span>
+  )
+}
 
 /** 관리자 화면 위 회사 고르기 (고르면 바로 그 회사 화면으로 — 보던 메뉴 그대로) */
 export function CompanySwitcher({
@@ -37,23 +83,20 @@ export function CompanySwitcher({
   const path = usePathname()
   // 쓴 내용이 있을 때 한 번 멈춘 뒤 다시 고를 수 있는 때까지
   const armedUntil = useRef(0)
+  const backRef = useRef<HTMLInputElement>(null) // ✏️ 정기 개선 2026-12-21 06:35 (새로 더함)
   // 다른 회사에 새 문의·확정 대기 지원자가 있으면 점 + 고르기 목록에 '· 새 문의 N · 대기 N'
   const other = Object.values(unread).reduce((n, x) => n + x, 0) + Object.values(waiting).reduce((n, x) => n + x, 0) + Object.values(join).reduce((n, x) => n + x, 0)
   return (
-    <form action={switchCompany} className="min-w-0">
+    // ✏️ 정기 개선 2026-12-21 06:35: group/sw — 바꾸는 중에는 고르기 칸을 살짝 흐리게 (0.15초) · 예전: className="min-w-0"
+    <form action={switchCompany} className="group/sw min-w-0">
       {/* 보고 있던 메뉴에 그대로 남도록 (서버에서 정해 둔 메뉴만 받음) */}
-      <input type="hidden" name="back" value={path} />
+      {/* ✏️ 정기 개선 2026-12-21 06:35: ref — 고르는 순간 보던 달·주·탭(keepPeriod)을 붙여 보냄 (예전: ref 없이 주소만 · 기본값은 그대로 주소만) */}
+      <input ref={backRef} type="hidden" name="back" value={path} />
       <label className="flex min-w-0 items-center gap-1.5 text-sm">
         {/* ✏️ 정기 개선 2026-11-30 17:36: 🏢 그림 글자 대신 지금 회사의 첫 글자 동그라미 (근무자 화면·회사 설정 미리보기와 같은 표시 · 회사를 바꾸면 그 글자로 0.25초 톡 · 움직임 줄이기면 없음)
             예전: 어느 회사든 같은 🏢 — 회사 이름 칸이 좁게 잘려도 첫 글자로 지금 회사를 알아보게 */}
-        <span aria-hidden className="relative shrink-0" data-switcher-mark>
-          <CompanyMark
-            key={current}
-            name={companies.find((c) => c.id === current)?.name ?? '?'}
-            className="size-6 animate-pop rounded-full text-xs [animation-duration:250ms] motion-reduce:animate-none"
-          />
-          {other > 0 && <span data-other-unread className="absolute -top-0.5 -right-1 size-2 animate-pop rounded-full bg-rose-500 ring-2 ring-white" />}
-        </span>
+        {/* ✏️ 정기 개선 2026-12-21 06:35: 같은 표시를 SwitchMark로 옮김 + 바꾸는 중 표시 (예전: 여기 바로 <span data-switcher-mark><CompanyMark key={current} …/>{빨간 점}</span>) */}
+        <SwitchMark current={current} companies={companies} other={other} />
         <span className="sr-only">회사</span>
         {/* key: 다른 곳(대시보드 안내 등)에서 회사를 바꿔도 고르기 칸이 지금 회사로 맞춰지게 */}
         <select
@@ -61,7 +104,8 @@ export function CompanySwitcher({
           name="company"
           defaultValue={current}
           aria-label="회사 고르기"
-          className="min-w-0 truncate rounded-lg border border-line bg-white py-1 pr-7 pl-2 font-semibold"
+          // ✏️ 정기 개선 2026-12-21 06:35: 끝에 바꾸는 중 흐림 더함 (group-has · 0.15초) — 예전: "min-w-0 truncate rounded-lg border border-line bg-white py-1 pr-7 pl-2 font-semibold"
+          className="min-w-0 truncate rounded-lg border border-line bg-white py-1 pr-7 pl-2 font-semibold transition-opacity duration-150 group-has-[[data-switching]]/sw:opacity-60"
           onChange={(e) => {
             const el = e.currentTarget
             // 이 화면에 저장하지 않은 내용이 있으면(UnsavedBar) 한 번 멈추고 알림 → 4초 안에 다시 고르면 바꿈
@@ -71,6 +115,10 @@ export function CompanySwitcher({
               window.dispatchEvent(new Event('unsaved:switch'))
               return
             }
+            // ✏️ 정기 개선 2026-12-21 06:35: 보던 달·주·탭을 같이 보냄 (정해 둔 모양만 · 서버가 다시 확인)
+            // 붙일 게 있을 때만 바꿈 — 없으면 원래 칸 값 그대로 보냄 (예전과 같음)
+            const kept = keepPeriod(path, window.location.search)
+            if (kept && backRef.current) backRef.current.value = path + kept
             el.form?.requestSubmit()
           }}
         >

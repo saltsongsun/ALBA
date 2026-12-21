@@ -229,7 +229,8 @@ const kst = (d, t) => new Date(`${d}T${t}:00+09:00`).toISOString()
     await Promise.all([p.waitForURL((u) => u.href !== before2 && u.search.includes('m='), { timeout: 15000 }).catch(() => {}), p.selectOption('select[name=company]', C3)])
     await p.waitForLoadState('networkidle')
     const u2 = new URL(p.url())
-    ok('위쪽 회사 고르기로 셋째로 → 주휴 화면 그대로 (이번 주)', u2.pathname === '/admin/weekly' && !u2.searchParams.has('w') && (u2.searchParams.get('m') ?? '').includes('셋째602'), decodeURIComponent(p.url().replace(D, '')))
+    // ✏️ 정기 개선 2026-12-21 06:35: 회사 고르기도 보던 주(?w=)를 그대로 가져감 — 예전 기대: 이번 주(!u2.searchParams.has('w'))
+    ok('위쪽 회사 고르기로 셋째로 → 주휴 화면 그대로 (보던 주 그대로)', u2.pathname === '/admin/weekly' && u2.searchParams.get('w') === W0 && (u2.searchParams.get('m') ?? '').includes('셋째602'), decodeURIComponent(p.url().replace(D, '')))
     ok('고르기 칸이 셋째', (await p.$eval('select[name=company]', (el) => el.value).catch(() => '')) === C3)
 
     // 돌아갈 주소를 바꿔 보내도 정해진 화면으로만
