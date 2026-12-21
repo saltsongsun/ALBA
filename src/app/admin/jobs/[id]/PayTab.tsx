@@ -10,7 +10,9 @@ import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { decrypt } from '@/lib/crypto'
 import { maskAccount, smsHead, won } from '@/lib/format'
 import { calcDay, settle, TAX_LABEL, workingToday, roundCut, shiftOf, scheduledEnd } from '@/lib/pay' // ✏️ 정기 개선 2026-12-20 08:35: scheduledEnd 추가 (예전: shiftOf 까지)
+import { OT_ASK_MIN } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 기록보다 짧게 계산된 근무 (새로 추가)
 import { fmtDate, kstAt, kstDate, kstDateTime, minutesText } from '@/lib/time'
+import { kstTime } from '@/lib/time' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1) (새로 추가)
 import { paydayDate, paydayGuess } from '@/lib/payday'
 import { ASK_PAYLATE, isPayLateAsk, parsePayday, SIGNAL } from '@/lib/signals'
 import type { Attendance, Job, VendorPayment } from '@/lib/types'
@@ -209,6 +211,30 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
     .filter((x) => x.min > 60)
     .sort((x, y) => y.min - x.min)
   const shortHref = short[0] ? `/admin/jobs/${job.id}?tab=att&date=${short[0].a.work_date}&fix=${short[0].a.user_id}&from=pay#att-${short[0].a.user_id}` : null
+  // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 기록된 종료보다 짧게 계산된 근무 → 왜 거기까지만 들어갔는지 한 줄로 (새로 추가 · 알리기만 · 계산 규칙·금액은 그대로)
+  //   계약 종료 뒤는 서로 확인한(agreed) 연장만큼만 들어감 → 확인된 연장이 기록보다 짧거나(종료를 20:00으로 고쳤는데 확인은 84분) 불인정이면
+  //   '종료 20:00 · 계산은 19:24까지 · 확인된 연장 1시간 24분'처럼 · 아직 확인 전(otOpen)은 위 '연장 확인 전' 줄에 있어서 뺌 · 지급 끝난 기록도 뺌
+  //   차이가 10분(OT_ASK_MIN) 이상일 때만 · 차이가 큰 순서 · 기준 시각은 그 기록의 예정 종료(동의한 변경 포함 · 밤샘은 다음 날)
+  const capped = atts
+    .filter((a) => a.clock_in && a.clock_out && !a.paid && a.work_date)
+    .flatMap((a) => {
+      const d = calcDay(job, a)
+      const gap = d.afterMin - d.agreedOtMin
+      if (d.otOpen || gap < OT_ASK_MIN) return []
+      const limit = scheduledEnd(shiftOf(job, a), a.work_date).getTime()
+      const why = a.ot_status === 'agreed' ? `확인된 연장 ${minutesText(d.agreedOtMin)}` : a.ot_by === 'worker' ? '근무자가 제시간에 끝났다고 답함' : '연장 불인정'
+      return [{
+        a,
+        end: kstTime(new Date(a.adj_out ?? (a.clock_out as string))),
+        cap: kstTime(new Date(limit + d.agreedOtMin * 60_000)),
+        gap,
+        why,
+        // 막대용: 계약 종료 뒤 기록 중 계산에 들어간 몫 (%)
+        pct: d.afterMin > 0 ? Math.round((d.agreedOtMin / d.afterMin) * 100) : 0,
+      }]
+    })
+    .sort((x, y) => y.gap - x.gap)
+  const cappedHref = capped[0] ? `/admin/jobs/${job.id}?tab=att&date=${capped[0].a.work_date}#ot-${capped[0].a.user_id}` : null
 
   // 한눈에: 지급할 사람 중 몇 명에게 보냈는지 · 남은 금액 (계산은 위 정산과 같은 값 — 규칙은 그대로)
   const payable = rows.filter((r) => r.done > 0)
@@ -528,6 +554,32 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           </span>
           <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-indigo-100" aria-hidden data-pay-short-bar={short[0].pct}>
             <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-indigo-400 motion-reduce:animate-none" style={{ width: `${short[0].pct}%` }} />
+          </span>
+        </Link>
+      )}
+      {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 기록보다 짧게 계산된 근무 → 그날 그 사람 연장 칸(#ot-사람)으로 (새로 추가 · 위 상자들과 같은 두 줄 모양)
+          윗줄: 몇 건 + 보기 · 아랫줄: 차이가 가장 큰 사람 · 날짜 · 종료 몇 시 · 계산은 몇 시까지 · 이유 (외 n건)
+          맨 아래 얇은 막대: 계약 종료 뒤 기록 중 계산에 들어간 몫 (자라는 0.25s · 움직임 줄이기면 멈춤) */}
+      {capped.length > 0 && cappedHref && (
+        <Link
+          href={cappedHref}
+          className="block animate-rise rounded-xl bg-brand-50 px-4 py-2.5 text-sm text-ink transition [animation-delay:120ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+          data-pay-capped={capped.length}
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="clock" className="shrink-0 text-brand-600" />
+            <b className="min-w-0 flex-1 truncate">기록보다 짧게 계산된 근무 {capped.length}건</b>
+            <span className="shrink-0 font-bold whitespace-nowrap text-brand-700" data-pay-capped-go>
+              보기 ›
+            </span>
+          </span>
+          <span className="mt-0.5 block text-xs break-keep text-pretty text-sub" data-pay-capped-top={capped[0].gap}>
+            {nameOf(capped[0].a.user_id)} · {md(capped[0].a.work_date)} 종료 {capped[0].end} ·{' '}
+            <b className="tabular-nums text-ink">계산은 {capped[0].cap}까지</b> · <span className="whitespace-nowrap">{capped[0].why}</span>
+            {capped.length > 1 && ` (외 ${capped.length - 1}건)`}
+          </span>
+          <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden data-pay-capped-bar={capped[0].pct}>
+            <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-brand-500 motion-reduce:animate-none" style={{ width: `${capped[0].pct}%` }} />
           </span>
         </Link>
       )}
