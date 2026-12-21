@@ -14,7 +14,9 @@ import { isPro } from '@/lib/members'
 import { hhmm, kstAt, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-13 01:35: hhmm 추가 (예전: kstAt, kstDate)
 import { waitingAsk } from '@/lib/shiftLink' // ✏️ 정기 개선 2026-12-13 01:35: 오늘 근무시간 변경 답 기다림
 import type { ShiftChange } from '@/lib/types' // ✏️ 정기 개선 2026-12-13 01:35
-import { scheduledEnd, shiftOf, workOver } from '@/lib/pay'
+import { estimateDay, scheduledEnd, shiftOf, workOver } from '@/lib/pay' // ✏️ 정기 개선 2026-12-21 01:35: estimateDay 추가 (예전: scheduledEnd, shiftOf, workOver)
+import { shows } from '@/lib/jobFields' // ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): '하루 약 ○○원'을 숨긴 공고인지
+import JobSort from '@/components/JobSort' // ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 날짜순 · 일당순
 import ShiftBar from '@/components/ShiftBar'
 import StartCountdown from '@/components/StartCountdown'
 import { isUuid } from '@/lib/validate'
@@ -196,6 +198,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   const known = sp.known === '1' && !!user && !company
   // ✏️ 정기 개선 2026-12-20 21:35 (새로 추가): 지역으로 거르기 (?area=서울 · 목록에 있는 시·도 이름만 받음, 다른 값은 무시)
   const area: Area | null = isArea(sp.area) ? sp.area : null
+  // ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 정렬 (?sort=pay → 하루 금액이 큰 순 · 다른 값은 무시하고 예전처럼 날짜순)
+  const sort: 'pay' | null = sp.sort === 'pay' ? 'pay' : null
   // 칩 줄에서 가장 오른쪽에 켜진 거르기 (줄 밖에 숨어 있으면 보이게 밀어 줌)
   const lastOn = known ? 'known' : good ? 'good' : avail ? 'avail' : when
   const plus = (n: number) => kstDate(new Date(Date.parse(`${today}T12:00:00+09:00`) + n * 86_400_000))
@@ -236,8 +240,21 @@ export default async function HomePage(props: PageProps<'/'>) {
   // ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: '지원 가능만'에서 내 확정 근무와 겹쳐서 뺀 공고 수 (다른 조건은 다 맞는 것만)
   const clashOut = avail ? jobs.filter((j) => fullClash(j) && matches(j, when, true, good, known, false)).length : 0
   // 지원할 수 있는 공고를 위에, 오늘 근무가 끝난 공고는 맨 아래 따로 (제목의 숫자는 위쪽만)
-  const live = listed.filter((j) => !doneToday(j))
+  // ✏️ 정기 개선 2026-12-21 01:35: '일당순'이면 위쪽(지원할 수 있는 공고)만 하루 금액이 큰 순으로 (같으면 날짜순 그대로 · 끝난 공고는 아래 그대로)
+  //   하루 금액 = 카드에 보이는 '하루 약 ○○원'과 같은 계산 (estimateDay · 일급은 일급+수당) · 급여 계산은 바꾸지 않음
+  //   '하루 약'을 숨긴 시급 공고나 금액이 0인 공고는 뒤로 (왜 그 자리인지 카드에서 알 수 없어서)
+  //   예전: const live = listed.filter((j) => !doneToday(j))
+  const dayAmount = (j: JobWithAppStatus): number | null => {
+    if (j.pay_type === 'daily') return j.daily_wage > 0 ? estimateDay(j).gross : null
+    return j.hourly_wage > 0 && shows(j, 'estimate') ? estimateDay(j).gross : null
+  }
+  const liveByDate = listed.filter((j) => !doneToday(j))
+  const payOf = new Map(liveByDate.map((j) => [j.id, dayAmount(j)] as const))
+  const live = sort === 'pay' ? [...liveByDate].sort((x, y) => (payOf.get(y.id) ?? -1) - (payOf.get(x.id) ?? -1)) : liveByDate
   const done = listed.filter(doneToday)
+  // 정렬 버튼: 지원할 공고가 3개 이상이고 금액이 2가지 이상일 때만 (고를 게 없으면 안 보임 · 일당순을 켰으면 끌 수 있게 늘 보임)
+  const showSort = sort === 'pay' || (liveByDate.length >= 3 && new Set([...payOf.values()].filter((v) => v != null)).size >= 2)
+  const payUnknown = sort === 'pay' ? liveByDate.filter((j) => payOf.get(j.id) == null).length : 0
   // '공고 더 보기'로 새로 붙은 묶음의 첫 공고 (#more-n으로 내려와 잠깐 테두리)
   const firstNew = shown > MORE_STEP ? [...live, ...done].find((j) => jobs.indexOf(j) >= shown - MORE_STEP)?.id : undefined
   // 볼 공고가 없거나 오늘 근무가 끝난 공고만 남음 (가입 안내를 '미리 가입해 두세요'로)
@@ -259,10 +276,12 @@ export default async function HomePage(props: PageProps<'/'>) {
       // 회사 공고 모음에서는 위 카드에 회사 이름·확인 표시·별점이 이미 있음 → 카드마다 되풀이하지 않음
       hideCompany={!!company}
       anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : undefined}
+      payFirst={sort === 'pay' && !doneToday(j) /* ✏️ 정기 개선 2026-12-21 01:35: 일당순일 때 '하루 약' 칸 (새로 추가) */}
     />
   )
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 지금 고른 지역) 추가 — 다른 칩을 눌러도 지역은 그대로 (예전: (w, a, g, k = known))
-  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known, r: Area | null = area) => {
+  // ✏️ 정기 개선 2026-12-21 01:35: o(정렬, 기본은 지금 정렬) 추가 — 거르기 칩·더 보기·조건 풀기를 눌러도 일당순 그대로 (예전: (w, a, g, k = known, r = area))
+  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort) => {
     const q = new URLSearchParams()
     if (company) q.set('co', company.id)
     if (w) q.set('when', w)
@@ -270,11 +289,13 @@ export default async function HomePage(props: PageProps<'/'>) {
     if (g) q.set('good', '1')
     if (k) q.set('known', '1')
     if (r) q.set('area', r) // ✏️ 정기 개선 2026-12-20 21:35
+    if (o) q.set('sort', o) // ✏️ 정기 개선 2026-12-21 01:35
     return q
   }
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역) 추가 (예전: (w, a, g = good, k = known) · filterQuery(w, a, g, k))
-  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known, r: Area | null = area) => {
-    const s = filterQuery(w, a, g, k, r).toString()
+  // ✏️ 정기 개선 2026-12-21 01:35: o(정렬) 추가 (예전: (w, a, g = good, k = known, r = area) · filterQuery(w, a, g, k, r))
+  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort) => {
+    const s = filterQuery(w, a, g, k, r, o).toString()
     return s ? `/?${s}#jobs` : '/#jobs'
   }
   // 같은 거르기 그대로 50개 더 · 새로 붙은 첫 공고로 내려감
@@ -758,6 +779,9 @@ export default async function HomePage(props: PageProps<'/'>) {
         </section>
       )}
 
+      {/* ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 제목 줄 오른쪽에 정렬 '날짜순 · 💰 일당순' (고를 게 있을 때만)
+          제목 앞에 오른쪽으로 띄워 두어서 같은 줄에 보임 — 아래 제목(h2#jobs)과 그 뒤 목록의 순서·모양은 예전 그대로 */}
+      {jobs.length > 0 && showSort && <JobSort on={sort} dateHref={filterHref(when, avail, good, known, area, null)} payHref={filterHref(when, avail, good, known, area, 'pay')} />}
       <h2 id="jobs" className="section-title scroll-mt-20">
         {/* 더 있으면 '50+' (지금 보이는 것만 센 수라서) */}
         모집 중인 알바 {live.length > 0 && <span className="text-brand-600">{live.length}{hasMore && '+'}</span>}
@@ -950,7 +974,15 @@ export default async function HomePage(props: PageProps<'/'>) {
               {user && <PushToggle publicKey={pushPublicKey()} variant="card" reason="모집·확정을 바로 알려요" />}
             </div>
           )}
-          <div className="stagger space-y-3">
+          {/* ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 일당순일 때 한 줄 안내 (금액을 모르는 공고 수 · 더 있으면 '불러온 공고 중'으로 — 360px에서 한 줄) */}
+          {sort === 'pay' && live.length > 0 && (
+            <p key={`sort-${payUnknown}-${hasMore}`} className="-mt-1 mb-2 animate-[slide-down_0.2s_ease-out_both] truncate text-xs text-sub motion-reduce:animate-none" data-sort-note>
+              {hasMore ? '불러온 공고 중 금액이 큰 순이에요' : '하루 금액이 큰 순서예요'}
+              {payUnknown > 0 && <> · 금액 모름 <b className="tabular-nums">{payUnknown}</b>개는 뒤에</>}
+            </p>
+          )}
+          {/* ✏️ 정기 개선 2026-12-21 01:35: key(정렬) 추가 — 정렬을 바꾸면 카드가 새 순서로 차례차례 올라옴 (rise · 동작 줄이기면 끔) · 예전: key 없음 */}
+          <div key={sort ?? 'date'} className="stagger space-y-3">
             {live.map(jobCard)}
           </div>
           {hasMore && <MoreJobs href={moreHref} />}

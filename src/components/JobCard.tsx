@@ -44,6 +44,7 @@ export default function JobCard({
   worked = false,
   myField = [],
   seat,
+  payFirst = false,
 }: {
   /** company: 공고를 낸 회사 (여러 회사가 함께 쓰므로 카드에 표시) */
   job: Job & { company?: { company_name: string; verified?: boolean | null } | null }
@@ -71,6 +72,8 @@ export default function JobCard({
   myField?: string[]
   /** ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 여러 날 행사에서 확정 인원은 다 찼지만 자리가 남은 가장 이른 날 (more: 그 밖에 자리 남은 날 수 · 홈 공고 목록) */
   seat?: { date: string; seats: number; more: number }
+  /** ✏️ 정기 개선 2026-12-21 01:35 — 새로 추가: 홈 '💰 일당순'으로 볼 때 — '하루 약 ○○원'을 연한 칸으로 눈에 띄게 (무엇으로 줄 세웠는지 바로 보이게) */
+  payFirst?: boolean
 }) {
   const full = approved >= job.headcount
   const when = dday(job, kstDate())
@@ -199,9 +202,14 @@ export default function JobCard({
             )}
           </p>
           {/* 시급 공고: 하루에 얼마인지 카드에서 바로 (공고 화면의 '하루 약 ○○원'과 같은 계산 · 일급은 이미 하루 금액) */}
+          {/* ✏️ 정기 개선 2026-12-21 01:35: 일당순이면 연한 브랜드 칸 + 0.25초 톡 (동작 줄이기면 끔) · 예전: 늘 같은 회색 줄 (일당순이 아니면 그대로) */}
           {dayEst != null && (
-            <p className="text-xs text-sub tabular-nums" data-card-day>
-              하루 약 <b className="font-semibold text-ink">{won(dayEst)}</b>
+            <p
+              className={`text-xs tabular-nums ${payFirst ? 'mt-0.5 inline-block animate-pop rounded-md bg-brand-50 px-1.5 py-0.5 text-brand-700 [animation-duration:250ms] motion-reduce:animate-none' : 'text-sub'}`}
+              data-card-day
+              data-card-day-first={payFirst ? '' : undefined}
+            >
+              하루 약 <b className={`font-semibold ${payFirst ? 'text-brand-700' : 'text-ink'}`}>{won(dayEst)}</b>
             </p>
           )}
         </div>
