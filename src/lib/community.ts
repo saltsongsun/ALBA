@@ -297,6 +297,39 @@ export async function reviewNudge(userId: string): Promise<{ jobId: string; titl
   }
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-21 16:35 (새로 추가): 후기를 남긴 뒤 '다음 후기' — 아직 후기를 안 쓴, 내가 일을 마친 공고 (여러 회사 · 최근 근무 순)
+ * - 내 출퇴근 기록만 (user_id) · 출근·퇴근이 모두 찍힌 날이 있는 공고만 (후기 쓰기 조건과 같게 '일한 공고') · 지금 공고는 뺌
+ * - 지난 120일 · 위에서 3개 + 전체 수 · 못 읽으면 빈 목록 (후기 저장에는 영향 없음)
+ */
+export async function reviewQueue(userId: string, exceptJobId: string): Promise<{ items: { jobId: string; title: string; company: string; workDate: string }[]; total: number }> {
+  try {
+    const since = new Date(Date.now() - 120 * 86_400_000 + 9 * 3600_000).toISOString().slice(0, 10)
+    const { data } = await db()
+      .from('attendance')
+      .select('job_id, user_id, work_date, clock_in, clock_out, job:jobs(title, company:companies(company_name))')
+      .eq('user_id', userId)
+      .not('clock_in', 'is', null)
+      .gte('work_date', since)
+      .limit(300)
+    const rows = (
+      (data ?? []) as unknown as { job_id: string; user_id: string; work_date: string; clock_in: string | null; clock_out: string | null; job: { title: string; company?: { company_name: string } | null } | null }[]
+    ).filter((r) => r.user_id === userId && r.clock_in && r.clock_out && r.work_date >= since && r.job && r.job_id !== exceptJobId)
+    if (!rows.length) return { items: [], total: 0 }
+    const done = await myReviewedJobs(userId)
+    const latest = new Map<string, { jobId: string; title: string; company: string; workDate: string }>()
+    for (const r of rows) {
+      if (done.has(r.job_id)) continue
+      const had = latest.get(r.job_id)
+      if (!had || r.work_date > had.workDate) latest.set(r.job_id, { jobId: r.job_id, title: r.job!.title, company: r.job!.company?.company_name ?? '', workDate: r.work_date })
+    }
+    const all = [...latest.values()].sort((a, b) => b.workDate.localeCompare(a.workDate) || a.title.localeCompare(b.title, 'ko'))
+    return { items: all.slice(0, 3), total: all.length }
+  } catch {
+    return { items: [], total: 0 }
+  }
+}
+
 /** 여러 회사의 평균 별점 (공고 목록 카드용). 후기가 없거나 못 읽으면 빈 목록 */
 export async function companyRatings(companyIds: string[]): Promise<Record<string, { avg: number; count: number }>> {
   const ids = [...new Set(companyIds.filter(Boolean))]

@@ -7,6 +7,8 @@ import Icon from './Icon'
 import Sticker from './Sticker'
 import StickerPicker, { StickerToggle } from './StickerPicker'
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
+import Link from 'next/link' // ✏️ 정기 개선 2026-12-21 16:35: 후기 '다음 후기' 줄 (새로 추가)
+import { CompanyLabel } from './CompanyMark' // ✏️ 정기 개선 2026-12-21 16:35: 후기 '다음 후기' 줄 (새로 추가)
 
 /** 봇 함정 칸: 사람에게는 안 보이고, 자동 입력 봇만 채움 */
 function Honeypot() {
@@ -511,9 +513,25 @@ const RATING_WORDS: Record<number, string> = { 1: '😞 별로였어요', 2: '�
 /** 후기 칸에 눌러 넣는 한마디 (좋은 점·아쉬운 점 모두) */
 const REVIEW_PHRASES = ['담당자가 친절했어요.', '급여가 제때 들어왔어요.', '휴게 시간이 잘 지켜졌어요.', '안내가 자세했어요.', '일이 생각보다 힘들었어요.', '안내가 부족했어요.']
 
-export function ReviewForm({ jobId, rating: r0, body: b0 }: { jobId: string; rating?: number; body?: string }) {
+// ✏️ 정기 개선 2026-12-21 16:35: next·nextTotal 추가 (후기를 남긴 뒤 '다음 후기' 목록) · 후기 칸 글자 수 줄
+// 예전: export function ReviewForm({ jobId, rating: r0, body: b0 }: { jobId: string; rating?: number; body?: string }) {
+export function ReviewForm({
+  jobId,
+  rating: r0,
+  body: b0,
+  next = [],
+  nextTotal = 0,
+}: {
+  jobId: string
+  rating?: number
+  body?: string
+  next?: { jobId: string; title: string; company: string; when: string }[]
+  nextTotal?: number
+}) {
   const [state, action] = useActionState(saveReview.bind(null, jobId), null)
   const [rating, setRating] = useState(r0 ?? 0)
+  // ✏️ 정기 개선 2026-12-21 16:35 (새로 추가): 후기 칸 글자 수 (서버 규칙 5~500자는 그대로 · 보여 주기만)
+  const [len, setLen] = useState((b0 ?? '').trim().length)
   return (
     <form action={action} onReset={keepInputs} className="space-y-4" data-review-form>
       <div>
@@ -546,7 +564,31 @@ export function ReviewForm({ jobId, rating: r0, body: b0 }: { jobId: string; rat
         <label className="label" htmlFor="review-body">
           후기
         </label>
-        <textarea id="review-body" name="body" defaultValue={b0} className="input min-h-28" maxLength={500} required placeholder="일하기 어땠나요? 담당자 응대·휴게·급여 지급 등 다음 근무자에게 도움이 되는 이야기를 남겨 주세요." />
+        {/* ✏️ 정기 개선 2026-12-21 16:35: onInput 추가 (글자 수 줄) · aria-describedby 추가 — 예전: onInput·aria-describedby 없음 */}
+        <textarea
+          id="review-body"
+          name="body"
+          defaultValue={b0}
+          className="input min-h-28"
+          maxLength={500}
+          required
+          aria-describedby="review-len"
+          onInput={(e) => setLen(e.currentTarget.value.trim().length)}
+          placeholder="일하기 어땠나요? 담당자 응대·휴게·급여 지급 등 다음 근무자에게 도움이 되는 이야기를 남겨 주세요."
+        />
+        {/* ✏️ 정기 개선 2026-12-21 16:35 (새로 추가): 글자 수 — 비었으면 '5자 이상' 흐리게 · 1~4자면 'n자 더' 주황 · 5자를 넘기면 ✓ 초록 (0.25초 톡, 움직임 줄이기면 바로) */}
+        <p id="review-len" className="mt-1 flex items-center justify-between gap-2 text-xs" data-review-len={len >= 5 ? 'ok' : len > 0 ? 'short' : 'empty'}>
+          {len >= 5 ? (
+            <span key="ok" className="animate-[pop_0.25s_var(--ease-spring)_both] font-semibold text-emerald-600 motion-reduce:animate-none">
+              ✓ 남길 수 있어요
+            </span>
+          ) : len > 0 ? (
+            <span className="font-semibold text-amber-600">{5 - len}자만 더 써 주세요</span>
+          ) : (
+            <span className="text-mute">5자 이상 써 주세요</span>
+          )}
+          <span className={`shrink-0 tabular-nums ${len > 450 ? 'font-semibold text-amber-600' : 'text-mute'}`}>{len}/500</span>
+        </p>
         {/* 눌러 넣는 한마디 (이용 기록: 후기 화면에 온 사람의 절반만 남김 · '5자 이상' 오류) — 누르면 후기 칸에 이어 붙음 */}
         <div className="fade-x mt-2 flex gap-1.5 overflow-x-auto pb-0.5" data-review-chips>
           {REVIEW_PHRASES.map((t) => (
@@ -568,6 +610,40 @@ export function ReviewForm({ jobId, rating: r0, body: b0 }: { jobId: string; rat
         </div>
       </div>
       <FormMessage state={state} />
+      {/* ✏️ 정기 개선 2026-12-21 16:35 (새로 추가): 남긴 뒤 '다음 후기' — 아직 후기를 안 쓴 다른 근무 (여러 회사 · 내 근무만 · 회사는 첫 글자 표시 + 부르는 이름)
+          줄마다 0.25초 차례로 올라옴 (움직임 줄이기면 바로) · 없으면 안 보임 */}
+      {state?.ok && next.length > 0 && (
+        <div className="rounded-2xl bg-bg p-3" data-review-next>
+          <p className="px-1 text-sm font-bold text-ink">
+            다음 후기도 남겨 볼까요? <span className="font-semibold text-sub">· {nextTotal}건</span>
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {next.map((n, i) => (
+              <li key={n.jobId} className="animate-[rise_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" style={{ animationDelay: `${i * 60}ms` }}>
+                <Link href={`/me/review/${n.jobId}`} className="card-link flex min-w-0 items-center gap-2.5 px-3 py-2.5" data-review-next-row>
+                  <span className="min-w-0 flex-1">
+                    {/* 회사 · 근무 날은 한 줄 (회사 이름만 줄임표) · 공고 이름은 아래 한 줄 */}
+                    <span className="flex min-w-0 items-center gap-1 text-xs">
+                      {n.company && <CompanyLabel name={n.company} className="font-semibold text-sub" />}
+                      <span className="shrink-0 text-mute">
+                        {n.company ? '· ' : ''}
+                        {n.when}
+                      </span>
+                    </span>
+                    <b className="mt-0.5 block truncate text-sm text-ink">{n.title}</b>
+                  </span>
+                  <span className="shrink-0 text-sm font-bold text-amber-600">후기 쓰기 ›</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {nextTotal > next.length && (
+            <Link href="/me/history" className="mt-2 block px-1 text-xs font-semibold text-brand-600" data-review-next-more>
+              외 {nextTotal - next.length}건 · 지난 근무에서 보기 ›
+            </Link>
+          )}
+        </div>
+      )}
       <SubmitButton className="btn-primary w-full py-3" pendingText="남기는 중…">
         {b0 ? '후기 고치기' : '후기 남기기'}
       </SubmitButton>
