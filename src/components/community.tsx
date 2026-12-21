@@ -638,7 +638,8 @@ export function ReviewForm({
             ))}
           </ul>
           {nextTotal > next.length && (
-            <Link href="/me/history" className="mt-2 block px-1 text-xs font-semibold text-brand-600" data-review-next-more>
+            // ✏️ 정기 개선 2026-12-21 20:35: 지난 근무의 '⭐ 후기 남길 근무 n건' 줄로 바로 내려감 (테두리가 한 번 퍼짐) · 예전: href="/me/history"
+            <Link href="/me/history#review-todo" className="mt-2 block px-1 text-xs font-semibold text-brand-600" data-review-next-more>
               외 {nextTotal - next.length}건 · 지난 근무에서 보기 ›
             </Link>
           )}

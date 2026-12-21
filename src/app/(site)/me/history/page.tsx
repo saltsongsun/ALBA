@@ -23,6 +23,7 @@ import { CopyButton } from '@/components/ui'
 import ChipInView from '@/components/ChipInView'
 // ✏️ 정기 개선 2026-12-08 05:35: 회사 칩·올해 회사별 합계에서 회사 이름을 '부르는 이름'만 화면에 (법인 표시는 1px 안쪽)
 import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: CompanyLabel 추가
+import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-21 20:35: 앱 안에서 #review-todo로 넘어와도 테두리 (기존 부품 · 새로 추가)
 
 export const metadata: Metadata = { title: '지난 근무' }
 
@@ -163,6 +164,10 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
   const companies = [...coNames.entries()].map(([id, name]) => ({ id, name, n: all.filter((it) => it.job.company_id === id).length }))
   const pick = companies.length > 1 && typeof sp.co === 'string' && coNames.has(sp.co) ? sp.co : ''
   const items = pick ? all.filter((it) => it.job.company_id === pick) : all
+  // ✏️ 정기 개선 2026-12-21 20:35 (새로 추가): 후기를 아직 안 남긴, 일을 마친 공고 — 아래 공고 카드의 '⭐ 후기 쓰기' 버튼과 같은 조건 (내 기록 · 위에서 고른 회사만)
+  //   지난 120일 근무만 (아주 오래된 일까지 조르지 않게) · 가장 최근에 일한 공고부터
+  const reviewSince = kstDate(new Date(Date.now() - 120 * 86_400_000))
+  const reviewTodo = reviewer ? items.filter((it) => it.worked && !(it.live > 0 && it.s.days === 0) && !reviewed.has(it.job.id) && it.last >= reviewSince).sort((a, b) => b.last.localeCompare(a.last)) : []
   // 기록이 하나도 없을 때 보여 줄 것: 곧 할 근무(확정된 것 중 가장 빠른 날) · 확정을 기다리는 지원 수
   const todayK = kstDate()
   const liveApps = apps.filter((x) => x.job && x.job.end_date >= todayK && x.job.status !== 'cancelled')
@@ -415,6 +420,33 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                 </ul>
               </details>
             ))}
+          {/* ✏️ 정기 개선 2026-12-21 20:35 (새로 추가): '⭐ 후기 남길 근무 n건' 한 줄 — 누르면 가장 최근에 일한 공고의 후기 쓰기로 (다 쓰면 '다음 후기도 남겨 볼까요?'로 이어짐)
+              둘째 줄: 그 공고의 회사(첫 글자 표시 + 부르는 이름) · 마지막 근무 날 · 공고 이름 (길면 공고 이름만 줄임)
+              놀이터 '첫 후기' 배지·후기 화면 '지난 근무에서 보기'를 누르면 여기(#review-todo)로 내려와 테두리가 한 번 퍼짐 (0.3초 · 움직임 줄이기면 없음) · 별은 0.25초 톡 (움직임 줄이기면 없음) */}
+          {reviewTodo.length > 0 && (
+            <Link id="review-todo" href={`/me/review/${reviewTodo[0].job.id}`} className="card-link flex scroll-mt-24 items-center gap-3 px-4 py-3 data-[hash-focus]:animate-[flash-ring_0.3s_ease-out_0.3s_1] motion-reduce:data-[hash-focus]:animate-none" data-target-land data-review-todo={reviewTodo.length}>
+              <span aria-hidden className="grid size-9 shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] place-items-center rounded-full bg-amber-50 text-lg motion-reduce:animate-none">
+                ⭐
+              </span>
+              <span className="min-w-0 flex-1">
+                <b className="block text-sm">
+                  후기 남길 근무 <span className="text-amber-700 tabular-nums">{reviewTodo.length}</span>건
+                </b>
+                <span className="flex min-w-0 items-center gap-1 text-xs text-sub" data-review-todo-first>
+                  {reviewTodo[0].job.company?.company_name && <CompanyLabel name={reviewTodo[0].job.company.company_name} className="max-w-[45%] shrink-0 font-semibold" />}
+                  <span className="shrink-0 tabular-nums">
+                    {reviewTodo[0].job.company?.company_name ? '· ' : ''}
+                    {fmtDate(reviewTodo[0].last)}
+                  </span>
+                  <span className="min-w-0 truncate">{reviewTodo[0].job.title}</span>
+                </span>
+              </span>
+              <span className="shrink-0 text-sm font-bold text-amber-600">쓰기 ›</span>
+            </Link>
+          )}
+          {/* ✏️ 정기 개선 2026-12-21 20:35 (새로 추가): 후기 화면 '지난 근무에서 보기'처럼 앱 안에서 넘어오면 브라우저가 :target을 안 걸어 줌 → 기존 HashFocus가 data-hash-focus를 달아 같은 테두리 (0.3초 뒤 0.3초 · 움직임 줄이기면 없음)
+              주소로 바로 열 때는 위 data-target-land(:target)가 그대로 함 */}
+          {reviewTodo.length > 0 && <HashFocus prefix="review-todo" />}
           {/* ✏️ 정기 개선 2026-12-08 05:35: 올해 회사별 합계 (여러 회사 · '전체'일 때만 · 접어 둠) — 펼치면 0.22초 내려오고, 회사마다 실수령 비율 막대가 0.25초 차례로 자람 (움직임 줄이기면 바로)
               회사 줄을 누르면 그 회사 근무만 · '복사'로 회사별 합계를 글로 (근로장려금 신청·소득 확인할 때) · 예전: 없음 */}
           {yearSums.map(({ y, list, total, text, max }) => (

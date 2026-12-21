@@ -56,7 +56,7 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const goCount = await n.locator('[data-badge-go]').count()
   ok('못 얻은 배지 칸은 모두 링크 (얻은 배지 0개)', goCount === (await n.locator('[data-badge]').count()) && goCount >= 11, String(goCount))
   const hrefs = Object.fromEntries(await n.locator('[data-badge]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-badge'), e.querySelector('a')?.getAttribute('href')])))
-  ok("배지별 가는 곳 (첫 글 → 글쓰기 · 준비 완료 → 내 정보 · 첫 후기 → 지난 근무 · 인기쟁이 → 내 글)", hrefs.post1 === '/community/new' && hrefs.profile === '/me/profile' && hrefs.review1 === '/me/history' && hrefs.liked10 === '/community?c=mine', JSON.stringify(hrefs))
+  ok("배지별 가는 곳 (첫 글 → 글쓰기 · 준비 완료 → 내 정보 · 첫 후기 → 지난 근무 · 인기쟁이 → 내 글)", hrefs.post1 === '/community/new' && hrefs.profile === '/me/profile' && hrefs.review1 === '/me/history#review-todo' /* ✏️ 정기 개선 2026-12-21 20:35: 지난 근무의 '후기 남길 근무' 줄로 (예전: '/me/history') */ && hrefs.liked10 === '/community?c=mine', JSON.stringify(hrefs))
   if (SHOTS) {
     await n.locator('[data-badges]').scrollIntoViewIfNeeded()
     await n.screenshot({ path: `${SHOTS}/badges-new.png` })
