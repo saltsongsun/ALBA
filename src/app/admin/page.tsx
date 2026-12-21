@@ -62,6 +62,9 @@ import { waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-
 import { staffByDay } from '@/lib/staffing' // ✏️ 정기 개선 2026-12-14 04:35: '이날만 인원이 모자라요' — 새로 추가
 import { dateList } from '@/lib/time' // ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가
 import { minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-15 02:35 — 새로 추가 (연장 확인 요청 줄 '+n분')
+import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import type { DayTimes } from '@/lib/types' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -120,7 +123,7 @@ async function myShiftToday(userId: string, managed: string[]): Promise<MyShift 
   const today = kstDate()
   const { data } = await db()
     .from('applications')
-    .select('available_dates, job:jobs(id, title, company_id, start_date, end_date, start_time, end_time, status, company:companies(company_name))')
+    .select('available_dates, job:jobs(id, title, company_id, start_date, end_date, start_time, end_time, day_times, status, company:companies(company_name))') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('user_id', userId)
     .eq('status', 'approved')
   const hits = ((data ?? []) as unknown as { available_dates: string[] | null; job: MyShift['job'] | null }[]).filter(
@@ -254,7 +257,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       .then((r) => must(r) as JobWithAppStatus[]),
     db()
       .from('applications')
-      .select('id, created_at, message, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time), user:users(id, name, phone, birth_date, photo_at, member_type, bank_account_enc, emergency_phone, address, careers)').eq('company_id', admin.companyId)
+      .select('id, created_at, message, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times), user:users(id, name, phone, birth_date, photo_at, member_type, bank_account_enc, emergency_phone, address, careers)').eq('company_id', admin.companyId) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
       .eq('status', 'applied')
       .is('held_at', null) // 보류한 지원자는 '확정 대기'에서 빼고 공고의 지원자 탭 '보류'에서
       .order('created_at', { ascending: false })
@@ -385,7 +388,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     const othersP: Promise<Other[]> = pendingApps.length
       ? Promise.resolve(db()
           .from('applications')
-          .select('user_id, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status)')
+          .select('user_id, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
           .eq('company_id', admin.companyId)
           .in('user_id', [...new Set(pendingApps.map((p) => p.user.id))])
           .eq('status', 'approved')
@@ -430,7 +433,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const short = activeJobs.filter((j) => j.start_date <= soon && (counts[j.id] ?? 0) < j.headcount && !(headcountTbd(j) && (counts[j.id] ?? 0) > 0) && !workOver(j, j.end_date))
   // 이미 시작한 행사 (어제 이전 시작 · 오늘 시작 시각이 지남): '오늘 09:00 시작' 대신 '진행 중'
   const nowAt = Date.now()
-  const begun = (j: { start_date: string; start_time: string }) => j.start_date < today || (j.start_date === today && kstAt(today, hhmm(j.start_time)).getTime() <= nowAt)
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 첫날 시간으로 (예전: (j: { start_date: string; start_time: string }) … kstAt(today, hhmm(j.start_time)))
+  const begun = (j: { start_date: string; start_time: string; end_time: string; day_times?: DayTimes | null }) => j.start_date < today || (j.start_date === today && dayStart(j, today).getTime() <= nowAt)
   // ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가: 이날만 인원이 모자란 여러 날 행사 (위 '인원이 모자라요'에는 없는 공고만 · 모레까지 · 그날 근무가 끝나지 않은 날만)
   //   확정 인원은 다 찼어도 날마다 근무하는 사람이 다를 수 있음 — 확정자가 근무일을 빼거나(아파서·다쳐서·개인 사정으로 그날만 쉼 포함) 처음부터 고른 날이 달라서
   //   지원자 탭 날짜 칩과 같은 기준 (staffByDay · 근무 가능한 날을 고르지 않은 사람은 모든 날) · 공고마다 가장 이른 모자란 날 하나 (+ 외 n일) · 인원 미정 공고는 뺌
@@ -478,7 +482,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 아파서·다쳐서·개인 사정으로 쉬는 사람 · 먼저 귀가한 사람 (이 회사 · 오늘 행사만 · 읽기에 실패하면 줄 없음)
   type SickBy = Awaited<ReturnType<typeof sickToday>>
   const sickP: Promise<SickBy> = todayIds.length ? sickToday(admin.companyId, todayIds, today).catch(() => ({}) as SickBy) : Promise.resolve({} as SickBy)
-  const started = (j: JobWithAppStatus) => kstAt(today, j.start_time) <= new Date()
+  const started = (j: JobWithAppStatus) => dayStart(j, today) <= new Date() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, j.start_time))
 
   const group0 = <T,>(rows: T[], keyOf: (r: T) => string) => {
     const m = new Map<string, T[]>()
@@ -1210,7 +1214,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     !ended(p) &&
     !startedNow(p) &&
     (p.available_dates?.length ? p.available_dates.includes(today) : p.job.start_date <= today && p.job.end_date >= today) &&
-    Date.now() < kstAt(today, p.job.start_time).getTime()
+    Date.now() < dayStart(p.job, today).getTime() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, p.job.start_time))
   const confirmText = (p: (typeof pendingApps)[number]) =>
     ended(p)
       ? '끝난 행사 · 확정?'
@@ -1964,7 +1968,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     </div>
                   )}
                   <p className="text-xs text-sub">
-                    {when} {hhmm(j.start_time)} 시작 · {headcountTbd(j) ? '인원 미정' : `확정 ${counts[j.id] ?? 0}/${j.headcount}명`} · 대기 {wait}명
+                    {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: hhmm(j.start_time)) */}
+                    {when} {hhmm(jobDay(j, j.start_date < today ? today : j.start_date).start_time)} 시작 · {headcountTbd(j) ? '인원 미정' : `확정 ${counts[j.id] ?? 0}/${j.headcount}명`} · 대기 {wait}명
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {wait === 0 && appsEver === 0 ? (
@@ -2034,7 +2039,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                   </div>
                   {/* 대기가 없으면 '그날 대기 0명'은 뺌 (360px에서 '· 외 n일'이 두 줄로 끊기지 않게 · 숫자 0은 막대와 버튼이 이미 말해 줌) */}
                   <p className="text-xs text-sub">
-                    {fmtDate(d)} {hhmm(j.start_time)} 시작 · 이날 확정 {n}/{j.headcount}명{wait > 0 && ` · 그날 대기 ${wait}명`}
+                    {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: hhmm(j.start_time)) */}
+                    {fmtDate(d)} {hhmm(jobDay(j, d).start_time)} 시작 · 이날 확정 {n}/{j.headcount}명{wait > 0 && ` · 그날 대기 ${wait}명`}
                     {more > 0 && (
                       <span className="whitespace-nowrap" data-day-short-more={more}>
                         {' '}
@@ -2203,7 +2209,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                 <Link href={`/admin/jobs/${j.id}?tab=att&date=${today}`} className="block transition active:scale-[0.99]">
                 <p className="font-bold">{j.title}</p>
                 <p className="text-sm text-sub">
-                  {scheduleText(j)}
+                  {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: scheduleText(j)) */}
+                  {scheduleText({ ...j, ...jobDay(j, today) })}
                   {j.location_name && ` · ${j.location_name}`}
                 </p>
                 <p className="mt-3 flex items-baseline justify-between gap-2 text-sm">
@@ -2211,8 +2218,9 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     // 시작 전: '근무 중 0명' 대신 시작 시각과 남은 시간 (30초마다 줄어듦)
                     // 시작 시각은 굵게 한 줄 · 남은 시간은 아래 작은 줄 (한 줄로 이으면 오른쪽 '확정·모집'까지 두 줄로 꺾임)
                     <span className="min-w-0 font-bold text-brand-600" data-today-before>
-                      {hhmm(j.start_time)} 시작
-                      <StartsIn startAt={kstAt(today, j.start_time).toISOString()} serverNow={Date.now()} />
+                      {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: hhmm(j.start_time) · kstAt(today, j.start_time)) */}
+                      {hhmm(jobDay(j, today).start_time)} 시작
+                      <StartsIn startAt={dayStart(j, today).toISOString()} serverNow={Date.now()} />
                     </span>
                   ) : (
                   <span className="font-bold text-emerald-600">
@@ -2233,10 +2241,12 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     30초마다 점이 움직임 · 처음 0.25초 차오름 · 움직임 줄이기면 없음 · 시작 전에는 위 '시작까지'가 있어서 안 띄움 (예전: 사람 수 막대만) */}
                 {started(j) && (
                   <DayTrack
-                    startAt={kstAt(today, j.start_time).toISOString()}
+                    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, j.start_time))
+                    startAt={dayStart(j, today).toISOString()}
                     endAt={scheduledEnd(j, today).toISOString()}
-                    start={hhmm(j.start_time)}
-                    end={hhmm(j.end_time)}
+                    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: hhmm(j.start_time) · hhmm(j.end_time))
+                    start={hhmm(jobDay(j, today).start_time)}
+                    end={hhmm(jobDay(j, today).end_time)}
                     serverNow={Date.now()}
                     className="mt-2.5"
                   />
@@ -2556,6 +2566,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               <p className="font-bold">{j.title}</p>
               <p className="text-sm text-sub">
                 {fmtDateRange(j.start_date, j.end_date)} {scheduleText(j)}
+                {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}
+                <DayTimesMark job={j} className="ml-1" />
               </p>
               <p className="mt-1 text-sm">
                 확정 <b>{counts[j.id] ?? 0}</b>

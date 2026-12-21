@@ -34,6 +34,7 @@ import type { FormState } from './auth'
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 02:35: 다음 서류 회사 이름 (법인 표시 빼고)
 import { UNDO_OUT_MIN, UNDO_OUT_NOTE } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12: 잘못 누른 근무 종료 되돌리기
 import { approvedClashes, attendanceClashes, clashText } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정 근무가 있으면 다른 근무에 투입 막기 (내 자료만)
+import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 function back(path: string, msg: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`)
@@ -167,7 +168,7 @@ export async function cancelApplication(appId: string, form?: FormData) {
   const user = await requireUser()
   const { data } = await db()
     .from('applications')
-    .select('id, job_id, user_id, company_id, status, job:jobs(title, start_date, end_date, start_time)')
+    .select('id, job_id, user_id, company_id, status, job:jobs(title, start_date, end_date, start_time, day_times)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('id', appId)
     .maybeSingle()
   const app = data as {
@@ -191,7 +192,7 @@ export async function cancelApplication(appId: string, form?: FormData) {
   // 확정된 근무를 취소하면 담당자 문의함에 바로 알림 (안 읽음 표시) — 사람을 다시 구할 시간을 벌게
   if (app.status === 'approved' && app.job) {
     const reason = form ? str(form, 'reason', 100) : ''
-    const hoursLeft = (kstAt(app.job.start_date, app.job.start_time).getTime() - Date.now()) / 3_600_000
+    const hoursLeft = (dayStart(app.job, app.job.start_date).getTime() - Date.now()) / 3_600_000 // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 첫날 시간 (예전: kstAt(app.job.start_date, app.job.start_time))
     const body = [
       `⚠️ 확정 취소${hoursLeft < 24 ? ' (근무 24시간 안)' : ''}`,
       `${app.job.title} · ${fmtDateRange(app.job.start_date, app.job.end_date)} ${hhmm(app.job.start_time)} 근무를 취소했어요.`,
@@ -233,7 +234,7 @@ export async function changeDates(appId: string, form: FormData) {
   const { data } = isUuid(appId)
     ? await db()
         .from('applications')
-        .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(title, start_date, end_date, start_time)')
+        .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(title, start_date, end_date, start_time, day_times)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
         .eq('id', appId)
         .maybeSingle()
     : { data: null }
@@ -286,7 +287,7 @@ export async function changeDates(appId: string, form: FormData) {
   if (approved) {
     // 확정 근무에서 날을 뺐으면 담당자 문의함 + 휴대폰 알림 (그날 사람을 다시 구할 시간을 벌게)
     const reason = str(form, 'reason', 100)
-    const hoursLeft = (kstAt(removed[0], job.start_time).getTime() - Date.now()) / 3_600_000
+    const hoursLeft = (dayStart(job, removed[0]).getTime() - Date.now()) / 3_600_000 // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: kstAt(removed[0], job.start_time))
     const soon = hoursLeft < 24
     const days = removed.map(fmtDate).join(', ')
     const body = [
@@ -504,7 +505,7 @@ export async function skipSickToday(appId: string, reason: string, memo: string,
   if (!why) return { error: '까닭을 골라 주세요.' } // ✏️ (3) 개인 사정도 — 예전: '아파서인지 다쳐서인지 골라 주세요.'
   const { data } = await db()
     .from('applications')
-    .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(title, start_date, end_date, start_time, status)')
+    .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(title, start_date, end_date, start_time, day_times, status)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('id', appId)
     .maybeSingle()
   const app = data as
@@ -548,7 +549,7 @@ export async function skipSickToday(appId: string, reason: string, memo: string,
   await audit(user.id, SICK_DAY_ACTION, user.id, sickDayDetail(app.job_id, plan.removed, why), app.company_id)
   const companyId = app.company_id
   const jobId = app.job_id
-  const hoursLeft = (kstAt(today, job.start_time).getTime() - Date.now()) / 3_600_000
+  const hoursLeft = (dayStart(job, today).getTime() - Date.now()) / 3_600_000 // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, job.start_time))
   after(async () =>
     sendAdminPush(companyId, {
       title: `${SICK_DAY_ASK_HEAD} · ${user.name}`,
@@ -705,7 +706,7 @@ export async function requestFullTime(attendanceId: string, _: FormState, form: 
   const reason = optStr(form, 'reason', 100)
   const { data } = await db()
     .from('attendance')
-    .select('id, user_id, job_id, company_id, work_date, clock_in, clock_out, adj_in, adj_out, paid, sched_start, sched_end, job:jobs(title, start_time, end_time)')
+    .select('id, user_id, job_id, company_id, work_date, clock_in, clock_out, adj_in, adj_out, paid, sched_start, sched_end, job:jobs(title, start_time, end_time, day_times)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('id', attendanceId)
     .maybeSingle()
   const att = data as
@@ -769,7 +770,7 @@ export async function closeForgotten(attendanceId: string, _: FormState, form: F
   if (!isUuid(attendanceId)) return { error: '잘못된 요청입니다.' }
   const { data } = await db()
     .from('attendance')
-    .select('id, user_id, job_id, work_date, clock_in, clock_out, sched_start, sched_end, note, job:jobs(title, start_time, end_time)')
+    .select('id, user_id, job_id, work_date, clock_in, clock_out, sched_start, sched_end, note, job:jobs(title, start_time, end_time, day_times)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('id', attendanceId)
     .maybeSingle()
   const att = data as
@@ -859,7 +860,7 @@ export async function notifyLate(jobId: string, _: FormState, form: FormData): P
   if (![10, 20, 30, 60].includes(minutes)) return { error: '얼마나 늦는지 골라 주세요.' }
   if (r.todaySent.filter((m) => signalOf(m.body) === 'late').length >= 3) return { error: '오늘은 이미 여러 번 알렸어요. 담당자에게 전화해 주세요.' }
   const reason = optStr(form, 'reason', 100)
-  const start = kstAt(r.today, r.job.start_time)
+  const start = dayStart(r.job, r.today) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(r.today, r.job.start_time))
   // 시작 전이면 '시작에서 n분 늦게', 이미 시작 시각이 지났으면 '지금부터 n분 뒤 도착'
   const started = Date.now() > start.getTime()
   const eta = new Date(Math.max(Date.now(), start.getTime()) + minutes * 60_000)
@@ -939,7 +940,7 @@ export async function confirmComing(appId: string) {
         from_admin: false,
         company_id: job.company_id,
         job_id: job.id,
-        body: comingBody(job.title, tomorrow, hhmm(job.start_time)),
+        body: comingBody(job.title, tomorrow, hhmm(jobDay(job, tomorrow).start_time)), // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 내일 시간 (예전: hhmm(job.start_time))
         read_at: new Date().toISOString(),
       }),
   )
@@ -1096,6 +1097,37 @@ export async function answerOvertime(attendanceId: string, choice: 'request' | '
       : choice === 'decline'
         ? `${end}까지로 정리했어요.`
         : `연장 ${minutesText(Math.min(att.ot_minutes ?? 0, afterMin))}을 확인했어요. 급여에 들어가요.`
+  redirect(`/me?m=${encodeURIComponent(done)}#ot-confirm`)
+}
+
+/**
+ * ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 담당자가 확인된 연장을 늘려 인정했을 때(ot_raise_minutes) 근무자 답 — 새로 추가
+ * accept: 늘린 연장이 맞음 → 그때 ot_minutes로 옮겨 급여에 들어감 / decline: 예전에 확인된 연장 그대로 (늘린 값만 지움)
+ * 내 기록·지급 전·이미 확인된 연장(agreed)일 때만 · 기존 answerOvertime은 그대로
+ */
+export async function answerOvertimeRaise(attendanceId: string, choice: 'accept' | 'decline') {
+  const user = await requireUser()
+  if (!isUuid(attendanceId) || !['accept', 'decline'].includes(choice)) return
+  const { data } = await db().from('attendance').select('*, job:jobs(*)').eq('id', attendanceId).maybeSingle()
+  const att = data as (Attendance & { job: Job | null }) | null
+  if (!att || att.user_id !== user.id || !att.job || att.paid) return
+  if (att.ot_status !== 'agreed' || att.ot_raise_minutes == null) return
+  const { afterMin, agreedOtMin } = calcDay(att.job, att)
+  // 늘린 값은 기록된 연장보다 길 수 없음 (그사이 기록이 다시 고쳐졌을 때)
+  const raised = Math.min(att.ot_raise_minutes, afterMin)
+  const patch = choice === 'accept' && raised > agreedOtMin ? { ot_minutes: raised, ot_raise_minutes: null } : { ot_raise_minutes: null }
+  must(await db().from('attendance').update(patch).eq('id', attendanceId))
+  const job = att.job
+  const took = 'ot_minutes' in patch
+  after(async () =>
+    sendAdminPush(job.company_id, {
+      title: took ? '⏱ 늘린 연장 확인됨' : '⏱ 늘린 연장 안 맞음',
+      body: `${user.name} · ${job.title} · ${took ? `연장 ${minutesText(raised)} 확인` : `예전대로 ${minutesText(agreedOtMin)}`}`,
+      url: `/admin/jobs/${job.id}?tab=att&date=${att.work_date}#ot-${user.id}`,
+    }),
+  )
+  revalidatePath('/me')
+  const done = took ? `연장 ${minutesText(raised)}을 확인했어요. 급여에 들어가요.` : `연장은 예전대로 ${minutesText(agreedOtMin)}이에요. 담당자에게 알렸어요.`
   redirect(`/me?m=${encodeURIComponent(done)}#ot-confirm`)
 }
 

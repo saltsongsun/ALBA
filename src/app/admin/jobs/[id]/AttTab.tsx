@@ -36,6 +36,7 @@ import TellPreview from '@/components/TellPreview' // ✏️ 정기 개선 2026-
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 이름 칩 → 그 사람 줄로
 import { wasUndone } from '@/lib/undoOut'
 import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-14 18:35: 연장 확인 다시 알리기 (새로 추가)
+import { raiseOvertime } from '@/app/actions/admin' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 확인된 연장 다시 늘려 인정 (새로 추가)
 import { approveArrivalAll } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-15 09:35: 출근 요청 n명 모두 처리 (새로 추가)
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 06:35: 출근 확인 요청 때 잡힌 거리 판단 (새로 추가)
 import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
@@ -1353,6 +1354,28 @@ export default async function AttTab({
                           )}
                         </span>
                       )}
+                      {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 확인된 연장보다 10분 이상 더 일했으면(종료 시각을 나중에 고친 경우 등) '○○으로 다시 인정' (새로 추가)
+                          누르면 근무자에게 다시 확인을 받음 — 근무자가 '맞아요'를 누르기 전까지 급여는 예전에 확인된 연장 그대로 · 늘려 둔 동안은 '근무자 확인 대기 · 취소' */}
+                      {!a.paid &&
+                        a.ot_status === 'agreed' &&
+                        (a.ot_raise_minutes != null ? (
+                          <span className="ml-auto flex flex-wrap items-center justify-end gap-1" data-ot-raise="wait">
+                            <span className="inline-block animate-pop text-xs font-semibold text-amber-800 [animation-duration:250ms] motion-reduce:animate-none">
+                              {minutesText(Math.min(a.ot_raise_minutes, pay.afterMin))}으로 늘림 · 근무자 확인 대기
+                            </span>
+                            <form action={raiseOvertime.bind(null, a.id, 'cancel')} data-ot-raise-cancel>
+                              <SubmitButton className="chip h-7 px-2.5 text-xs" pendingText="…" track="늘린 연장 거두기">
+                                취소
+                              </SubmitButton>
+                            </form>
+                          </span>
+                        ) : pay.afterMin - pay.agreedOtMin >= OT_ASK_MIN ? (
+                          <form action={raiseOvertime.bind(null, a.id, 'raise')} className="ml-auto" data-ot-raise-btn>
+                            <SubmitButton className="chip-primary h-7 px-2.5 text-xs" pendingText="…" track="연장 다시 인정">
+                              {minutesText(pay.afterMin)}으로 다시 인정
+                            </SubmitButton>
+                          </form>
+                        ) : null)}
                     </div>
                   )}
 

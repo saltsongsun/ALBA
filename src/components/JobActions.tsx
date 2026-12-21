@@ -39,8 +39,9 @@ export default function JobActions({ job, today, working, finished = 0, absent =
   const size = compact ? 'py-3 text-base' : 'py-4 text-lg'
   const base = `/admin/jobs/${job.id}`
   // 당일이라도 시작 시각 전에는 '미출근'·'대신 확정'·'일찍 끝내기'를 보이지 않음 (사용자 지적 2026-11-07: 19:30 행사인데 낮에 '미출근 13')
-  const startText = hhmm(shiftOf(job).start_time)
-  const startAt = kstAt(today, shiftOf(job).start_time)
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간으로 (예전: shiftOf(job))
+  const startText = hhmm(shiftOf(job, null, today).start_time)
+  const startAt = kstAt(today, shiftOf(job, null, today).start_time)
   const serverNow = Date.now()
   const started = phase !== 'live' || today > job.end_date || working + finished > 0 || serverNow >= startAt.getTime()
   const counts = !compact && (phase === 'live' || phase === 'dayOver' || phase === 'lastOver') && (!started ? (
@@ -66,7 +67,7 @@ export default function JobActions({ job, today, working, finished = 0, absent =
       )}
     </p>
   ))
-  const endText = hhmm(shiftOf(job).end_time)
+  const endText = hhmm(shiftOf(job, null, today).end_time) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간으로 (예전: shiftOf(job))
   // '모집 마감'을 한 번 누르면: 마감하면 무엇이 일어나는지 (확정자에게 서명 서류가 감 — 근로계약서는 모집 마감 후 · 사용자 요청 2026-11-24)
   const closeAsk = docsTo > 0 ? `마감하면 확정 ${docsTo}명에게 서류가 가요` : '한 번 더 누르면 모집 마감'
   return (

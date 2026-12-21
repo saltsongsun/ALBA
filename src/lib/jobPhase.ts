@@ -13,13 +13,14 @@ import type { Job } from './types'
  */
 export type JobPhase = 'draft' | 'before' | 'live' | 'dayOver' | 'lastOver' | 'after' | 'done' | 'cancelled'
 
-export function jobPhase(job: Pick<Job, 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'>, today: string, now = new Date()): JobPhase {
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 'day_times' 추가 · 그날 시간으로 끝을 셈 (예전: Pick<Job, 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> · shiftOf(job))
+export function jobPhase(job: Pick<Job, 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times'>, today: string, now = new Date()): JobPhase {
   if (job.status === 'cancelled' || job.status === 'done' || job.status === 'draft') return job.status
   if (today < job.start_date) return 'before'
   if (today > job.end_date) {
     // 밤샘 근무: 마지막 날 근무가 다음 날 새벽에 끝나면 그때까지는 아직 근무 시간
-    return now < scheduledEnd(shiftOf(job), job.end_date) ? 'live' : 'after'
+    return now < scheduledEnd(shiftOf(job, null, job.end_date), job.end_date) ? 'live' : 'after'
   }
-  if (now < scheduledEnd(shiftOf(job), today)) return 'live'
+  if (now < scheduledEnd(shiftOf(job, null, today), today)) return 'live'
   return today === job.end_date ? 'lastOver' : 'dayOver'
 }

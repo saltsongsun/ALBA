@@ -51,6 +51,8 @@ import { AckButton, AckMark, ChangeRows, payShort, type Notice } from '@/compone
 import { parseChanges, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-10 18:35: parseChanges 추가 (예전: signalOf, WAIT_HEAD)
 import WaitNoteLine from '@/components/WaitNoteLine'
 import { workerInCompany } from '@/lib/company'
+import { dayStart, hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 목록 (새 부품)
 
 async function load(id: string) {
   return isUuid(id) ? getJob(id) : null
@@ -255,7 +257,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           .from('applications')
           // ✏️ 정기 개선 2026-12-07 14:35: 장소·회사 이름도 읽음 (같은 날 앞뒤로 이어지는 근무 안내에 씀 · 내 지원만)
           //   예전: .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id)')
-          .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id, location_name, address, company:companies(company_name))')
+          .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status, company_id, location_name, address, company:companies(company_name))') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
           .eq('user_id', user.id)
           .in('status', ['approved', 'applied'])
           .neq('job_id', job.id)
@@ -398,7 +400,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // 하루짜리 근무가 이미 시작했으면 지원 칸에 한 줄 안내 (지원은 받음: 급히 사람을 구하는 경우)
   const startedToday = canApply && job.start_date === job.end_date && job.start_date === kstDate() && Date.now() >= kstAt(job.start_date, job.start_time).getTime()
   // 오늘 3시간 안에 시작하는 근무: 지원 칸에 '곧 시작' 한 줄 (늦지 않게 갈 수 있을 때만 지원하게 — 지각·노쇼 막기)
-  const soonMin = canApply && job.start_date === kstDate() ? Math.ceil((kstAt(job.start_date, job.start_time).getTime() - Date.now()) / 60_000) : 0
+  const soonMin = canApply && job.start_date === kstDate() ? Math.ceil((dayStart(job, job.start_date).getTime() - Date.now()) / 60_000) : 0 // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 첫날 시간 (예전: kstAt(job.start_date, job.start_time))
   const startsSoon = soonMin > 0 && soonMin <= 180
   const path = `/jobs/${job.id}`
   // 전문가 의뢰는 전문가 화면(보라)·말투로, 지원도 가입 유형이 맞아야 (알바 공고는 알바, 전문가 의뢰는 전문가)
@@ -430,21 +432,23 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const timing: { kind: 'soon' | 'started'; bar: string } | null = startsSoon
     ? { kind: 'soon', bar: `${minutesText(soonMin)} 뒤 시작` }
     : startedToday
-      ? { kind: 'started', bar: `${hhmm(job.start_time)}~${hhmm(job.end_time)} 진행 중` }
+      ? { kind: 'started', bar: `${hhmm(jobDay(job, job.start_date).start_time)}~${hhmm(jobDay(job, job.start_date).end_time)} 진행 중` } // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: hhmm(job.start_time)~hhmm(job.end_time))
       : null
   const timingNote = (
     <>
       {startsSoon && (
         <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900" data-soon-note>
           <b className="block font-semibold">
-            {hhmm(job.start_time)} 시작 · {minutesText(soonMin)} 뒤예요
+            {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 첫날 시간 (예전: hhmm(job.start_time)) */}
+            {hhmm(jobDay(job, job.start_date).start_time)} 시작 · {minutesText(soonMin)} 뒤예요
           </b>
           <span className="block">늦지 않게 갈 수 있을 때 지원해 주세요</span>
         </p>
       )}
       {startedToday && (
         <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900" data-started-note>
-          {hhmm(job.start_time)}에 이미 시작한 {expert ? '일정이에요' : '근무예요'}. 지원하면 담당자가 확인한 뒤 알려 드려요.
+          {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 첫날 시간 (예전: hhmm(job.start_time)) */}
+          {hhmm(jobDay(job, job.start_date).start_time)}에 이미 시작한 {expert ? '일정이에요' : '근무예요'}. 지원하면 담당자가 확인한 뒤 알려 드려요.
         </p>
       )}
     </>
@@ -477,7 +481,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // ✏️ 정기 개선 2026-12-04 07:36: 담당자 이름 칸 앞의 '담당'·'담당자'·'현장 담당'만 뺀 이름 (내 근무 오늘 카드와 같은 규칙 · '담당'만 적었으면 빈 이름)
   const mgrName = (job.manager_name ?? '').trim().replace(/^(현장\s*)?담당(자)?(\s+|$)/, '').trim()
   const nextDay = app?.status === 'approved' ? (app.available_dates ?? dates).filter((d) => d >= kstDate()).sort()[0] : undefined
-  const untilMin = nextDay ? Math.round((kstAt(nextDay, job.start_time).getTime() - Date.now()) / 60_000) : null
+  const untilMin = nextDay ? Math.round((dayStart(job, nextDay).getTime() - Date.now()) / 60_000) : null // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: kstAt(nextDay, job.start_time))
   const soonCancel =
     untilMin != null && untilMin <= 24 * 60
       ? {
@@ -489,7 +493,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const confirmSoon = (() => {
     if (app?.status !== 'applied' || ended || job.status === 'cancelled' || workOver(job, job.end_date)) return null
     const day = (app.available_dates ?? dates).filter((d) => d >= kstDate()).sort()[0] ?? kstDate()
-    const startMs = kstAt(day, job.start_time).getTime()
+    const startMs = dayStart(job, day).getTime() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: kstAt(day, job.start_time))
     if (startMs > Date.now() + 24 * 3600_000) return null
     return startMs <= Date.now() ? ('started' as const) : ('soon' as const)
   })()
@@ -728,7 +732,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 하루 약 <LiveNumber value={est.gross} countUp />원
               </p>
               <p className="mt-1 text-xs text-mute">
-                <span className="whitespace-nowrap">{scheduleText(job)} 기준</span> · <span className="whitespace-nowrap">휴게 {est.breakMin}분 제외</span>{' '}
+                {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 '기본' 붙임 (예전: {scheduleText(job)} 기준) */}
+                <span className="whitespace-nowrap">{hasDayTimes(job) ? '기본 ' : ''}{scheduleText(job)} 기준</span> · <span className="whitespace-nowrap">휴게 {est.breakMin}분 제외</span>{' '}
                 <span className="whitespace-nowrap">{minutesText(est.paidMin)} · 세전</span>
                 {expert && (
                   <>
@@ -767,6 +772,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             {scheduleText(job)}
             {/* ✏️ 정기 개선 2026-12-09 21:35: 하루 시간 띠 (위 DayBar) */}
             <DayBar start={job.start_time} end={job.end_time} />
+            {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (위 시간·띠는 기본 시간) — 새로 추가 */}
+            <DayTimesRows job={job} />
           </Row>
           {(job.location_name || job.address) && (
             <Row k="장소" mark={marks['장소']}>

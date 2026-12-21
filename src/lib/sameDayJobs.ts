@@ -19,7 +19,7 @@ export async function sameDayJobs(admin: AdminUser, skip?: string): Promise<DayJ
   try {
     const r = await db()
       .from('jobs')
-      .select('id, company_id, title, start_date, end_date, start_time, end_time, status')
+      .select('id, company_id, title, start_date, end_date, start_time, end_time, day_times, status') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
       .in('company_id', ids)
       .gte('end_date', today)
       .lte('start_date', until)

@@ -40,6 +40,7 @@ import { upcomingWorkDays } from '@/lib/ics' // ✏️ 정기 개선 2026-12-19 
 import HashFlash from '@/components/HashFlash'
 import { won } from '@/lib/format'
 import { answerOvertime, answerShift, confirmComing } from '@/app/actions/worker'
+import { answerOvertimeRaise } from '@/app/actions/worker' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 늘린 연장 답하기 (새로 추가)
 import { AckButton, AckMark, ChangeRows, type Notice } from '@/components/NoticeAck'
 import { calcDay, workingToday, OT_ASK_MIN, scheduledEnd, settle, shiftOf, roundCut } from '@/lib/pay'
 import { pushPublicKey } from '@/lib/push'
@@ -68,6 +69,8 @@ import { companyInitial } from '@/components/CompanyMark'
 import { monthLabel } from '@/lib/docList'
 import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 20:35: 확정된 내 근무끼리 겹치는지
 import { cantHref } from '@/lib/cantLink' // ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무의 '못 가요'는 그날만 빼는 칸으로 (새로 추가)
+import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { DayTimesMark, DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 칩·목록 (새 부품)
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -152,6 +155,50 @@ function OtBar({ job, a, afterMin }: { job: Job; a: Attendance; afterMin: number
         <span className="flex items-center gap-1 whitespace-nowrap" data-ot-bar-out>
           <span aria-hidden className={`size-2 rounded-full ${no ? 'bg-rose-200' : okMin > 0 ? 'bg-amber-500' : 'bg-amber-300'}`} />
           {no ? '빠짐' : '확인 전'} ~{kstTime(w1)}
+        </span>
+      </p>
+    </div>
+  )
+}
+
+/**
+ * ✏️ 사용자 요청 2026-12-21 (급여 수정 1) (새로 추가): 늘려 인정한 연장 막대 — 확인된 연장까지(청록) · 늘린 만큼(주황) · 남은 기록(연한 주황)
+ *   아래 작은 줄: '계산 ~19:24' · '늘림 ~20:00' · 0.25초 자라남 (움직임 줄이기면 없음) · 보여 주기만 (금액·규칙은 그대로)
+ */
+function OtRaiseBar({ job, a, agreedMin, raise }: { job: Job; a: Attendance; agreedMin: number; raise: number }) {
+  const sh = shiftOf(job, a)
+  const p0 = kstAt(a.work_date, sh.start_time).getTime()
+  const p1 = scheduledEnd(sh, a.work_date).getTime()
+  const inRaw = Date.parse(a.adj_in ?? a.clock_in)
+  const w1 = Date.parse((a.adj_out ?? a.clock_out) ?? '')
+  const w0 = job.early_clamp && !a.adj_in && inRaw < p0 ? p0 : inRaw
+  if (!(p1 > p0) || !(w1 > p1) || !(p1 > w0)) return null
+  const pct = (t: number) => ((t - w0) / (w1 - w0)) * 100
+  const okEnd = Math.min(w1, p1 + agreedMin * 60_000)
+  const upEnd = Math.min(w1, p1 + raise * 60_000)
+  const label = `계산된 시간 ${kstTime(w0)}~${kstTime(okEnd)}, 늘려 인정 ${minutesText(raise - agreedMin)} 더 (~${kstTime(upEnd)}), 내 확인 전`
+  return (
+    <div data-ot-raise-bar>
+      <div className="relative flex h-2 overflow-hidden rounded-full bg-bg ring-1 ring-line" role="img" aria-label={label}>
+        <span
+          className="h-full origin-left animate-grow bg-brand-500 [animation-duration:250ms] motion-reduce:animate-none"
+          style={{ width: `${pct(okEnd).toFixed(2)}%` }}
+        />
+        <span
+          className="h-full origin-left animate-grow bg-amber-500 [animation-delay:120ms] [animation-duration:250ms] motion-reduce:animate-none"
+          style={{ width: `${(pct(upEnd) - pct(okEnd)).toFixed(2)}%` }}
+          data-ot-raise-bar-up
+        />
+        <span className="h-full flex-1 bg-amber-300/50" />
+      </div>
+      <p className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-[11px] text-mute tabular-nums">
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <span aria-hidden className="size-2 rounded-full bg-brand-500" />
+          계산 {kstTime(w0)}~{kstTime(okEnd)}
+        </span>
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <span aria-hidden className="size-2 rounded-full bg-amber-500" />
+          늘림 ~{kstTime(upEnd)} · 내 확인 전
         </span>
       </p>
     </div>
@@ -292,7 +339,7 @@ export default async function MePage(props: PageProps<'/me'>) {
   const todayShift = (job: Job, att?: Attendance | null) => {
     if (att?.sched_start && att.sched_end) return shiftOf(job, att)
     const c = shifts.find((x) => x.job_id === job.id && x.status === 'agreed' && x.work_date === today)
-    return c ? { start_time: c.start_time, end_time: c.end_time } : shiftOf(job)
+    return c ? { start_time: c.start_time, end_time: c.end_time } : shiftOf(job, null, today) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: shiftOf(job))
   }
   // '일찍 누른 출근은 시작 시각부터 인정' 공고에 시작 시각 전에 근무를 시작했으면: 급여를 세기 시작하는 시각 (담당자가 시작을 고쳤으면 그 시각대로라 안내 안 함)
   const paidFromOf = (job: Job, att: Attendance) => {
@@ -748,7 +795,13 @@ export default async function MePage(props: PageProps<'/me'>) {
       if (!job) return null
       const d = calcDay(job, a)
       const recentReject = a.ot_status === 'rejected' && a.ot_by === 'admin' && a.work_date >= weekAgo
-      return d.afterMin >= OT_ASK_MIN && (d.otOpen || recentReject) ? { a, job, afterMin: d.afterMin } : null
+      // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 담당자가 확인된 연장을 늘려 인정했으면(ot_raise_minutes) 그 줄도 — 내가 '맞아요'를 눌러야 급여에 들어감
+      //   예전: return d.afterMin >= OT_ASK_MIN && (d.otOpen || recentReject) ? { a, job, afterMin: d.afterMin } : null
+      const raise = a.ot_status === 'agreed' && a.ot_raise_minutes != null ? Math.min(a.ot_raise_minutes, d.afterMin) : 0
+      const raiseWait = raise > d.agreedOtMin
+      return d.afterMin >= OT_ASK_MIN && (d.otOpen || recentReject || raiseWait)
+        ? { a, job, afterMin: d.afterMin, raise: raiseWait ? raise : 0, agreedMin: d.agreedOtMin }
+        : null
     })
     .filter((x) => x !== null)
   // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 연장 확인 카드 — 내가 일한 회사가 두 곳 이상이면 줄마다 어느 회사 근무인지 (짧은 이름 · 한 회사면 예전 그대로)
@@ -882,7 +935,8 @@ export default async function MePage(props: PageProps<'/me'>) {
   // 곧 시작(하루 안)인데 아직 확정 전이면: 그 줄에서 바로 담당자에게 문의 (확정된 줄 알고 가거나, 안 된 줄 알고 안 가는 일을 막음)
   // 마지막 날 근무 시간까지 끝났는데 확정되지 않은 지원 (오늘 끝난 행사 · 밤을 넘기는 근무는 끝 시각이 다음 날):
   // '지원완료'로 계속 기다리지 않게 '행사가 끝나 확정되지 않았어요' · 맨 위로 올리지 않고 아래로
-  const endMsOf = (a: AppWithJob) => kstAt(a.job.end_date, a.job.end_time).getTime() + (a.job.end_time <= a.job.start_time ? 86_400_000 : 0)
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 마지막 날 시간으로 (예전: kstAt(a.job.end_date, a.job.end_time) + 밤샘이면 하루)
+  const endMsOf = (a: AppWithJob) => scheduledEnd(a.job, a.job.end_date).getTime()
   const lapsedApp = (a: AppWithJob) => a.job.status !== 'cancelled' && Date.now() >= endMsOf(a)
   const waitingLive = waiting.filter((a) => !lapsedApp(a))
   const waitingRows = [...waitingLive, ...waiting.filter(lapsedApp)]
@@ -895,7 +949,7 @@ export default async function MePage(props: PageProps<'/me'>) {
     .sort((x, y) => x.job.start_time.localeCompare(y.job.start_time))[0]
   const waitTodayStart = waitTodayApp?.job.start_time.slice(0, 5)
   // 그 근무가 이미 시작했으면 '시작했어요' (위 칸의 '시작했는데 아직 확정 전이에요'와 같은 때) — 정기 개선 2026-11-21 15:35
-  const waitTodayStarted = !!waitTodayApp && Date.now() >= kstAt(today, waitTodayApp.job.start_time).getTime()
+  const waitTodayStarted = !!waitTodayApp && Date.now() >= dayStart(waitTodayApp.job, today).getTime() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, …start_time))
   // 이번 주 칸: 확정이 없는 날에 지원하고 기다리는 근무가 있으면 점선 (같은 날 또 지원하기 전에 한눈에 · 누르면 그 대기 카드로)
   const weekWait = week.map((d, i) => (weekWork[i].length ? [] : waitingLive.filter((a) => workDays(a).includes(d))))
   const weekWaitCount = weekWait.filter((w) => w.length > 0).length
@@ -980,7 +1034,7 @@ export default async function MePage(props: PageProps<'/me'>) {
       <div className="stagger space-y-2">
         {waitingRows.map((a, i) => {
           const day = (a.available_dates ?? []).filter((d) => d >= today).sort()[0] ?? (a.job.start_date >= today ? a.job.start_date : today)
-          const startMs = kstAt(day, a.job.start_time).getTime()
+          const startMs = dayStart(a.job, day).getTime() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: kstAt(day, a.job.start_time))
           // 마지막 날 근무 시간까지 끝났으면 물어볼 것이 없음
           const lapsed = lapsedApp(a)
           const soon = a.job.status !== 'cancelled' && startMs <= soonMs && !lapsed
@@ -1447,19 +1501,22 @@ export default async function MePage(props: PageProps<'/me'>) {
 
       {/* 계약 종료 시각 이후로 기록된 근무: 서로 확인해야 급여에 들어감 */}
       {/* ✏️ 정기 개선 2026-12-14 22:35: id="ot-confirm" — 홈 인사 줄 '연장 확인 n건'·담당자 알림(다시 알리기)에서 바로 이 카드로 · 담당자가 인정한 줄을 번쩍여 어디를 누를지 보이게 (예전: id 없음 · 알림은 내 근무 맨 위로) */}
-      {otItems.length > 0 && <HashFlash id="ot-confirm" pick="[data-ot-item='admin']" />}
+      {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 늘린 연장 줄(raise)도 번쩍 (예전: pick="[data-ot-item='admin']") */}
+      {otItems.length > 0 && <HashFlash id="ot-confirm" pick="[data-ot-item='admin'], [data-ot-item='raise']" />}
       {otItems.length > 0 && (
         <section id="ot-confirm" className="card animate-pop scroll-mt-20 space-y-3 bg-amber-50/50 ring-amber-200/70" data-ot-card>
           <div>
             <h2 className="font-bold">⏱ 계약 시간 이후 근무 확인</h2>
             <p className="text-sm text-sub">계약 종료 시각 이후 시간은 담당자와 서로 확인한 뒤에만 급여에 들어가요.</p>
           </div>
-          {otItems.map(({ a, job, afterMin }) => (
+          {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1): raise·agreedMin 추가 (예전: {otItems.map(({ a, job, afterMin }) => () */}
+          {otItems.map(({ a, job, afterMin, raise, agreedMin }) => (
             // ✏️ 정기 개선 2026-12-14 22:35: data-ot-item — 이 줄이 지금 누구 차례인지 (ask 내가 고를 차례 · admin 담당자가 인정해 내 확인 차례 · wait 담당자 확인 기다림 · no 인정 안 됨) — 예전: 속성 없음
             <div
               key={a.id}
               className="space-y-2 rounded-xl bg-white p-3.5 text-sm"
-              data-ot-item={!a.ot_status ? 'ask' : a.ot_status === 'pending' ? (a.ot_by === 'admin' ? 'admin' : 'wait') : 'no'}
+              // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 'raise' 담당자가 늘려 인정해 내 확인 차례 (예전: 맨 앞 raise > 0 ? 'raise' : 없음)
+              data-ot-item={raise > 0 ? 'raise' : !a.ot_status ? 'ask' : a.ot_status === 'pending' ? (a.ot_by === 'admin' ? 'admin' : 'wait') : 'no'}
             >
               {/* ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 여러 회사에서 일했으면 어느 회사 근무인지 (첫 글자 표시 + 짧은 이름 · 법인 표시는 1px 안쪽) */}
               {otCoMany && job.company?.company_name && (
@@ -1470,6 +1527,34 @@ export default async function MePage(props: PageProps<'/me'>) {
               <p className="font-semibold">
                 {fmtDate(a.work_date)} · {job.title}
               </p>
+              {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 늘려 인정한 줄은 '지금은 확인된 연장까지 계산' + 늘린 만큼 막대 + 맞아요/예전대로 (새로 추가 · 아래 예전 줄은 그대로) */}
+              {raise > 0 ? (
+                <>
+                  <p className="text-sub">
+                    계약 종료 {hhmm(shiftOf(job, a).end_time)} 이후 <b className="text-ink">{minutesText(afterMin)}</b>이 기록됐어요. 지금은 확인된 연장{' '}
+                    {minutesText(agreedMin)}까지 계산돼 있어요.
+                  </p>
+                  <OtRaiseBar job={job} a={a} agreedMin={agreedMin} raise={raise} />
+                  <div className="space-y-2" data-ot-raise>
+                    <p className="font-semibold text-brand-700">
+                      담당자가 연장을 {minutesText(agreedMin)}에서 {minutesText(raise)}으로 늘려 인정했어요. 맞으면 확인을 눌러 주세요.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <form action={answerOvertimeRaise.bind(null, a.id, 'accept')}>
+                        <SubmitButton className="btn-primary btn-sm" pendingText="확인 중…" track="늘린 연장 확인">
+                          맞아요, 확인
+                        </SubmitButton>
+                      </form>
+                      <form action={answerOvertimeRaise.bind(null, a.id, 'decline')}>
+                        <SubmitButton className="btn-gray btn-sm" pendingText="처리 중…" track="늘린 연장 예전대로">
+                          아니요, 예전대로
+                        </SubmitButton>
+                      </form>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
               <p className="text-sub">
                 계약 종료 {hhmm(shiftOf(job, a).end_time)} 이후 <b className="text-ink">{minutesText(afterMin)}</b>이 더 기록됐어요. 지금은{' '}
                 {hhmm(shiftOf(job, a).end_time)}까지만 계산돼 있어요.
@@ -1513,6 +1598,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                     문의하기
                   </Link>
                 </p>
+              )}
+                </>
               )}
             </div>
           ))}
@@ -1795,6 +1882,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                 {fmtDateRange(nextApp.job.start_date, nextApp.job.end_date)} {scheduleText(nextApp.job)}
                 {nextApp.job.location_name && ` · ${nextApp.job.location_name}`}
               </p>
+              {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (새로 추가) */}
+              <DayTimesRows job={nextApp.job} />
               {/* ✏️ 정기 개선 2026-12-17 10:35: '내 근무일'을 날짜 칩으로 (지난 날 흐리게 · 다음 근무일 굵은 테두리 · 남은 날 수 · 토 하늘 · 일 빨강 · 0.25초 차례로 톡)
                   예전: {nextApp.available_dates && <p className="text-sm font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {nextApp.available_dates.map(fmtDate).join(' · ')}</p>} */}
               {nextApp.available_dates && <MyDays days={nextApp.available_dates} today={today} big />}
@@ -1918,8 +2007,10 @@ export default async function MePage(props: PageProps<'/me'>) {
                         //    예전: 공고 시간과 다르면 늘 '(변경 동의)', 같으면 공고 시간 그대로
                         const asked = askShifts.find((c) => c.job_id === job.id && askCoversToday(c))
                         const agreed = shifts.find((c) => c.job_id === job.id && c.status === 'agreed' && askCoversToday(c) && hhmm(c.start_time) === hhmm(t.start_time) && hhmm(c.end_time) === hhmm(t.end_time))
-                        const differs = hhmm(t.start_time) !== hhmm(job.start_time) || hhmm(t.end_time) !== hhmm(job.end_time)
-                        if (asked) return differs ? `${hhmm(t.start_time)} ~ ${hhmm(t.end_time)}` : scheduleText(job)
+                        // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 공고의 오늘 시간과 비교·표시 (예전: job.start_time·job.end_time · scheduleText(job))
+                        const base = { ...job, ...jobDay(job, today) }
+                        const differs = hhmm(t.start_time) !== hhmm(base.start_time) || hhmm(t.end_time) !== hhmm(base.end_time)
+                        if (asked) return differs ? `${hhmm(t.start_time)} ~ ${hhmm(t.end_time)}` : scheduleText(base)
                         const fresh = !!agreed?.answered_at && Date.now() - Date.parse(agreed.answered_at) < 10 * 60_000
                         return differs || agreed ? (
                           <b className={`text-brand-700 ${fresh ? 'rounded bg-emerald-50 px-1' : ''}`}>
@@ -1931,7 +2022,7 @@ export default async function MePage(props: PageProps<'/me'>) {
                             )}
                           </b>
                         ) : (
-                          scheduleText(job)
+                          scheduleText(base) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: scheduleText(job))
                         )
                       })()}
                       {job.location_name && ` · ${job.location_name}`}
@@ -2497,10 +2588,11 @@ export default async function MePage(props: PageProps<'/me'>) {
                       jobId={job.id}
                       sent={lateSent.get(job.id) ?? null}
                       seen={seenOf(job.company_id, lateMeta.get(job.id))}
-                      startAt={kstAt(today, job.start_time).toISOString()}
-                      started={Date.now() > kstAt(today, job.start_time).getTime()}
+                      // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, job.start_time))
+                      startAt={dayStart(job, today).toISOString()}
+                      started={Date.now() > dayStart(job, today).getTime()}
                       // 시작 뒤에 확정된 사람: 확정 알림이 '도착 시간 알리기'를 가리키므로 눈에 띄게
-                      stress={!!a.decided_at && Date.parse(a.decided_at) > kstAt(today, job.start_time).getTime()}
+                      stress={!!a.decided_at && Date.parse(a.decided_at) > dayStart(job, today).getTime()}
                     />
                   )}
                   {/* ✏️ 사용자 요청 2026-12-13 (2) "첫날은 왔는데 둘째날에는 아파서 못온경우도": 출근 전 · 오늘이 내 근무일 → '아파서·다쳐서 오늘 못 가요' 접힌 칸 (새로 추가)
@@ -2597,6 +2689,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                   <CompanyName job={a.job} />
                   <p className="text-sm text-sub">
                     {fmtDateRange(a.job.start_date, a.job.end_date)} {scheduleText(a.job)}
+                    {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}
+                    <DayTimesMark job={a.job} className="ml-1" />
                   </p>
                   {/* ✏️ 정기 개선 2026-12-17 10:35: '내 근무일'을 날짜 칩으로 (위 '다음 근무' 카드와 같은 모양)
                       예전: {a.available_dates && <p className="mt-0.5 text-xs font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {a.available_dates.map(fmtDate).join(' · ')}</p>} */}

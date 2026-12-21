@@ -8,6 +8,7 @@ import { estimateDay, workOver } from '@/lib/pay'
 import { fmtDate, fmtDateRange, kstAt, kstDate, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-07 17:35: minutesText 추가 (예전: fmtDateRange, kstAt, kstDate) · ✏️ 2026-12-14 07:35: fmtDate 추가
 import type { Job } from '@/lib/types'
 import { CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 + 부르는 이름 (예전: 없음)
+import { DayTimesMark } from './DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
 
 export function wageBadge(job: Job): string {
   return job.pay_type === 'daily' ? `일급 ${won(job.daily_wage)}` : `시급 ${won(job.hourly_wage)}`
@@ -189,6 +190,8 @@ export default function JobCard({
       )}
       <p className="mt-1 text-sm text-sub">
         {fmtDateRange(job.start_date, job.end_date)} {scheduleText(job)}
+        {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}
+        <DayTimesMark job={job} className="ml-1" />
         {job.location_name && <span className="text-mute"> · {job.location_name}</span>}
       </p>
       <div className="mt-3 flex items-end justify-between gap-3">

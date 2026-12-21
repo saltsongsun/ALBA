@@ -52,7 +52,7 @@ export async function approvedClashes(
     (part, a, b) => {
       let q = db()
         .from('applications')
-        .select('id, user_id, company_id, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id)')
+        .select('id, user_id, company_id, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status, company_id)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
         .in('user_id', part)
         .eq('status', 'approved')
         .neq('job_id', job.id)

@@ -63,7 +63,7 @@ export async function playStats(userId: string): Promise<PlayStats> {
   const jobIds = [...new Set(atts.map((a) => a.job_id))]
   const starts = new Map<string, string>()
   for (let i = 0; i < jobIds.length; i += 200) {
-    const { data } = await db().from('jobs').select('id, start_time').in('id', jobIds.slice(i, i + 200))
+    const { data } = await db().from('jobs').select('id, start_time, day_times').in('id', jobIds.slice(i, i + 200)) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     for (const j of (data ?? []) as { id: string; start_time: string }[]) starts.set(j.id, j.start_time)
   }
   const facts = atts.map((a) => {

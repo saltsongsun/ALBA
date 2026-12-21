@@ -25,6 +25,7 @@ import CalendarLink from '@/components/CalendarLink'
 import { adminCalendarJobs } from '@/lib/adminCalendar'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 '내 다른 회사 · 행사' (오늘·내일 · 숫자만 · 줄 누르면 그 회사 공고로)
 import OtherCoJobs from './OtherCoJobs'
+import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
 
 export const metadata: Metadata = { title: '공고' }
 
@@ -254,6 +255,8 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
               </p>
               <p className="mt-0.5 text-sm text-sub">
                 {fmtDateRange(j.start_date, j.end_date)} {scheduleText(j)}
+                {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}
+                <DayTimesMark job={j} className="ml-1" />
                 {/* 장소로 찾았을 때만 장소도 (왜 나왔는지 보이게) */}
                 {term && j.location_name && !hit({ title: j.title, event_name: j.event_name, location_name: null }) && (
                   <>
@@ -329,6 +332,8 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                 <td className="whitespace-nowrap">
                   {fmtDateRange(j.start_date, j.end_date)}
                   <div className="text-xs text-mute">{scheduleText(j)}</div>
+                  {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}
+                  <DayTimesMark job={j} className="mt-0.5" />
                 </td>
                 <td className="whitespace-nowrap">
                   <b>{counts[j.id] ?? 0}</b>

@@ -1,4 +1,4 @@
-import type { Attendance, Job } from './types'
+import type { Attendance, DayTimes, Job } from './types' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): DayTimes 추가
 import { dateList, kstAt, nightMinutes } from './time'
 
 export const MIN_WAGE_2026 = 10_320
@@ -25,6 +25,7 @@ export type PayRule = Pick<
   | 'early_clamp'
   | 'start_time'
   | 'end_time'
+  | 'day_times' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 (없어도 됨 · 새로 추가)
   | 'premium_enabled'
   | 'allowance'
   | 'tax_type'
@@ -44,9 +45,45 @@ export type AttendanceTimes = Pick<
   weekly_pay?: number
 }
 
+/** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 시간을 가진 공고(또는 시간 묶음) — 날짜별 시간은 있어도 되고 없어도 됨 (새로 추가) */
+export type TimeRule = Pick<Job, 'start_time' | 'end_time'> & { day_times?: DayTimes | null }
+
+/**
+ * ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 공고에 적힌 그날의 시작·종료 (그날 시간을 따로 적었으면 그 시간, 아니면 기본 시간) — 새로 추가
+ * 날짜를 모르면 기본 시간
+ */
+export function jobDay(rule: TimeRule, date?: string | null): { start_time: string; end_time: string } {
+  const d = date ? rule.day_times?.[date] : undefined
+  return d && d.start && d.end ? { start_time: d.start, end_time: d.end } : { start_time: rule.start_time, end_time: rule.end_time }
+}
+
+/** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜를 따로 적은 날이 있는지 (새로 추가) */
+export function hasDayTimes(rule: { day_times?: DayTimes | null }): boolean {
+  return !!rule.day_times && Object.keys(rule.day_times).length > 0
+}
+
+/** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 공고 시작 시각 (새로 추가 · 예전 kstAt(날짜, job.start_time) 자리에 씀) */
+export function dayStart(rule: Pick<Job, 'start_time'> & { day_times?: DayTimes | null }, date: string): Date {
+  return kstAt(date, dayStartTime(rule, date))
+}
+
+/** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 공고 시작 시각 글자 (종료 시각을 읽지 않은 곳용 · 새로 추가) */
+export function dayStartTime(rule: Pick<Job, 'start_time'> & { day_times?: DayTimes | null }, date: string): string {
+  const d = rule.day_times?.[date]
+  return d && d.start && d.end ? d.start : rule.start_time
+}
+
 /** 그날 이 근무자에게 적용하는 시작·종료 (근무시간 변경에 동의했으면 그 시간, 아니면 공고 시간) */
-export function shiftOf(rule: Pick<Job, 'start_time' | 'end_time'>, a?: Pick<AttendanceTimes, 'sched_start' | 'sched_end'> | null) {
-  return { start_time: a?.sched_start ?? rule.start_time, end_time: a?.sched_end ?? rule.end_time }
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 공고 시간은 그날 시간으로 (기록의 work_date 또는 date) — 근무시간 변경 동의(sched_*)는 예전처럼 맨 앞
+//   예전: shiftOf(rule: Pick<Job, 'start_time' | 'end_time'>, a?: Pick<AttendanceTimes, 'sched_start' | 'sched_end'> | null)
+//         { start_time: a?.sched_start ?? rule.start_time, end_time: a?.sched_end ?? rule.end_time }
+export function shiftOf(
+  rule: TimeRule,
+  a?: (Pick<AttendanceTimes, 'sched_start' | 'sched_end'> & { work_date?: string | null }) | null,
+  date?: string | null,
+) {
+  const base = jobDay(rule, date ?? a?.work_date)
+  return { start_time: a?.sched_start ?? base.start_time, end_time: a?.sched_end ?? base.end_time }
 }
 
 export type DayPay = {
@@ -105,14 +142,17 @@ export function legalBreak(spanMin: number): number {
 }
 
 /** 그날의 계약 종료 시각 (종료가 시작보다 이르면 다음날) */
-export function scheduledEnd(rule: Pick<Job, 'start_time' | 'end_time'>, workDate: string): Date {
-  const start = kstAt(workDate, rule.start_time)
-  const end = kstAt(workDate, rule.end_time)
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 공고를 그대로 넘기면 그날 시간으로 (예전: rule.start_time·rule.end_time 그대로)
+export function scheduledEnd(rule: TimeRule, workDate: string): Date {
+  const day = jobDay(rule, workDate)
+  const start = kstAt(workDate, day.start_time)
+  const end = kstAt(workDate, day.end_time)
   return end <= start ? new Date(end.getTime() + 86_400_000) : end
 }
 
 /** 마지막 날 근무 시간까지 지났는지 (오늘 끝난 근무엔 더 지원받지 않게 · 밤샘 근무는 다음 날 끝나는 시각 기준) */
-export function workOver(rule: Pick<Job, 'start_time' | 'end_time'>, lastDate: string, now = Date.now()): boolean {
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간으로 (scheduledEnd가 날짜별 시간을 봄 · 예전 타입: Pick<Job, 'start_time' | 'end_time'>)
+export function workOver(rule: TimeRule, lastDate: string, now = Date.now()): boolean {
   return now >= scheduledEnd(rule, lastDate).getTime()
 }
 
@@ -121,7 +161,7 @@ export function workOver(rule: Pick<Job, 'start_time' | 'end_time'>, lastDate: s
  * 지금 확정하면 바로 와야 해서 알림만 믿지 말고 전화로 확인해야 함 (확정은 한 번 더 묻는 데 씀)
  */
 export function startedTodayOnly(
-  job: Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time'>,
+  job: Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { day_times?: DayTimes | null }, // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times 받음
   dates: string[] | null,
   today: string,
   now = Date.now(),
@@ -131,7 +171,8 @@ export function startedTodayOnly(
   const mine = dates?.length ? dates.filter((d) => all.includes(d)) : []
   const left = (mine.length ? mine : all).filter((d) => d >= today)
   if (left.length !== 1 || left[0] !== today) return false
-  return now >= kstAt(today, job.start_time).getTime() && !workOver(job, today, now)
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시작 시각 · 예전: kstAt(today, job.start_time)
+  return now >= dayStart(job, today).getTime() && !workOver(job, today, now)
 }
 
 export function effectiveTimes(a: Pick<Attendance, 'clock_in' | 'clock_out' | 'adj_in' | 'adj_out'>) {
@@ -141,7 +182,9 @@ export function effectiveTimes(a: Pick<Attendance, 'clock_in' | 'clock_out' | 'a
 
 export function calcDay(base: PayRule, a: AttendanceTimes): DayPay {
   // 근무시간 변경에 동의한 날은 그 시작·종료 시각으로 계산 (퇴근 시간 연장 등)
-  const rule = { ...base, ...shiftOf(base, a) }
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간(shiftOf)을 이미 넣었으니 day_times는 비움 (scheduledEnd가 다시 덮어쓰지 않게)
+  //   예전: const rule = { ...base, ...shiftOf(base, a) }
+  const rule = { ...base, ...shiftOf(base, a), day_times: null }
   const times = effectiveTimes(a)
   let end = times.end
   let start = times.start
@@ -296,11 +339,12 @@ export function settle(rule: PayRule, days: DayPay[]): Settlement {
 }
 
 /** 공고에 적힌 근무시간대로 일했을 때의 하루 예상 지급액 */
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 예상은 기본 시간 하루로 (날짜별 시간은 빼고 계산 · 예전: calcDay(job, …))
 export function estimateDay(job: PayRule & Pick<Job, 'start_date' | 'start_time' | 'end_time'>): DayPay {
   const start = kstAt(job.start_date, job.start_time)
   let end = kstAt(job.start_date, job.end_time)
   if (end <= start) end = new Date(end.getTime() + 24 * 3600_000)
-  return calcDay(job, {
+  return calcDay({ ...job, day_times: null }, {
     work_date: job.start_date,
     clock_in: start.toISOString(),
     clock_out: end.toISOString(),

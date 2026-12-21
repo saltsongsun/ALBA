@@ -3,6 +3,7 @@ import { phoneFmt, won } from './format'
 import { headcountTbd, shows } from './jobFields'
 import { breakDescription, taxDescription } from './pay'
 import { fmtDateLong, fmtDateRange, hhmm, kstDate } from './time'
+import { dayTimesText } from './dayTimes' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
 
 export type DocPerson = {
   name: string
@@ -19,6 +20,12 @@ export function wageText(job: Job): string {
 export function scheduleText(job: Job): string {
   const overnight = job.end_time <= job.start_time
   return `${hhmm(job.start_time)} ~ ${overnight ? '다음날 ' : ''}${hhmm(job.end_time)}`
+}
+
+/** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 ' (단, 12/25(목) 10:00 ~ 15:00, …)' — 없으면 '' (새로 추가) */
+export function dayTimesNote(job: Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times'>): string {
+  const text = dayTimesText(job)
+  return text ? ` (단, ${text})` : ''
 }
 
 export function buildDocVars(
@@ -45,7 +52,8 @@ export function buildDocVars(
     업무내용: job.task || '행사 운영 보조',
     근무장소: place || '공고 참조',
     근무기간: `${fmtDateLong(job.start_date)}${job.end_date !== job.start_date ? ` ~ ${fmtDateLong(job.end_date)}` : ''}`,
-    근무시간: scheduleText(job),
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 다른 시간도 계약서에 적음 · 예전: 근무시간: scheduleText(job),
+    근무시간: scheduleText(job) + dayTimesNote(job),
     휴게시간: breakDescription(job),
     임금: wageText(job),
     용역대금: wageText(job).replace(/^시급/, '시간당').replace(/^일급/, '1일'),
@@ -67,8 +75,9 @@ export function renderTemplate(body: string, vars: Record<string, string>): stri
   return body.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (m, key: string) => (key in vars ? String(vars[key]).replace(/[\r\n\t]+/g, ' ') : m))
 }
 
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 짧게 ' (날짜마다 시간 다름)' (알림·공유 글이 길어지지 않게 · 예전엔 기본 시간만)
 export function scheduleSummary(job: Job): string {
-  return `${fmtDateRange(job.start_date, job.end_date)} ${scheduleText(job)}`
+  return `${fmtDateRange(job.start_date, job.end_date)} ${scheduleText(job)}${dayTimesText(job) ? ' (날짜마다 시간 다름)' : ''}`
 }
 
 /** 단톡방에 붙여넣을 모집 문구 */
@@ -81,6 +90,8 @@ export function recruitText(job: Job, url: string, companyName: string): string 
     `■ ${job.title}`,
     job.event_name ? `■ 행사: ${job.event_name}` : null,
     `■ 일정: ${scheduleSummary(job)}`,
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 모집 글에는 다른 날 시간을 한 줄로 (없으면 줄 없음 · 새로 추가)
+    dayTimesText(job) ? `■ 날짜별 시간: ${dayTimesText(job)}` : null,
     job.location_name ? `■ 장소: ${job.location_name}` : null,
     `■ 급여: ${pay}${job.allowance > 0 ? ` + ${job.allowance_label || '수당'} ${won(job.allowance)}` : ''}`,
     shows(job, 'headcount') ? `■ 인원: ${headcountTbd(job) ? '미정' : `${job.headcount}명`}` : null,

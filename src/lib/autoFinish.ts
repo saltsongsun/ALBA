@@ -22,7 +22,7 @@ type FinishJob = Pick<Job, 'id' | 'title' | 'status' | 'company_id' | 'end_date'
  * 반환: 이번에 종료했으면 true
  */
 export async function finishIfAllOut(jobId: string, workDate: string): Promise<boolean> {
-  const { data: j } = await db().from('jobs').select('id, title, status, company_id, end_date, start_time, end_time, pay_day').eq('id', jobId).maybeSingle()
+  const { data: j } = await db().from('jobs').select('id, title, status, company_id, end_date, start_time, end_time, day_times, pay_day').eq('id', jobId).maybeSingle() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
   const job = j as FinishJob | null
   if (!job || !['open', 'closed'].includes(job.status) || workDate !== job.end_date) return false
   const [{ data: atts }, { data: apps }] = await Promise.all([
@@ -34,7 +34,7 @@ export async function finishIfAllOut(jobId: string, workDate: string): Promise<b
   const came = new Set(rows.map((a) => a.user_id))
   const due = ((apps ?? []) as { user_id: string; available_dates: string[] | null }[]).filter((a) => !a.available_dates || a.available_dates.includes(workDate))
   const missing = due.filter((a) => !came.has(a.user_id)).length
-  if (missing > 0 && Date.now() < scheduledEnd(shiftOf(job), workDate).getTime()) return false
+  if (missing > 0 && Date.now() < scheduledEnd(shiftOf(job, null, workDate), workDate).getTime()) return false // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: shiftOf(job))
 
   // 동시에 두 사람이 마지막으로 퇴근해도 한 번만 (상태가 그대로일 때만 바꿈)
   const { data: changed } = await db().from('jobs').update({ status: 'done' }).eq('id', jobId).in('status', ['open', 'closed']).select('id')

@@ -56,8 +56,9 @@ export type WeekAtt = {
 
 /** 그날 예정대로 일했을 때의 하루 지급액 (예상 인건비용 · 연장·야간 가산·수당 포함) */
 export function plannedPay(job: PayRule, date: string, att?: Pick<WeekAtt, 'sched_start' | 'sched_end'> | null) {
-  const shift = shiftOf(job, att)
-  return calcDay({ ...job, ...shift, early_clamp: false }, {
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간으로 · 고른 시간이 다시 덮이지 않게 day_times: null (예전: shiftOf(job, att) · { ...job, ...shift, early_clamp: false })
+  const shift = shiftOf(job, att, date)
+  return calcDay({ ...job, ...shift, day_times: null, early_clamp: false }, {
     work_date: date,
     clock_in: kstAt(date, shift.start_time).toISOString(),
     clock_out: scheduledEnd(shift, date).toISOString(),
@@ -71,10 +72,11 @@ export function plannedPay(job: PayRule, date: string, att?: Pick<WeekAtt, 'sche
 
 /** 그날 소정근로 (공고·변경된 시작~종료에서 휴게를 뺀 인정 시간, 하루 8시간까지) · 그날 시급(일급은 환산) */
 function plannedDay(job: WeekJob, date: string, att?: Pick<WeekAtt, 'sched_start' | 'sched_end'> | null) {
-  const shift = shiftOf(job, att)
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간으로 · 고른 시간이 다시 덮이지 않게 day_times: null (예전: shiftOf(job, att) · { ...job, ...shift, early_clamp: false })
+  const shift = shiftOf(job, att, date)
   const start = kstAt(date, shift.start_time)
   const end = scheduledEnd(shift, date)
-  const d = calcDay({ ...job, ...shift, early_clamp: false }, {
+  const d = calcDay({ ...job, ...shift, day_times: null, early_clamp: false }, {
     work_date: date,
     clock_in: start.toISOString(),
     clock_out: end.toISOString(),

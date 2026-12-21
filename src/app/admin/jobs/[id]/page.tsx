@@ -51,6 +51,8 @@ import { memberViewers, viewStats } from '@/lib/views'
 import DayTrack from '@/components/DayTrack'
 import { scheduledEnd } from '@/lib/pay'
 import { hhmm, kstAt } from '@/lib/time'
+import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 목록 (새 부품)
 
 export const metadata: Metadata = { title: '공고 관리' }
 
@@ -367,14 +369,18 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
             {fmtDateRange(job.start_date, job.end_date)} {scheduleText(job)}
             {job.location_name && ` · ${job.location_name}`}
           </p>
+          {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (위 시간은 기본 시간) — 새로 추가 */}
+          <DayTimesRows job={job} className="max-w-md" />
           {/* ✏️ 정기 개선 2026-12-20 08:35 — 새로 추가: 오늘이 근무 날이고 근무가 시작한 뒤에만 시간 막대 (09:00 ─ 지금 점 ─ '종료까지 n시간 n분 · 18:00' / 끝나면 '18:00 끝')
               공고 기본 시간 기준 (사람마다 바꾼 시간은 출퇴근 탭에서) · 30초마다 점이 움직임 · 처음 0.25초 차오름 · 움직임 줄이기면 없음 · 취소·임시 저장 공고엔 없음 (예전: 날짜·시간 글자만) */}
-          {dates.includes(today) && job.status !== 'cancelled' && job.status !== 'draft' && kstAt(today, job.start_time).getTime() <= Date.now() && (
+          {dates.includes(today) && job.status !== 'cancelled' && job.status !== 'draft' && dayStart(job, today).getTime() <= Date.now() && (
             <DayTrack
-              startAt={kstAt(today, job.start_time).toISOString()}
+              // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, job.start_time))
+              startAt={dayStart(job, today).toISOString()}
               endAt={scheduledEnd(job, today).toISOString()}
-              start={hhmm(job.start_time)}
-              end={hhmm(job.end_time)}
+              // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: hhmm(job.start_time) · hhmm(job.end_time))
+              start={hhmm(jobDay(job, today).start_time)}
+              end={hhmm(jobDay(job, today).end_time)}
               serverNow={Date.now()}
               className="mt-2"
             />

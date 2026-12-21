@@ -16,7 +16,7 @@ export async function todayCrew(companyId: string, today: string): Promise<Crew>
       ((
         await db()
           .from('jobs')
-          .select('id, title, start_date, end_date, start_time, end_time, status, company_id')
+          .select('id, title, start_date, end_date, start_time, end_time, day_times, status, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
           .eq('company_id', companyId)
           .lte('start_date', today)
           .gte('end_date', today)

@@ -44,6 +44,7 @@ import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️
 import { smsHead, won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { WAIT_HEAD } from '@/lib/signals'
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 /** 지원 상태 바꾸기 버튼 (휴대폰 카드는 넓게, 표는 작게) */
 /** full: 모집 인원이 다 찼으면 확정할 때 한 번 더 물어봄 (초과 확정 실수 막기) */
@@ -248,7 +249,7 @@ export default async function AppsTab({
         allByIds<OtherApp>(ids, (part, a, b) =>
           db()
             .from('applications')
-            .select('id, user_id, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status)')
+            .select('id, user_id, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
             .eq('company_id', job.company_id)
             .in('user_id', part)
             .eq('status', 'approved')
@@ -561,7 +562,8 @@ export default async function AppsTab({
         <Clash uid={a.user_id} />
         {startedNow(a) && (
           <p className="mt-1 truncate rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200" data-app-started>
-            ⏰ 오늘 {hhmm(job.start_time)}에 이미 시작했어요 · 확정 전에 전화로 확인
+            {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: hhmm(job.start_time)) */}
+            ⏰ 오늘 {hhmm(jobDay(job, kstDate()).start_time)}에 이미 시작했어요 · 확정 전에 전화로 확인
           </p>
         )}
         <Weekly a={a} />

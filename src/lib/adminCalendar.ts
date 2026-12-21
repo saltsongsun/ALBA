@@ -35,7 +35,7 @@ export async function adminCalendarJobs(admin: AdminUser): Promise<{ rows: { j: 
   const until = new Date(Date.parse(today + 'T00:00:00Z') + CAL_DAYS * 86_400_000).toISOString().slice(0, 10)
   const r = await db()
     .from('jobs')
-    .select('id, company_id, title, start_date, end_date, start_time, end_time, status, location_name, address, meeting_point, manager_name, manager_phone, headcount, hidden_fields')
+    .select('id, company_id, title, start_date, end_date, start_time, end_time, day_times, status, location_name, address, meeting_point, manager_name, manager_phone, headcount, hidden_fields') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .in('company_id', ids)
     .in('status', ['open', 'closed'])
     .gte('end_date', today)

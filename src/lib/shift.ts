@@ -3,7 +3,7 @@ import { db, must } from './db'
 import { tellWorkers } from './notify'
 import { SIGNAL } from './signals'
 import { fmtDate, hhmm, kstDate } from './time'
-import type { Job, ShiftChange } from './types'
+import type { DayTimes, Job, ShiftChange } from './types' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): DayTimes 추가
 import { linkedAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 답 기다림 요청 연동
 
 /** '09:00~18:00' */
@@ -135,6 +135,19 @@ export async function supersedeLinked(c: ShiftChange) {
 }
 
 /** 공고 전체 시간을 바꾸기 전에, 이미 일한 기록은 그때 시간으로 고정 (지난 급여가 바뀌지 않게) */
-export async function freezeAttendance(jobId: string, start: string, end: string) {
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): days(날짜별 시간)를 주면 그날 기록은 그날 시간으로 고정 · only를 주면 그 날짜 기록만 고정
+//   (둘 다 없으면 예전과 같음 — 예전: 모든 기록을 start·end로)
+export async function freezeAttendance(jobId: string, start: string, end: string, days?: DayTimes | null, only?: string[]) {
+  for (const [d, t] of Object.entries(days ?? {})) {
+    if (only && !only.includes(d)) continue
+    await db().from('attendance').update({ sched_start: t.start, sched_end: t.end }).eq('job_id', jobId).eq('work_date', d).is('sched_start', null)
+  }
+  if (only) {
+    for (const d of only) {
+      if (days?.[d]) continue
+      await db().from('attendance').update({ sched_start: start, sched_end: end }).eq('job_id', jobId).eq('work_date', d).is('sched_start', null)
+    }
+    return
+  }
   await db().from('attendance').update({ sched_start: start, sched_end: end }).eq('job_id', jobId).is('sched_start', null)
 }

@@ -20,7 +20,7 @@ import Link from 'next/link'
 async function companyOpenJobs(companyId: string, except?: string): Promise<{ open: number; first: string | null } | null> {
   const today = kstDate()
   const rows = await Promise.resolve(
-    db().from('jobs').select('id, start_date, end_date, start_time, end_time').eq('company_id', companyId).eq('audience', 'worker').eq('status', 'open').gte('end_date', today),
+    db().from('jobs').select('id, start_date, end_date, start_time, end_time, day_times').eq('company_id', companyId).eq('audience', 'worker').eq('status', 'open').gte('end_date', today), // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
   ).then(
     (r) => (r.error ? null : ((r.data ?? []) as (Pick<Job, 'id' | 'start_date' | 'end_date' | 'start_time' | 'end_time'>)[])),
     () => null,

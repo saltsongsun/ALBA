@@ -17,6 +17,7 @@ import { requireAdmin, siteOrigin } from '@/lib/session'
 // ✏️ 정기 개선 2026-12-12 14:35: fmtDateRange 추가 (행사 날이 아니면 머리 줄에 행사 날짜) · 예전: dateList, fmtDate, kstDate, kstTime
 import { dateList, fmtDate, fmtDateRange, kstDate, kstTime } from '@/lib/time'
 import { isUuid } from '@/lib/validate'
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 export const metadata: Metadata = { title: '긴급 투입 QR' }
 
@@ -119,7 +120,8 @@ export default async function EmergencyQrPage(props: PageProps<'/admin/jobs/[id]
         {/* ✏️ 정기 개선 2026-12-12 14:35: 오늘이 행사 날이 아니면 오늘 날짜 대신 이 행사의 날짜 (+ 아직 전이면 'D-n' 0.25초 톡 · 움직임 줄이기면 없음)
             예전: <p className="text-sm text-sub">{fmtDate(today)} {scheduleText(job)}…</p> — 12/14 행사를 12/12에 열면 '12/12(토) 09:00~18:00'처럼 틀린 날로 보였음 */}
         <p className="text-sm text-sub" data-qr-date>
-          {onDay ? fmtDate(today) : fmtDateRange(job.start_date, job.end_date)} {scheduleText(job)}
+          {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 행사 날이면 오늘 시간 (예전: scheduleText(job)) */}
+          {onDay ? fmtDate(today) : fmtDateRange(job.start_date, job.end_date)} {scheduleText(onDay ? { ...job, ...jobDay(job, today) } : job)}
           {job.location_name && ` · ${job.location_name}`}
           {why === 'future' && dLeft > 0 && (
             <b className="ml-1.5 inline-block animate-pop rounded-full bg-brand-50 px-1.5 py-px text-xs font-bold whitespace-nowrap text-brand-700 [animation-duration:250ms] motion-reduce:animate-none" data-qr-dday>
@@ -132,7 +134,7 @@ export default async function EmergencyQrPage(props: PageProps<'/admin/jobs/[id]
             {/* 라이브러리가 만든 SVG(QR 무늬)만 그대로 넣음 */}
             <div className="mx-auto w-full max-w-72 rounded-2xl bg-white p-3 ring-1 ring-line [&_svg]:h-auto [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
             {/* ✏️ 정기 개선 2026-12-08 02:35: 휴대폰을 들어 여러 명에게 보여 줄 때 — 화면 가득 QR · 화면 안 꺼짐 · 합류 n명 (예전: 카드 안 작은 QR만) */}
-            <QrBig svg={svg} title={job.title} sub={`${company?.company_name ? `${company.company_name} · ` : ''}${fmtDate(today)} ${scheduleText(job)}`} joined={joined.length} />
+            <QrBig svg={svg} title={job.title} sub={`${company?.company_name ? `${company.company_name} · ` : ''}${fmtDate(today)} ${scheduleText({ ...job, ...jobDay(job, today) })}`} joined={joined.length} /> {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: scheduleText(job)) */}
             <p className="text-sm font-semibold">휴대폰 카메라로 찍으면 가입(또는 로그인) 후 바로 근무가 확정돼요.</p>
             <p className="hint">오늘({fmtDate(today)})만 쓸 수 있는 QR이에요. 확정되면 서류에 서명하고 출근 버튼을 누르면 돼요.</p>
             <div className="no-print flex justify-center gap-2">

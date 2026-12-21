@@ -293,7 +293,7 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
     emptyKind === 'start'
       ? await db()
           .from('jobs')
-          .select('status, audience, end_date, start_time, end_time')
+          .select('status, audience, end_date, start_time, end_time, day_times') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
           .eq('company_id', admin.companyId)
           .limit(500)
           .then((r) => (r.data ?? []) as { status: string; audience: string | null; end_date: string; start_time: string; end_time: string }[])

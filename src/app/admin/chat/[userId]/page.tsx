@@ -35,6 +35,7 @@ import { fmtDate, hhmm, kstAt, kstDate } from '@/lib/time'
 import { kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-18 02:35
 import { todayWorkLine, type WorkApp } from '@/lib/todayWork' // ✏️
 import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
+import { dayStartTime } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 export const metadata: Metadata = { title: '문의 대화' }
 
@@ -82,7 +83,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
     db()
       .from('applications')
       // ✏️ 근무일(available_dates)도 함께 — 오늘이 그 사람 근무 날일 때만 '오늘' (정기 개선 2026-11-26 17:35)
-      .select('available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status)')
+      .select('available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
       .eq('company_id', admin.companyId)
       .eq('user_id', userId)
       .eq('status', 'approved')
@@ -227,7 +228,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
         ? await db()
             .from('jobs')
             // ✏️ 정기 개선 2026-12-06 17:35: 근무 조건·현장 담당 칸도 읽음 (예전: 'id, start_date, start_time, location_name, address, meeting_point, dress_code, supplies')
-            .select('id, start_date, start_time, location_name, address, meeting_point, dress_code, supplies, conditions, manager_name, manager_phone')
+            .select('id, start_date, start_time, day_times, location_name, address, meeting_point, dress_code, supplies, conditions, manager_name, manager_phone') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
             .eq('id', jid)
             .eq('company_id', admin.companyId)
             .maybeSingle()
@@ -252,7 +253,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
         const park = (j.conditions ?? []).find((c) => /주차/.test(c.label ?? '') && c.value?.trim())
         const parts = [
           want.place && place ? `집결 장소: ${place}` : null,
-          want.time ? `${fmtDate(j.start_date)} ${hhmm(j.start_time)} 시작` : null,
+          want.time ? `${fmtDate(j.start_date)} ${hhmm(dayStartTime(j, j.start_date))} 시작` : null, // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 첫날 시간 (예전: hhmm(j.start_time))
           want.dress && j.dress_code?.trim() ? `복장: ${j.dress_code.trim()}` : null,
           want.supplies && j.supplies?.trim() ? `준비물: ${j.supplies.trim()}` : null,
           // ✏️ 정기 개선 2026-12-06 17:35
@@ -334,7 +335,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
   if (missedAsk) {
     const { data: apps } = await db()
       .from('applications')
-      .select('job_id, job:jobs(id, title, start_date, end_date, start_time, company_id)')
+      .select('job_id, job:jobs(id, title, start_date, end_date, start_time, day_times, company_id)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
       .eq('company_id', admin.companyId)
       .eq('user_id', userId)
       .eq('status', 'approved')

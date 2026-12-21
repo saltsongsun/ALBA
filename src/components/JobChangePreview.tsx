@@ -8,6 +8,8 @@
  */
 import type { Job } from '@/lib/types'
 import { kstDate } from '@/lib/time'
+import { changedDays } from '@/lib/dayTimes' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간이 바뀐 날 (서버와 같은 계산 · 새로 추가)
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
 
 export type JobChange = { key: string; label: string; before: string; after: string }
 
@@ -38,6 +40,23 @@ export function changesOf(job: Job, fd: FormData | null): JobChange[] {
   const st = v('start_time')
   const et = v('end_time')
   if (st && et) push('time', '시간', `${t5(job.start_time)}~${t5(job.end_time)}`, `${t5(st)}~${t5(et)}`)
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 적은 시간이 바뀐 날 (서버 '날짜별 시간' 줄과 같은 날 · 2일까지 + 외 n일) — 새로 추가
+  if (st && et && /^\d{4}-\d{2}-\d{2}$/.test(sd) && /^\d{4}-\d{2}-\d{2}$/.test(ed)) {
+    let dt: Job['day_times'] = null
+    try {
+      const raw = v('day_times')
+      dt = raw ? (JSON.parse(raw) as Job['day_times']) : null
+    } catch {
+      dt = null
+    }
+    const after = { start_date: sd, end_date: ed, start_time: st, end_time: et, day_times: dt }
+    const diff = changedDays(job, after)
+    if (diff.length) {
+      const text = (j: Parameters<typeof jobDay>[0], d: string) => `${md(d)} ${t5(jobDay(j, d).start_time)}~${t5(jobDay(j, d).end_time)}`
+      const more = diff.length > 2 ? ` 외 ${diff.length - 2}일` : ''
+      push('daytimes', '날짜별', diff.slice(0, 2).map((d) => text(job, d)).join(', ') + more, diff.slice(0, 2).map((d) => text(after, d)).join(', ') + more)
+    }
+  }
   push('place', '장소', [job.location_name, job.address].filter(Boolean).join(' '), [v('location_name'), line(v('address'))].filter(Boolean).join(' '))
   push('meeting', '집결', job.meeting_point ?? '', v('meeting_point'))
   const daily = v('pay_type') === 'daily'

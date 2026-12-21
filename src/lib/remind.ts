@@ -6,6 +6,7 @@ import { contractNameOf, myWorkTab } from './members'
 import { SIGNAL } from './signals'
 import { fmtDate, hhmm, kstDate } from './time'
 import type { Attendance, Job } from './types'
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 /**
  * 근무 전날 안내: 내일 근무하는 확정자에게 시간·장소·집결·복장·준비물과 남은 서류를 알림.
@@ -39,7 +40,8 @@ export async function sendDayBeforeReminders(now = new Date()): Promise<{ date: 
     const unsigned = new Set((must(docs) as { user_id: string }[]).map((d) => d.user_id))
     const base = [
       `${job.title}`,
-      `${fmtDate(tomorrow)} ${hhmm(job.start_time)}~${hhmm(job.end_time)}${job.location_name ? ` · ${job.location_name}` : ''}`,
+      // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 내일 시간 (예전: hhmm(job.start_time)~hhmm(job.end_time))
+      `${fmtDate(tomorrow)} ${hhmm(jobDay(job, tomorrow).start_time)}~${hhmm(jobDay(job, tomorrow).end_time)}${job.location_name ? ` · ${job.location_name}` : ''}`,
       job.meeting_point && `집결: ${job.meeting_point}`,
       job.dress_code && `복장: ${job.dress_code}`,
       job.supplies && `준비물: ${job.supplies}`,
@@ -84,7 +86,7 @@ export async function sendForgotClockOutReminders(now = new Date()): Promise<num
     must(
       await db()
         .from('attendance')
-        .select('id, user_id, job_id, company_id, work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time, audience)')
+        .select('id, user_id, job_id, company_id, work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time, day_times, audience)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
         .is('clock_out', null)
         .lt('work_date', today)
         .gte('work_date', since)
@@ -128,7 +130,7 @@ export async function sendForgotClockOutReminders(now = new Date()): Promise<num
  * (자주 도는 예약 작업 없이도 같은 날 바로 알림. 다음 날 저녁 cron의 sendForgotClockOutReminders는 그대로)
  */
 export async function remindOthersToClockOut(jobId: string, workDate: string, exceptUserId: string | null, now = new Date()): Promise<number> {
-  const { data: j } = await db().from('jobs').select('title, start_time, end_time, company_id').eq('id', jobId).maybeSingle()
+  const { data: j } = await db().from('jobs').select('title, start_time, end_time, day_times, company_id').eq('id', jobId).maybeSingle() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
   const job = j as Pick<Job, 'title' | 'start_time' | 'end_time' | 'company_id'> | null
   if (!job) return 0
   const open = (

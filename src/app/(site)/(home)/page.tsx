@@ -45,7 +45,7 @@ export async function generateMetadata(props: PageProps<'/'>): Promise<Metadata>
   const today = kstDate()
   const [{ data: co }, { data: open }] = await Promise.all([
     db().from('companies').select('company_name').eq('id', coId).eq('active', true).maybeSingle(),
-    db().from('jobs').select('start_date, end_date, start_time, end_time').eq('company_id', coId).eq('audience', 'worker').eq('status', 'open').gte('end_date', today),
+    db().from('jobs').select('start_date, end_date, start_time, end_time, day_times').eq('company_id', coId).eq('audience', 'worker').eq('status', 'open').gte('end_date', today), // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
   ])
   // 오늘이 마지막 날이고 근무 시간도 끝난 공고는 '모집 중'에서 뺌 (저녁에 링크를 보내도 지원할 수 있는 공고만 셈)
   const count = ((open ?? []) as Pick<JobWithAppStatus, 'start_date' | 'end_date' | 'start_time' | 'end_time'>[]).filter((j) => !(j.end_date === today && workOver(j, j.end_date))).length
@@ -99,7 +99,7 @@ export default async function HomePage(props: PageProps<'/'>) {
       u
         ? db()
             .from('applications')
-            .select('job_id, status, available_dates, job:jobs(start_date, end_date, start_time, end_time, status, company_id, audience)')
+            .select('job_id, status, available_dates, job:jobs(start_date, end_date, start_time, end_time, day_times, status, company_id, audience)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
             .eq('user_id', u.id)
             .then(
               (r) =>
@@ -366,7 +366,7 @@ export default async function HomePage(props: PageProps<'/'>) {
     todayJob && todayCands.length > 1
       ? todayCands
           .filter((j) => j.id !== todayJob.id && candRank(j) === 1 && (todayDates.get(j.id)?.includes(today) ?? true))
-          .sort((x, y) => shiftOf(x).start_time.localeCompare(shiftOf(y).start_time))
+          .sort((x, y) => shiftOf(x, null, today).start_time.localeCompare(shiftOf(y, null, today).start_time)) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: shiftOf(x))
       : []
   // 오늘 근무에 아직 서명 안 한 서류가 있으면 카드가 '서명'으로 바로 (현장에 가서야 근무 시작이 잠긴 걸 알지 않게)
   // 오늘 출퇴근 상태도 함께 (근무 중·마침이면 카드 문구를 지금 상태에 맞게 — '출퇴근 전'이라고 잘못 말하지 않게)
@@ -425,7 +425,7 @@ export default async function HomePage(props: PageProps<'/'>) {
       ? shiftOf(todayJob, todayAtt)
       : (() => {
           const c = todayAsks.filter((x) => x.status === 'agreed' && x.work_date === today).sort((x, y) => y.created_at.localeCompare(x.created_at))[0]
-          return c ? { start_time: c.start_time, end_time: c.end_time } : shiftOf(todayJob)
+          return c ? { start_time: c.start_time, end_time: c.end_time } : shiftOf(todayJob, null, today) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: shiftOf(todayJob))
         })()
     : null
   // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 담당자가 오늘 근무시간을 바꿔 내 답을 기다리면 (바뀐 시간이 아직 안 끝났을 때 · 관리자 화면 '변경 동의 기다림'과 같은 기준)
@@ -623,7 +623,8 @@ export default async function HomePage(props: PageProps<'/'>) {
           <CompanyMark name={todayNexts[0].company?.company_name ?? '회사'} className="size-9 rounded-full text-base" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-semibold text-sub" data-lg-wrap data-today-next-when>
-              오늘 그다음 근무 · <b className="font-bold text-emerald-700 tabular-nums">{shiftOf(todayNexts[0]).start_time.slice(0, 5)} 시작</b>
+              {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: shiftOf(todayNexts[0])) */}
+              오늘 그다음 근무 · <b className="font-bold text-emerald-700 tabular-nums">{shiftOf(todayNexts[0], null, today).start_time.slice(0, 5)} 시작</b>
             </span>
             <span className="block truncate text-[15px] font-bold" data-lg-wrap data-today-next-title>
               {todayNexts[0].company?.company_name && todayNexts[0].company_id !== todayJob?.company_id && (

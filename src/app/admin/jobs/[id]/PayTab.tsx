@@ -223,8 +223,11 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
       if (d.otOpen || gap < OT_ASK_MIN) return []
       const limit = scheduledEnd(shiftOf(job, a), a.work_date).getTime()
       const why = a.ot_status === 'agreed' ? `확인된 연장 ${minutesText(d.agreedOtMin)}` : a.ot_by === 'worker' ? '근무자가 제시간에 끝났다고 답함' : '연장 불인정'
+      // ✏️ 사용자 요청 2026-12-21 (급여 수정 1 · 다시 인정): 담당자가 늘려 인정해 근무자 확인을 기다리는 중이면 '늘린 2시간 확인 기다림'을 따로 덧붙임 (확인 전까지 계산은 그대로)
+      const wait = a.ot_status === 'agreed' && a.ot_raise_minutes != null && Math.min(a.ot_raise_minutes, d.afterMin) > d.agreedOtMin ? `늘린 ${minutesText(Math.min(a.ot_raise_minutes, d.afterMin))} 확인 기다림` : null
       return [{
         a,
+        wait,
         end: kstTime(new Date(a.adj_out ?? (a.clock_out as string))),
         cap: kstTime(new Date(limit + d.agreedOtMin * 60_000)),
         gap,
@@ -576,6 +579,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           <span className="mt-0.5 block text-xs break-keep text-pretty text-sub" data-pay-capped-top={capped[0].gap}>
             {nameOf(capped[0].a.user_id)} · {md(capped[0].a.work_date)} 종료 {capped[0].end} ·{' '}
             <b className="tabular-nums text-ink">계산은 {capped[0].cap}까지</b> · <span className="whitespace-nowrap">{capped[0].why}</span>
+            {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1 · 다시 인정): 늘린 연장 확인 기다림 (amber · 새로 추가) */}
+            {capped[0].wait && <> · <span className="whitespace-nowrap font-medium text-amber-700" data-pay-capped-wait>{capped[0].wait}</span></>}
             {capped.length > 1 && ` (외 ${capped.length - 1}건)`}
           </span>
           <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden data-pay-capped-bar={capped[0].pct}>

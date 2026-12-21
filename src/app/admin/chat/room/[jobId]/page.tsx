@@ -15,6 +15,7 @@ import { adminJoined, markRoomRead, pinnedReads, roomMembers, roomMessages, room
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { requireAdmin } from '@/lib/session'
 import { fmtDate, fmtDateRange, hhmm, kstAt } from '@/lib/time'
+import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 export const metadata: Metadata = { title: '단체방' }
 
@@ -40,7 +41,8 @@ export default async function AdminRoomPage(props: PageProps<'/admin/chat/room/[
     messages.length === 0
       ? [
           `안녕하세요, 담당자 ${admin.name}입니다.`,
-          ...(kstAt(job.start_date, job.start_time).getTime() > Date.now() ? [`${fmtDate(job.start_date)} ${hhmm(job.start_time)}까지 와 주세요.`] : []),
+          // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 첫날 시간 (예전: kstAt(job.start_date, job.start_time) · hhmm(job.start_time))
+          ...(dayStart(job, job.start_date).getTime() > Date.now() ? [`${fmtDate(job.start_date)} ${hhmm(jobDay(job, job.start_date).start_time)}까지 와 주세요.`] : []),
           '궁금한 점은 여기에 남겨 주세요.',
         ]
       : []

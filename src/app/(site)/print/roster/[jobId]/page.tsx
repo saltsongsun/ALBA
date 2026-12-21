@@ -12,6 +12,7 @@ import { requireAdmin } from '@/lib/session'
 import { dateList, fmtDateLong, kstDate, kstTime } from '@/lib/time'
 import { isDate } from '@/lib/validate'
 import { viewerMark } from '@/lib/watermark'
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 export const metadata: Metadata = { title: '출석부' }
 
@@ -77,7 +78,8 @@ export default async function RosterPrint(props: { params: Promise<{ jobId: stri
         <header className="mb-4 space-y-0.5">
           <h1 className="text-xl font-extrabold">출석부 · {job.title}</h1>
           <p className="text-sm text-sub">
-            {settings.company_name} · {fmtDateLong(date)} {scheduleText(job)}
+            {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: scheduleText(job)) */}
+            {settings.company_name} · {fmtDateLong(date)} {scheduleText({ ...job, ...jobDay(job, date) })}
             {job.location_name && ` · ${job.location_name}`} · 확정 {rows.length}명
           </p>
         </header>

@@ -288,7 +288,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           .from('applications')
           // ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 답(아래 quickAnswers)에 쓰려고 근무 조건·지급일·현장 담당 칸을 함께 읽음
           //   (예전: 'job:jobs(id, title, company_id, start_date, end_date, start_time, status, meeting_point, dress_code, supplies)')
-          .select('job:jobs(id, title, company_id, start_date, end_date, start_time, status, meeting_point, dress_code, supplies, conditions, pay_day, manager_name, manager_phone)')
+          .select('job:jobs(id, title, company_id, start_date, end_date, start_time, day_times, status, meeting_point, dress_code, supplies, conditions, pay_day, manager_name, manager_phone)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
           .eq('user_id', user.id)
           .eq('status', 'approved')
           .then(

@@ -1,7 +1,10 @@
 import { dateList, kstAt } from './time'
-import type { Job } from './types'
+import type { DayTimes, Job } from './types' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): DayTimes 추가
+import { jobDay } from './pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
 
+// ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times(날짜별 시간)도 받음 (없으면 예전과 같음)
 export type Shift = Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time'> & {
+  day_times?: DayTimes | null
   /** 여러 날 행사에서 고른 날짜 (null이면 전체) */
   dates?: string[] | null
 }
@@ -10,8 +13,10 @@ export type Shift = Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_ti
 function windows(s: Shift): [number, number][] {
   const days = s.dates?.length ? s.dates : dateList(s.start_date, s.end_date)
   return days.map((d) => {
-    const a = kstAt(d, s.start_time).getTime()
-    let b = kstAt(d, s.end_time).getTime()
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간으로 · 예전: kstAt(d, s.start_time) / kstAt(d, s.end_time)
+    const t = jobDay(s, d)
+    const a = kstAt(d, t.start_time).getTime()
+    let b = kstAt(d, t.end_time).getTime()
     if (b <= a) b += 24 * 3600_000
     return [a, b]
   })

@@ -50,6 +50,8 @@ export type UserRow = {
   created_at: string
 }
 
+/** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 공고 날짜마다 다른 근무시간 (새로 추가) */
+export type DayTimes = Record<string, { start: string; end: string }>
 export type PayType = 'hourly' | 'daily'
 export type BreakMode = 'auto' | 'fixed' | 'none'
 export type TaxType = 'daily' | 'business' | 'other' | 'none'
@@ -77,6 +79,8 @@ export type Job = {
   end_date: string
   start_time: string
   end_time: string
+  /** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 기본 시간과 다른 날만 { 'YYYY-MM-DD': { start, end } } · 없으면 모든 날 기본 시간 (새로 추가) */
+  day_times?: DayTimes | null
   headcount: number
   pay_type: PayType
   hourly_wage: number
@@ -181,6 +185,8 @@ export type Attendance = {
   ot_minutes: number
   ot_status: 'pending' | 'agreed' | 'rejected' | null
   ot_by: 'worker' | 'admin' | null
+  /** ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 담당자가 늘려 인정한 연장(분) — 근무자가 확인하면 ot_minutes로 옮김. 확인 전에는 급여에 안 들어감 */
+  ot_raise_minutes?: number | null
   /** 그날 이 근무자에게 적용할 시작·종료 (근무시간 변경에 동의했거나, 공고 시간이 바뀌기 전 근무). 비어 있으면 공고 시간 */
   sched_start: string | null
   sched_end: string | null

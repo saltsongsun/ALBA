@@ -123,7 +123,7 @@ export async function replyWaitNote(userId: string, companyId: string, jobId: st
   if (!apps.length) return false
   const { data: jobs } = await byIds<JobLite>(
     apps.map((a) => a.job_id),
-    (part) => db().from('jobs').select('id, title, company_id, status, end_date, start_time, end_time').in('id', part),
+    (part) => db().from('jobs').select('id, title, company_id, status, end_date, start_time, end_time, day_times').in('id', part), // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
   )
   const byId = new Map(jobs.map((j) => [j.id, j]))
   const job = apps.map((a) => byId.get(a.job_id)).find((j): j is JobLite => !!j && j.company_id === companyId && stillOpen(j, today))
@@ -161,7 +161,7 @@ export async function sendWaitNotes(now = Date.now()): Promise<number> {
   if (!apps.length) return 0
   const { data: jobs } = await byIds<JobLite>(
     apps.map((a) => a.job_id),
-    (part) => db().from('jobs').select('id, title, company_id, status, end_date, start_time, end_time').in('id', part),
+    (part) => db().from('jobs').select('id, title, company_id, status, end_date, start_time, end_time, day_times').in('id', part), // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
   )
   const open = new Map(jobs.filter((j) => stillOpen(j, today)).map((j) => [j.id, j]))
   // ✏️ 사용자 요청 2026-12-17: 오래 기다린 순으로 확실히 정렬 (한 사람에게 가장 오래 기다린 공고 하나를 고르려고) — 예전: apps.filter(…) 그대로

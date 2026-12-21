@@ -20,6 +20,8 @@ import { DEFAULT_TEMPLATES } from '@/lib/default-templates'
 import { scheduleSummary, wageText } from '@/lib/docs'
 import { HEADCOUNT_SHOWN, HEADCOUNT_TBD, hiddenFromForm } from '@/lib/jobFields'
 import { calcDay, estimateDay, MIN_WAGE_2026, OT_ASK_MIN, scheduledEnd, settle, shiftOf, workOver } from '@/lib/pay'
+import { dayStart, hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { changedDays, dayTimesList, parseDayTimes, spanText } from '@/lib/dayTimes' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
 import { tellWorkers } from '@/lib/notify'
 import { contractNameOf, myWorkTab } from '@/lib/members'
 import { overLimit } from '@/lib/ratelimit'
@@ -89,6 +91,9 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
   const start_time = str(form, 'start_time')
   const end_time = str(form, 'end_time')
   if (!isTime(start_time) || !isTime(end_time)) return { error: '근무 시작·종료 시각을 입력해 주세요.' }
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 여러 날 공고에서 날짜마다 다른 시간 (기간 안·기본과 다른 날만 남김 · 하루짜리는 없음) — 새로 추가
+  const days = parseDayTimes(str(form, 'day_times', 8000), { start_date, end_date, start_time, end_time })
+  if (days.error) return { error: days.error }
 
   const latRaw = str(form, 'lat')
   const lngRaw = str(form, 'lng')
@@ -129,6 +134,7 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
     end_date,
     start_time,
     end_time,
+    day_times: days.value ?? null, // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
     headcount: clamp(int(form, 'headcount', 1), 1, 999),
     pay_type,
     hourly_wage: clamp(int(form, 'hourly_wage', MIN_WAGE_2026), 0, 1_000_000),
@@ -169,6 +175,14 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
     if (row.daily_wage < minDaily) {
       return { error: `일급이 근무시간(${(est.paidMin / 60).toFixed(1)}시간) 기준 최저임금 ${minDaily.toLocaleString()}원보다 낮습니다.` }
     }
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 시간이 다른 날도 같은 기준으로 확인 (가장 긴 날) — 새로 추가
+    for (const d of dayTimesList(row)) {
+      const dayEst = estimateDay({ ...row, start_date: d.date, start_time: d.start, end_time: d.end })
+      const dayMin = Math.ceil((dayEst.paidMin / 60) * MIN_WAGE_2026)
+      if (row.daily_wage < dayMin) {
+        return { error: `일급이 ${fmtDate(d.date)} 근무시간(${(dayEst.paidMin / 60).toFixed(1)}시간) 기준 최저임금 ${dayMin.toLocaleString()}원보다 낮습니다.` }
+      }
+    }
   }
   return { row }
 }
@@ -179,6 +193,12 @@ function jobChanges(before: Job, after: Job): string[] {
   const line = (label: string, a: string, b: string) => a !== b && out.push(`${label}: ${a || '없음'} → ${b || '없음'}`)
   line('날짜', fmtDateRange(before.start_date, before.end_date), fmtDateRange(after.start_date, after.end_date))
   line('시간', `${hhmm(before.start_time)}~${hhmm(before.end_time)}`, `${hhmm(after.start_time)}~${hhmm(after.end_time)}`)
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별로 적은 시간이 바뀐 날 (3일까지 · 외 n일) — 새로 추가
+  const dayDiff = changedDays(before, after)
+  if (dayDiff.length) {
+    const t = (j: Job, d: string) => spanText(jobDay(j, d).start_time, jobDay(j, d).end_time).replace(/ ~ /, '~')
+    out.push(`날짜별 시간: ${dayDiff.slice(0, 3).map((d) => `${fmtDate(d)} ${t(before, d)} → ${t(after, d)}`).join(', ')}${dayDiff.length > 3 ? ` 외 ${dayDiff.length - 3}일` : ''}`)
+  }
   line('장소', [before.location_name, before.address].filter(Boolean).join(' '), [after.location_name, after.address].filter(Boolean).join(' '))
   line('집결', before.meeting_point ?? '', after.meeting_point ?? '')
   line('급여', wageText(before), wageText(after))
@@ -214,14 +234,20 @@ export async function saveJob(jobId: string | null, _: FormState, form: FormData
     if (before.status === 'cancelled') row.status = 'cancelled'
     else if (row.status === 'cancelled') row.status = before.status
     const timeChanged = hhmm(before.start_time) !== hhmm(row.start_time) || hhmm(before.end_time) !== hhmm(row.end_time)
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별로 적은 시간이 바뀐 날 (기본 시간은 그대로여도) — 새로 추가
+    const dayChanged = changedDays(before, { ...before, ...row })
     // 시간을 바꾸면 이미 일한 기록은 예전 시간으로 고정 (지난 급여가 바뀌지 않게)
-    if (timeChanged) await freezeAttendance(id, before.start_time, before.end_time)
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간을 적었던 날은 그날 시간으로 · 그날 시간만 바뀌었으면 그 날 기록만 고정
+    //   예전: if (timeChanged) await freezeAttendance(id, before.start_time, before.end_time)
+    if (timeChanged) await freezeAttendance(id, before.start_time, before.end_time, before.day_times)
+    else if (dayChanged.length) await freezeAttendance(id, before.start_time, before.end_time, before.day_times, dayChanged)
     must(await db().from('jobs').update(row).eq('id', id))
     // 서류 구성을 바꿨다면 이미 확정된 인원에게도 서명 요청
     const job = await getJob(id)
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): available_dates 추가 (그날 일하는 확정자에게만 동의 요청) · 예전: .select('user_id, status')
     const apps = must(
-      await db().from('applications').select('user_id, status').eq('job_id', id).in('status', ['approved', 'applied']),
-    ) as { user_id: string; status: string }[]
+      await db().from('applications').select('user_id, status, available_dates').eq('job_id', id).in('status', ['approved', 'applied']),
+    ) as { user_id: string; status: string; available_dates?: string[] | null }[]
     const approved = apps.filter((a) => a.status === 'approved')
     // 근로계약서를 종이·다른 서비스로 받기로 바꿨으면 앱에서 기다리던 계약서 서명 요청은 거둠
     if (job && job.contract_method !== 'app') {
@@ -243,7 +269,8 @@ export async function saveJob(jobId: string | null, _: FormState, form: FormData
           companyId: admin.companyId,
           jobId: id,
           title: SIGNAL.change,
-          text: `${job.title}의 내용이 바뀌었어요.\n${changes.join('\n')}\n${timeChanged ? `확정된 분은 앱 '${myWorkTab(job.audience)}'에서 계속 ${job.audience === 'expert' ? '할지' : '근무할지'} 알려 주세요.` : '못 오게 되면 앱에서 담당자에게 알려 주세요.'}`,
+          // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간만 바뀌어도 계속할지 물음 · 예전: ${timeChanged ? …
+          text: `${job.title}의 내용이 바뀌었어요.\n${changes.join('\n')}\n${timeChanged || dayChanged.length ? `확정된 분은 앱 '${myWorkTab(job.audience)}'에서 계속 ${job.audience === 'expert' ? '할지' : '근무할지'} 알려 주세요.` : '못 오게 되면 앱에서 담당자에게 알려 주세요.'}`,
           url: `/jobs/${id}`,
           tag: `change-${id}`,
         },
@@ -252,7 +279,9 @@ export async function saveJob(jobId: string | null, _: FormState, form: FormData
       // ✏️ 정기 개선 2026-12-10 15:35: 알린 사람 수를 먼저 적고 동의 요청 문구를 뒤에 붙임 (예전엔 아래에서 덮어써 '동의를 요청했어요'가 저장 알림에서 빠졌음)
       note = ` 확정·지원자 ${n}명에게 바뀐 내용을 알렸어요.`
       // 근무시간이 바뀌면 확정자에게 '계속하시겠습니까' 동의를 받음 (알림은 위에서 보냄)
-      if (timeChanged && approved.length) {
+      // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간이 있는 공고는 아래에서 날짜마다 물음 · 예전: if (timeChanged && approved.length) {
+      const perDay = hasDayTimes(before) || hasDayTimes(job)
+      if (timeChanged && approved.length && !perDay) {
         await requestShiftChange({
           job,
           adminId: admin.id,
@@ -265,6 +294,35 @@ export async function saveJob(jobId: string | null, _: FormState, form: FormData
           notify: false,
         })
         note += ' 확정자에게 바뀐 시간으로 계속할지 동의를 요청했어요.'
+      }
+      // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 시간이 바뀐 날마다, 그날 일하는 확정자에게 그날 시간으로 동의 요청 (오늘·앞으로 날만 · 알림은 위에서 보냄) — 새로 추가
+      if ((timeChanged || dayChanged.length) && approved.length && perDay) {
+        const today = kstDate()
+        const moved = dateList(job.start_date, job.end_date).filter((d) => {
+          if (d < today) return false
+          const a = jobDay(before, d)
+          const b = jobDay(job, d)
+          return hhmm(a.start_time) !== hhmm(b.start_time) || hhmm(a.end_time) !== hhmm(b.end_time)
+        })
+        let asked = 0
+        for (const d of moved) {
+          const users = approved.filter((a) => !a.available_dates?.length || a.available_dates.includes(d)).map((a) => a.user_id)
+          if (!users.length) continue
+          const now = jobDay(job, d)
+          const prev = jobDay(before, d)
+          asked += await requestShiftChange({
+            job,
+            adminId: admin.id,
+            userIds: users,
+            workDate: d,
+            start: now.start_time,
+            end: now.end_time,
+            reason: null,
+            prevOf: () => ({ start: prev.start_time, end: prev.end_time }),
+            notify: false,
+          })
+        }
+        if (asked) note += ' 확정자에게 바뀐 날의 시간으로 계속할지 동의를 요청했어요.'
       }
       // ✏️ 정기 개선 2026-12-10 15:35: 위로 옮김 · 예전: 여기서 note = ` 확정·지원자 ${n}명에게 바뀐 내용을 알렸어요.` (동의 요청 문구를 덮어씀)
       // 이미 서명한 계약서는 예전 내용 → 다시 받도록 안내
@@ -477,7 +535,8 @@ export async function nudgeComing(jobId: string) {
     companyId: admin.companyId,
     jobId,
     title: SIGNAL.remind,
-    text: `${job.title} · ${fmtDate(tomorrow)} ${hhmm(job.start_time)} 시작이에요.\n올 수 있으면 ‘내일 갈게요’를, 못 오게 되면 ‘못 가요’를 눌러 주세요.`,
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간으로 (예전: hhmm(job.start_time))
+    text: `${job.title} · ${fmtDate(tomorrow)} ${hhmm(jobDay(job, tomorrow).start_time)} 시작이에요.\n올 수 있으면 ‘내일 갈게요’를, 못 오게 되면 ‘못 가요’를 눌러 주세요.`,
     url: '/me#coming',
     button: 'coming',
     tag: `remind-${jobId}-${tomorrow}`,
@@ -671,7 +730,7 @@ async function tellApproved(job: Job, userIds: string[], adminId: string | null)
   // (확정 알림만 받고 내일부터인 줄 알거나, 늦는다는 말 없이 오지 않게)
   const today = kstDate()
   const startedToday =
-    dateList(job.start_date, job.end_date).includes(today) && Date.now() >= kstAt(today, job.start_time).getTime() && !workOver(job, today)
+    dateList(job.start_date, job.end_date).includes(today) && Date.now() >= dayStart(job, today).getTime() && !workOver(job, today) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) 그날 시간 (예전: kstAt(today, job.start_time))
   let late = new Set<string>()
   if (startedToday) {
     // 사람이 많아도 100명씩 나눠 물음
@@ -697,7 +756,8 @@ async function tellApproved(job: Job, userIds: string[], adminId: string | null)
           jobId: job.id,
           title: job.audience === 'expert' ? '✅ 의뢰가 확정됐어요' : '✅ 근무가 확정됐어요',
           text: [
-            now ? `⏰ 오늘 근무는 ${hhmm(job.start_time)}에 이미 시작했어요. 아직 현장이 아니면 바로 와 주시고 ‘${myWorkTab(job.audience)}’에서 도착 시간을 알려 주세요.` : '',
+            // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간으로 (예전: hhmm(job.start_time))
+            now ? `⏰ 오늘 근무는 ${hhmm(jobDay(job, kstDate()).start_time)}에 이미 시작했어요. 아직 현장이 아니면 바로 와 주시고 ‘${myWorkTab(job.audience)}’에서 도착 시간을 알려 주세요.` : '',
             job.title,
             `${scheduleSummary(job)}${job.location_name ? ` · ${job.location_name}` : ''}`,
             job.required_docs.length
@@ -1334,7 +1394,7 @@ export async function addAttendance(jobId: string, form: FormData) {
   // 이 공고에 확정된 사람만 (아무 회원 id로 기록을 만들어 신고자료로 주민번호·계좌를 빼 가지 못하게)
   const { count: approvedApp } = await db().from('applications').select('id', { count: 'exact', head: true }).eq('job_id', jobId).eq('user_id', userId).eq('status', 'approved')
   if (!approvedApp) back(path, '이 공고에 확정된 근무자만 기록을 추가할 수 있어요.')
-  const inT = str(form, 'in') || job.start_time.slice(0, 5)
+  const inT = str(form, 'in') || jobDay(job, date).start_time.slice(0, 5) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) 그날 시간 (예전: job.start_time)
   const outT = str(form, 'out')
   if (!isTime(inT) || (outT && !isTime(outT))) back(path, '시각을 확인해 주세요.')
   const clockIn = kstAt(date, inT)
@@ -1500,7 +1560,7 @@ export async function recordMissedClockIn(jobId: string, userId: string, date: s
   const { count: approvedApp } = await db().from('applications').select('id', { count: 'exact', head: true }).eq('job_id', jobId).eq('user_id', userId).eq('status', 'approved')
   if (!approvedApp) back(done, '이 공고에 확정된 근무자가 아니에요.')
   const shift = await agreedShiftFor(jobId, userId, date)
-  const start = hhmm(shift.sched_start ?? job.start_time)
+  const start = hhmm(shift.sched_start ?? jobDay(job, date).start_time) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: ?? job.start_time)
   const clockIn = kstAt(date, start)
   // 아직 시작 전이면 기록하지 않음 (근무자가 앱에서 직접 누르면 됨)
   if (clockIn.getTime() > Date.now()) back(done, `아직 근무 시작(${start}) 전이에요. 근무자가 앱에서 근무 시작을 누르면 돼요.`)
@@ -1699,7 +1759,8 @@ export async function changeShift(jobId: string, _: FormState, form: FormData): 
   if (scope === 'all') {
     if (job.end_date < today) return { error: '이미 끝난 행사예요.' }
     if (hhmm(start) === hhmm(job.start_time) && hhmm(end) === hhmm(job.end_time)) return { error: '지금 시간과 같아요.' }
-    await freezeAttendance(jobId, job.start_time, job.end_time)
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간을 적은 날의 기록은 그날 시간으로 고정 · 예전: freezeAttendance(jobId, job.start_time, job.end_time)
+    await freezeAttendance(jobId, job.start_time, job.end_time, job.day_times)
     must(await db().from('jobs').update({ start_time: start, end_time: end }).eq('id', jobId))
     n = await requestShiftChange({
       job,
@@ -1740,7 +1801,9 @@ export async function changeShift(jobId: string, _: FormState, form: FormData): 
         const a = attOf.get(uid)
         if (a?.sched_start && a.sched_end) return { start: a.sched_start, end: a.sched_end }
         const c = agreedOf.get(uid)
-        return c ? { start: c.start_time, end: c.end_time } : { start: job.start_time, end: job.end_time }
+        // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 공고에 그날 시간을 따로 적었으면 그 시간 · 예전: { start: job.start_time, end: job.end_time }
+        const day = jobDay(job, scope)
+        return c ? { start: c.start_time, end: c.end_time } : { start: day.start_time, end: day.end_time }
       },
     })
   }
@@ -1978,7 +2041,7 @@ export async function sickDayByAdmin(appId: string, date: string, form: FormData
   if (!isUuid(appId) || !isDate(date)) return
   const { data } = await db()
     .from('applications')
-    .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(id, title, start_date, end_date, start_time, status, company_id)')
+    .select('id, user_id, job_id, company_id, status, available_dates, job:jobs(id, title, start_date, end_date, start_time, day_times, status, company_id)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('id', appId)
     .maybeSingle()
   const app = data as {
@@ -2196,7 +2259,7 @@ export async function bulkClockIn(jobId: string, date: string, form: FormData) {
   let rows = await Promise.all( // ✏️ 사용자 요청 2026-12-12: 다른 공고 근무 중인 사람을 빼려고 let (예전: const)
     todo.map(async (uid) => {
       const sched = await agreedShiftFor(jobId, uid, date)
-      const start = kstAt(date, sched.sched_start ?? job.start_time)
+      const start = kstAt(date, sched.sched_start ?? jobDay(job, date).start_time) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: ?? job.start_time)
       const at = atStart && start < now ? start : now
       return { job_id: jobId, user_id: uid, work_date: date, clock_in: at.toISOString(), source: 'admin', note: '관리자 출석 체크', ...sched }
     }),
@@ -2401,6 +2464,39 @@ export async function remindOvertime(attendanceId: string) {
 }
 
 /**
+ * ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 확인된 연장보다 근무가 더 길었을 때(종료 시각을 나중에 고친 경우 등)
+ * '○○분으로 다시 인정' — 새로 추가. 근무자가 앱에서 '맞아요'를 누르기 전까지 급여는 예전에 확인된 연장 그대로
+ * (계산 규칙은 그대로: 확인된 ot_minutes만 급여에 들어감 · 이 함수는 늘린 값을 ot_raise_minutes에 '확인 대기'로만 적음)
+ * raise: 늘려 인정 제안 / cancel: 제안 거두기 · 회사 확인은 remindOvertime과 같음 (기록·공고 모두 우리 회사), 지급 끝난 근무는 안 됨
+ */
+export async function raiseOvertime(attendanceId: string, mode: 'raise' | 'cancel') {
+  const admin = await requireAdmin()
+  if (!isUuid(attendanceId) || !['raise', 'cancel'].includes(mode)) return
+  const { data } = await db().from('attendance').select('*, job:jobs(*)').eq('id', attendanceId).maybeSingle()
+  const att = data as (Attendance & { job: Job | null }) | null
+  if (!att || !att.job || att.paid || att.company_id !== admin.companyId || att.job.company_id !== admin.companyId) return
+  if (att.ot_status !== 'agreed') return
+  const { afterMin, agreedOtMin } = calcDay(att.job, att)
+  const backTo = (msg: string): never => redirect(`/admin/jobs/${att.job_id}?tab=att&date=${att.work_date}&m=${encodeURIComponent(msg)}#ot-${att.user_id}`)
+  if (mode === 'cancel') {
+    if (att.ot_raise_minutes == null) return
+    must(await db().from('attendance').update({ ot_raise_minutes: null }).eq('id', attendanceId))
+    await audit(admin.id, 'overtime.raise_cancel', att.user_id, `${att.work_date} ${att.ot_raise_minutes}분`, admin.companyId)
+    revalidatePath(`/admin/jobs/${att.job_id}`)
+    backTo(`늘린 연장을 거뒀어요. 연장은 ${minutesText(agreedOtMin)} 그대로예요.`)
+  }
+  // 확인된 연장보다 10분 이상 더 일했을 때만 (짧은 차이로 근무자를 다시 부르지 않음)
+  if (afterMin - agreedOtMin < OT_ASK_MIN) return
+  if (att.ot_raise_minutes === afterMin) backTo('이미 늘려 인정했어요. 근무자 확인을 기다려요.')
+  must(await db().from('attendance').update({ ot_raise_minutes: afterMin }).eq('id', attendanceId))
+  await audit(admin.id, 'overtime.raise', att.user_id, `${att.work_date} ${agreedOtMin}분→${afterMin}분`, admin.companyId)
+  const body = `${fmtDate(att.work_date)} ${att.job.title} · 담당자가 연장을 ${minutesText(agreedOtMin)}에서 ${minutesText(afterMin)}으로 늘려 인정했어요. 맞으면 앱에서 확인해 주세요.`
+  after(() => sendPush([att.user_id], { title: '⏱ 연장 근무', body, url: '/me#ot-confirm', tag: `ot-${attendanceId}` }))
+  revalidatePath(`/admin/jobs/${att.job_id}`)
+  backTo(`연장 ${minutesText(afterMin)}으로 늘려 인정했어요. 근무자가 확인하면 급여에 들어가요.`)
+}
+
+/**
  * 근무자에게 할 일 알림 (각자 문의함 + 휴대폰 알림). 받을 사람은 서버에서 다시 셈
  * sign: 서명 안 한 서류가 있는 사람 / clockin: 그날 근무인데 출근 기록 없음 / clockout: 근무 종료를 안 누름
  */
@@ -2493,7 +2589,8 @@ export async function nudgeWorkers(
         ? `${job.title} 서류에 아직 서명하지 않았어요. 앱 '${myWorkTab(job.audience)}'에서 서명해 주세요.`
         : `${job.title} ${job.audience === 'expert' ? '시작' : '근무'} 전에 앱 '${myWorkTab(job.audience)}'에서 서류에 서명해 주세요. 서명해야 근무 시작 버튼이 열려요.`,
     ],
-    clockin: ['⏰ 출근 확인', `${job.title} · 근무 시작 시각(${hhmm(job.start_time)})이 지났어요. 현장에 도착했으면 앱에서 '근무 시작'을 눌러 주세요.`],
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간으로 (예전: hhmm(job.start_time))
+    clockin: ['⏰ 출근 확인', `${job.title} · 근무 시작 시각(${hhmm(jobDay(job, kstDate()).start_time)})이 지났어요. 현장에 도착했으면 앱에서 '근무 시작'을 눌러 주세요.`],
     clockout: ['🏁 근무 종료 확인', `${job.title} · 일이 끝났으면 앱에서 '근무 종료'를 눌러 주세요. 계약 시간 이후는 서로 확인한 뒤에만 급여에 들어가요.`],
     account: [SIGNAL.account, `${job.title} 급여를 보내 드리려면 계좌가 필요해요. 앱 '내 정보'에서 은행·계좌번호·예금주를 등록해 주세요.`],
     contract: [

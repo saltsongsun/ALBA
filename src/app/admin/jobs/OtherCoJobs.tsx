@@ -16,6 +16,7 @@ import { headcountTbd } from '@/lib/jobFields'
 import { scheduledEnd } from '@/lib/pay'
 import type { AdminUser } from '@/lib/session'
 import { hhmm, kstAt } from '@/lib/time'
+import { dayStart } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 const SHOW = 5
 const ORDER = { live: 0, before: 1, over: 2, tomorrow: 3 } as const
@@ -44,7 +45,7 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
   try {
     const r = await db()
       .from('jobs')
-      .select('id, company_id, title, status, start_date, end_date, start_time, end_time, headcount, hidden_fields')
+      .select('id, company_id, title, status, start_date, end_date, start_time, end_time, day_times, headcount, hidden_fields') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
       .in('company_id', ids)
       .in('status', ['open', 'closed'])
       .gte('end_date', today)
@@ -82,7 +83,7 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
       if (!day) return null
       // 그날 근무하기로 한 확정 인원 (근무 가능한 날을 고르지 않았으면 모든 날)
       const crew = apps.filter((a) => a.job_id === j.id && coOf.get(a.job_id) === a.company_id && (a.available_dates ?? [day]).includes(day)).length
-      const startAt = kstAt(day, j.start_time)
+      const startAt = dayStart(j, day) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: kstAt(day, j.start_time))
       const endAt = scheduledEnd(j, day)
       const state: keyof typeof ORDER = day === tomorrow ? 'tomorrow' : now >= endAt.getTime() ? 'over' : now >= startAt.getTime() ? 'live' : 'before'
       const name = mine.find((c) => c.id === j.company_id)?.name ?? ''

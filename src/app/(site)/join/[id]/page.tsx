@@ -15,6 +15,7 @@ import { dateList, fmtDate, fmtDateRange, kstDate, kstTime, minutesText } from '
 import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-08 23:35: 합류 전 겹치는 내 근무 (예전: 없음)
 import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-08 23:35: 다른 회사는 부르는 이름만 (예전: 없음) · ✏️ 정기 개선 2026-12-09 05:35: CompanyLabel 추가
 import { isUuid } from '@/lib/validate'
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 export const metadata: Metadata = { title: '긴급 투입' }
 
@@ -71,7 +72,7 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
       ? ((
           await db()
             .from('applications')
-            .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, status, company_id, company:companies(company_name))')
+            .select('status, available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status, company_id, company:companies(company_name))') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
             .eq('user_id', user.id)
             .in('status', ['approved', 'applied'])
             .neq('job_id', job.id)
@@ -99,7 +100,8 @@ export default async function JoinPage(props: PageProps<'/join/[id]'>) {
         {/* ✏️ 정기 개선 2026-12-05 07:36: 오늘이 행사 날이 아니면 오늘 날짜 대신 이 행사의 날짜 (+ 'D-n')
             예전: 늘 오늘 날짜 ({fmtDate(kstDate())}) — 12/7 행사를 12/5에 열면 '12/5(토) 09:00~18:00'처럼 틀린 날로 보였음 */}
         <p className="text-sm text-sub" data-join-date>
-          {onDay ? fmtDate(today) : fmtDateRange(job.start_date, job.end_date)} {scheduleText(job)}
+          {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 행사 날이면 오늘 시간 (예전: scheduleText(job)) */}
+          {onDay ? fmtDate(today) : fmtDateRange(job.start_date, job.end_date)} {scheduleText(onDay ? { ...job, ...jobDay(job, today) } : job)}
           {job.location_name && ` · ${job.location_name}`}
           {why === 'future' && dLeft > 0 && (
             <b className="ml-1.5 inline-block animate-pop rounded-full bg-brand-50 px-1.5 py-px text-xs font-bold whitespace-nowrap text-brand-700 [animation-duration:250ms] motion-reduce:animate-none" data-join-dday>

@@ -47,7 +47,7 @@ export async function companyLevels(companyId: string, users: LevelUser[]): Prom
         all<Att>((a, b) =>
           db()
             .from('attendance')
-            .select('user_id, job_id, work_date, clock_in, clock_out, note, sched_start, job:jobs(start_time)')
+            .select('user_id, job_id, work_date, clock_in, clock_out, note, sched_start, job:jobs(start_time, day_times)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
             .eq('company_id', companyId)
             .in('user_id', ids)
             .order('id')
@@ -76,7 +76,7 @@ export async function companyLevels(companyId: string, users: LevelUser[]): Prom
   for (const a of atts) if (a.job?.start_time) starts.set(a.job_id, a.job.start_time)
   const jobIds = [...new Set(atts.filter((a) => !a.sched_start && !starts.has(a.job_id)).map((a) => a.job_id))]
   for (const ids of chunks(jobIds)) {
-    const { data } = await db().from('jobs').select('id, start_time').eq('company_id', companyId).in('id', ids)
+    const { data } = await db().from('jobs').select('id, start_time, day_times').eq('company_id', companyId).in('id', ids) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     for (const j of (data ?? []) as { id: string; start_time: string }[]) starts.set(j.id, j.start_time)
   }
   const attsBy = new Map<string, Att[]>()

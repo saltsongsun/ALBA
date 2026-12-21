@@ -14,6 +14,7 @@ import type { Application, Attendance, CompanySettings, Job, Settings, ShiftChan
 import { parseSickDay, SICK_DAY_ACTION, sickOf, type SickReason } from './signals' // ✏️ 정기 개선 2026-12-13 18:35: 오늘 아파서·사정으로 쉼 · 먼저 귀가 (sickToday) — 새로 추가
 import { signalOf } from './signals' // ✏️ 정기 개선 2026-12-15 06:35: 다른 회사 칩 '출근 확인' (arriveAskNow · 관리자 홈 할 일과 같은 알아보기) — 새로 추가
 import { askToText, latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈 · waitingAsk(변경 동의 기다리는 사람은 종료 안 누름에서 뺌) · ✏️ 정기 개선 2026-12-12 21:35: askToText 추가
+import { dayStart } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 const COMPANY_COLS =
   'company_name, ceo_name, business_no, company_address, company_phone, contact_name, contact_phone, default_hourly_wage, workplace_5plus'
@@ -448,7 +449,7 @@ export async function absentNow(companyId: string, today: string, now = Date.now
     must(
       await db()
         .from('jobs')
-        .select('id, status, start_date, end_date, start_time, end_time, company_id')
+        .select('id, status, start_date, end_date, start_time, end_time, day_times, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
         .eq('company_id', companyId)
         .in('status', ['open', 'closed'])
         .gte('end_date', today)
@@ -460,7 +461,7 @@ export async function absentNow(companyId: string, today: string, now = Date.now
       (j.status === 'open' || j.status === 'closed') &&
       j.start_date <= today &&
       j.end_date >= today &&
-      kstAt(today, j.start_time).getTime() <= now &&
+      dayStart(j, today).getTime() <= now && // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, j.start_time))
       !workOver(j, today, now),
   )
   if (!jobs.length) return 0
@@ -630,7 +631,7 @@ export async function overEndNow(companyId: string, today: string, now = Date.no
     must(
       await db()
         .from('jobs')
-        .select('id, status, start_date, end_date, start_time, end_time, company_id')
+        .select('id, status, start_date, end_date, start_time, end_time, day_times, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
         .eq('company_id', companyId)
         .in('status', ['open', 'closed'])
         .gte('end_date', today)
@@ -680,7 +681,7 @@ export async function changeUnreadSoon(companyId: string, today: string, tomorro
     must(
       await db()
         .from('jobs')
-        .select('id, status, start_date, end_date, start_time, end_time, company_id')
+        .select('id, status, start_date, end_date, start_time, end_time, day_times, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
         .eq('company_id', companyId)
         .in('status', ['open', 'closed'])
         .gte('end_date', today)
@@ -960,7 +961,7 @@ export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: 
   const { data } = await db()
     .from('attendance')
     // ✏️ 정기 개선 2026-11-29 08:36: job_id·clock_in도 (담당자가 그 공고로 '근무 종료 버튼'을 보냈는지 찾으려고)
-    .select('job_id, clock_in, work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time)')
+    .select('job_id, clock_in, work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time, day_times)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('user_id', userId)
     .is('clock_out', null)
     .order('clock_in', { ascending: false })

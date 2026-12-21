@@ -7,6 +7,7 @@ import { hhmm, kstAt, kstDate, kstTime } from '@/lib/time'
 import type { Attendance, Job } from '@/lib/types'
 import Icon from './Icon'
 import { ClockPanel } from './worker'
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 /**
  * 문의 채팅 안의 근무 시작·종료 (담당자가 '근무 시작하러 가기'·'근무 종료하러 가기' 버튼을 보내면 그 말풍선 아래에 진짜 버튼).
@@ -48,7 +49,8 @@ export default async function ChatClock({ userId, companyId }: { userId: string;
   return (
     <div className="w-[min(78vw,22rem)] space-y-2.5 rounded-2xl bg-white p-3 ring-1 ring-line" data-chat-clock>
       <p className="truncate text-xs font-semibold text-sub">
-        {job.title} · {scheduleText(job)}
+        {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 근무 중이면 그날 시간 (예전: scheduleText(job)) */}
+        {job.title} · {scheduleText(open ? { ...job, ...jobDay(job, open.work_date) } : job)}
       </p>
       {stale ? (
         fallback

@@ -10,6 +10,7 @@ import { parseLate, signalOf } from './signals'
 import { sickOf } from './signals' // ✏️ 사용자 요청 2026-12-13 (2): 아파서·다쳐서 먼저 귀가 상태
 import { sickWord } from './signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": '🙏 사정으로 귀가'
 import { fmtDate, hhmm, kstAt, kstDate, kstTime } from './time'
+import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 
 export type WorkJob = { id: string; title: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string }
 export type WorkApp = { job: WorkJob | null; available_dates?: string[] | null }
@@ -117,8 +118,10 @@ export function todayWorkLine(
       return { ...base, dot: 'bg-emerald-500', live: true, text: `오늘 근무 중 · ${kstTime(att.clock_in)} 시작`, state: 'working' }
     }
     if (workOver(job, today, now)) return { ...base, dot: 'bg-amber-400', live: false, text: '오늘 근무 · 출근 기록 없음', state: 'noRecord' }
-    if (kstAt(today, job.start_time).getTime() > now) {
-      return { ...base, dot: 'bg-amber-400', live: false, text: `오늘 ${hhmm(job.start_time)}~${hhmm(job.end_time)} · 출근 전`, state: 'before' }
+    // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, job.start_time) · hhmm(job.start_time)~hhmm(job.end_time))
+    const day = jobDay(job, today)
+    if (kstAt(today, day.start_time).getTime() > now) {
+      return { ...base, dot: 'bg-amber-400', live: false, text: `오늘 ${hhmm(day.start_time)}~${hhmm(day.end_time)} · 출근 전`, state: 'before' }
     }
     // 시작했는데 출근 기록 없음: 오늘 이 공고로 보낸 마지막 늦어요/현장 확인 요청
     const last = msgs
@@ -130,17 +133,18 @@ export function todayWorkLine(
       ...base,
       dot: 'bg-rose-500',
       live: true,
-      text: `미출근 · ${hhmm(job.start_time)} 시작`,
+      text: `미출근 · ${hhmm(day.start_time)} 시작`, // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: hhmm(job.start_time))
       told: kind === 'late' ? { text: eta ? `${eta} 도착` : '늦어요', tone: 'text-amber-700' } : kind === 'arrive' ? { text: '현장 확인 요청', tone: 'text-brand-700' } : null,
       state: 'absent',
-      due: hhmm(job.start_time), // ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가
+      due: hhmm(day.start_time), // ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가 · ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (예전: hhmm(job.start_time))
     }
   }
   const next = apps
     .map((a) => ({ a, d: nextDay(a, today) }))
     .filter((x): x is { a: WorkApp; d: string } => !!x.d)
-    .sort((x, y) => x.d.localeCompare(y.d) || x.a.job!.start_time.localeCompare(y.a.job!.start_time))[0]
+    .sort((x, y) => x.d.localeCompare(y.d) || jobDay(x.a.job!, x.d).start_time.localeCompare(jobDay(y.a.job!, y.d).start_time))[0] // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: x.a.job!.start_time)
   if (!next) return null
   const j = next.a.job!
-  return { dot: 'bg-sky-400', live: false, text: `다음 근무 ${fmtDate(next.d)} ${hhmm(j.start_time)}`, told: null, title: j.title, href: `/admin/jobs/${j.id}`, state: 'next' }
+  // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: hhmm(j.start_time))
+  return { dot: 'bg-sky-400', live: false, text: `다음 근무 ${fmtDate(next.d)} ${hhmm(jobDay(j, next.d).start_time)}`, told: null, title: j.title, href: `/admin/jobs/${j.id}`, state: 'next' }
 }
