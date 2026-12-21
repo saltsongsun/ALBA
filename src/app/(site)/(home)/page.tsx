@@ -28,6 +28,7 @@ import { pushPublicKey } from '@/lib/push'
 import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import MoreJobs from '@/components/MoreJobs'
 import KeepChipInView from '@/components/KeepChipInView'
+import { AREAS, areaOf, isArea, type Area } from '@/lib/area' // ✏️ 정기 개선 2026-12-20 21:35 (새로 추가): 공고 주소 → 지역(서울·경기 …) 칩
 import { otWaitCount } from '@/lib/otWait' // ✏️ 정기 개선 2026-12-14 22:35: 담당자가 인정한 연장 근무 '확인' 기다림 수 (새로 추가)
 
 /** 홈 공고 목록: 한 번에 보이는 공고 수 · '더 보기' 한 번에 늘어나는 수 · 최대 */
@@ -193,6 +194,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   // 카드의 '✓ 일했던 곳': 그 회사의 '다른' 공고에서 일했을 때만 (지금 이 공고 하나로만 일한 회사면 그 카드엔 없음 · 공고 화면과 같은 기준)
   const workedElsewhere = (j: JobWithAppStatus) => workedApps.some((r) => r.job!.company_id === j.company_id && r.job_id !== j.id)
   const known = sp.known === '1' && !!user && !company
+  // ✏️ 정기 개선 2026-12-20 21:35 (새로 추가): 지역으로 거르기 (?area=서울 · 목록에 있는 시·도 이름만 받음, 다른 값은 무시)
+  const area: Area | null = isArea(sp.area) ? sp.area : null
   // 칩 줄에서 가장 오른쪽에 켜진 거르기 (줄 밖에 숨어 있으면 보이게 밀어 줌)
   const lastOn = known ? 'known' : good ? 'good' : avail ? 'avail' : when
   const plus = (n: number) => kstDate(new Date(Date.parse(`${today}T12:00:00+09:00`) + n * 86_400_000))
@@ -201,7 +204,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   const sun = dow === 0 ? today : plus(7 - dow)
   const overlaps = (j: JobWithAppStatus, from: string, to: string) => j.start_date <= to && j.end_date >= from
   // ✏️ 정기 개선 2026-12-11 00:35: c(겹침 빼기, 기본 켬) 추가 — 끄면 '겹쳐서 뺀 공고'만 셀 때 씀 (예전: (j, w, a, g, k = known))
-  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known, c = true) => {
+  // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 고른 지역) 추가 — null이면 지역 칩 수를 셀 때 씀 (예전: (j, w, a, g, k = known, c = true))
+  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known, c = true, r: Area | null = area) => {
     if (w === 'soon' && !overlaps(j, today, plus(1))) return false
     if (w === 'weekend' && !overlaps(j, dow === 0 ? today : sat, sun)) return false
     if (w === 'week' && !overlaps(j, today, plus(7))) return false
@@ -210,9 +214,25 @@ export default async function HomePage(props: PageProps<'/'>) {
     if (a && c && fullClash(j)) return false // ✏️ 정기 개선 2026-12-11 00:35: 남은 날이 모두 내 확정 근무와 겹치면 '지원 가능'이 아님
     if (g && !((ratings[j.company_id]?.avg ?? 0) >= 4)) return false
     if (k && !workedCos.has(j.company_id)) return false
+    if (r && areaOf(j.address) !== r) return false // ✏️ 정기 개선 2026-12-20 21:35: 고른 지역의 공고만 (주소를 모르는 공고는 뺌)
     return true
   }
   const listed = jobs.filter((j) => matches(j, when, avail, good))
+  // ✏️ 정기 개선 2026-12-20 21:35 — 새로 추가: 지역 칩 (다른 거르기는 그대로 두고 지역만 뺀 공고를 시·도별로 셈 · 많은 순, 같으면 시·도 순)
+  //   공고가 6개 이상이고 지역이 2곳 이상일 때만 줄이 보임 (몇 개 안 되면 거를 필요가 없음 · 한 곳뿐이면 고를 게 없음) · 고른 지역은 0개여도 칩이 남아 풀 수 있음
+  let areaBase = 0
+  const areaRows = (() => {
+    const n = new Map<Area, number>()
+    for (const j of jobs) {
+      if (!matches(j, when, avail, good, known, true, null)) continue
+      areaBase++
+      const a = areaOf(j.address)
+      if (a) n.set(a, (n.get(a) ?? 0) + 1)
+    }
+    if (area && !n.has(area)) n.set(area, 0)
+    return [...n].sort((x, y) => y[1] - x[1] || AREAS.indexOf(x[0]) - AREAS.indexOf(y[0]))
+  })()
+  const showAreas = (areaRows.length >= 2 && areaBase >= 6) || !!area
   // ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: '지원 가능만'에서 내 확정 근무와 겹쳐서 뺀 공고 수 (다른 조건은 다 맞는 것만)
   const clashOut = avail ? jobs.filter((j) => fullClash(j) && matches(j, when, true, good, known, false)).length : 0
   // 지원할 수 있는 공고를 위에, 오늘 근무가 끝난 공고는 맨 아래 따로 (제목의 숫자는 위쪽만)
@@ -241,17 +261,20 @@ export default async function HomePage(props: PageProps<'/'>) {
       anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : undefined}
     />
   )
-  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known) => {
+  // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 지금 고른 지역) 추가 — 다른 칩을 눌러도 지역은 그대로 (예전: (w, a, g, k = known))
+  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known, r: Area | null = area) => {
     const q = new URLSearchParams()
     if (company) q.set('co', company.id)
     if (w) q.set('when', w)
     if (a) q.set('avail', '1')
     if (g) q.set('good', '1')
     if (k) q.set('known', '1')
+    if (r) q.set('area', r) // ✏️ 정기 개선 2026-12-20 21:35
     return q
   }
-  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known) => {
-    const s = filterQuery(w, a, g, k).toString()
+  // ✏️ 정기 개선 2026-12-20 21:35: r(지역) 추가 (예전: (w, a, g = good, k = known) · filterQuery(w, a, g, k))
+  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known, r: Area | null = area) => {
+    const s = filterQuery(w, a, g, k, r).toString()
     return s ? `/?${s}#jobs` : '/#jobs'
   }
   // 같은 거르기 그대로 50개 더 · 새로 붙은 첫 공고로 내려감
@@ -278,6 +301,9 @@ export default async function HomePage(props: PageProps<'/'>) {
     // 일했던 회사 공고가 없으면 다른 회사 공고까지 (가장 먼저 권함)
     const others = known ? jobs.filter((j) => matches(j, when, avail, good, false)).length : 0
     if (others > 0) loosen.unshift({ label: '다른 회사도', n: others, href: filterHref(when, avail, good, false) })
+    // ✏️ 정기 개선 2026-12-20 21:35 — 새로 추가: 고른 지역에 없으면 지역을 풀면 몇 개인지 (가장 먼저 권함)
+    const allAreas = area ? jobs.filter((j) => matches(j, when, avail, good, known, true, null)).length : 0
+    if (allAreas > 0) loosen.unshift({ label: '지역 전체', n: allAreas, href: filterHref(when, avail, good, known, null) })
     loosen.splice(2)
   }
   // 오늘 확정된 근무가 있으면 맨 위에서 바로 출퇴근 화면으로 (카톡 링크로 들어와도 한 번에)
@@ -807,15 +833,49 @@ export default async function HomePage(props: PageProps<'/'>) {
           )}
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-20 21:35 — 새로 추가: 지역 칩 줄 (📍 서울 5 · 경기 3 …) — 공고 주소의 시·도로 거르기
+          지역이 2곳 이상일 때만 · 다른 거르기는 그대로 두고 셈 · 고른 칩을 다시 누르면 풀림 · 고른 칩만 톡 0.25초 (움직임 줄이기면 끔)
+          작은 칩 한 줄 (360px에서 넘치면 옆으로 넘김 · 고른 칩이 밖에 숨으면 가운데로) */}
+      {jobs.length > 0 && showAreas && (
+        <div className="fade-x -mt-2 mb-3 flex items-center gap-1.5 overflow-x-auto pb-1" data-area-row>
+          {area && <KeepChipInView on={area} />}
+          <span aria-hidden className="shrink-0 text-xs text-mute">
+            📍
+          </span>
+          {areaRows.map(([a, n]) => {
+            const on = area === a
+            return (
+              <Link
+                key={a}
+                href={filterHref(when, avail, good, known, on ? null : a)}
+                scroll={false}
+                aria-pressed={on}
+                aria-label={`${a} 공고 ${n}개${on ? ' · 고름 (다시 누르면 풀림)' : ''}`}
+                data-area-chip={a}
+                data-chip-on={on ? '' : undefined}
+                data-track={`홈 거르기: 지역 ${a}`}
+                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                  on ? 'animate-pop bg-brand-50 text-brand-700 ring-1 ring-brand-300 motion-reduce:animate-none' : 'bg-white text-sub ring-1 ring-line'
+                }`}
+              >
+                {on ? '✓ ' : ''}
+                {a} <span className={`tabular-nums ${on ? 'text-brand-600' : n === 0 ? 'text-mute/60' : 'text-mute'}`}>{n}</span>
+              </Link>
+            )
+          })}
+        </div>
+      )}
       {/* 거르기를 켜면 몇 개가 남았는지 바로 */}
-      {jobs.length > 0 && (when || avail || good || known) && listed.length > 0 && (
-        <p key={`${when}-${avail}-${good}-${known}`} className="-mt-1 mb-2 flex animate-pop items-center justify-between gap-2 text-sm text-sub" data-filter-count>
+      {/* ✏️ 정기 개선 2026-12-20 21:35: 지역(area)도 거르기로 셈 (예전: (when || avail || good || known) · key에 area 없음) */}
+      {jobs.length > 0 && (when || avail || good || known || area) && listed.length > 0 && (
+        <p key={`${when}-${avail}-${good}-${known}-${area}`} className="-mt-1 mb-2 flex animate-pop items-center justify-between gap-2 text-sm text-sub" data-filter-count>
           <span>
             조건에 맞는 공고 <b className="text-brand-700 tabular-nums">{listed.length}{hasMore && '+'}</b>개
           </span>
           {/* 거르기를 여러 개 켰을 때 한 번에 처음으로 (칩을 하나씩 다시 누르지 않게) */}
-          {[when, avail, good, known].filter(Boolean).length > 1 && (
-            <Link href={filterHref(null, false, false, false)} scroll={false} className="tap shrink-0 text-xs font-semibold text-mute" data-filter-clear data-track="홈 거르기: 모두 풀기">
+          {/* ✏️ 정기 개선 2026-12-20 21:35: 지역도 세고, 모두 풀기면 지역도 풂 (예전: [when, avail, good, known] · filterHref(null, false, false, false)) */}
+          {[when, avail, good, known, area].filter(Boolean).length > 1 && (
+            <Link href={filterHref(null, false, false, false, null)} scroll={false} className="tap shrink-0 text-xs font-semibold text-mute" data-filter-clear data-track="홈 거르기: 모두 풀기">
               모두 풀기 ✕
             </Link>
           )}
