@@ -15,6 +15,9 @@ const errs = []
   const b = await chromium.launch()
   const pg = async (base) => {
     const ctx = await b.newContext({ ...devices['Galaxy S9+'], locale: 'ko-KR' })
+    // ✏️ 사용자 요청 2026-12-22: 대시보드 '확인할 일'이 상황 버튼 4개로 묶여서 닫힌 상황의 줄은 안 보임 → 이 시험은 줄 내용을 보므로 상황을 모두 펼친 채로 봄 (묶음·버튼 자체는 batch620이 봄)
+    //   예전: 이 줄 없음 (모든 줄이 한 목록으로 늘 보였음)
+    await ctx.addInitScript(() => { const all = () => document.querySelectorAll('details[data-todo-sit]').forEach((d) => { if (d.hasAttribute('name')) d.removeAttribute('name'); if (!d.open) d.open = true }); new MutationObserver(all).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'name'] }) })
     await ctx.addCookies([{ name: 'alba_session', value: cookie(A), url: base }, { name: 'alba_roster', value: roster(A), url: base }])
     const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message.slice(0, 120))); return p
   }

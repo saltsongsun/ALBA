@@ -80,6 +80,41 @@ const TODO_BADGE = {
   calm: 'bg-brand-600 text-white',
 } as const
 
+/** ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식으로 … 상황별로 버튼을 잘 정리해줘" — 새로 추가
+ *  '확인할 일' 줄을 상황 4개로 묶어 버튼으로 (출근 전 · 근무 중 · 끝난 뒤·정산 · 문의·서류) · 누르면 그 상황의 줄만 펼침 (한 번에 하나)
+ *  줄 자체(문구·숫자·링크·버튼)는 그대로 — 어느 버튼 아래에 놓이는지만 정함 */
+const TODO_SITS = [
+  { key: 'before', label: '출근 전', icon: 'calendar' },
+  { key: 'now', label: '근무 중', icon: 'clock' },
+  { key: 'after', label: '끝난 뒤 · 정산', icon: 'card' },
+  { key: 'desk', label: '문의 · 서류', icon: 'chat' },
+] as const
+type TodoSit = (typeof TODO_SITS)[number]['key']
+/** 줄 key 앞부분으로 상황 정하기 — 근무 중: 미출근·종료 안 누름(오늘)·출근 확인·근무시간 변경 / 출근 전: 집결·일정 변경·공지·견적 마감
+ *  끝난 뒤·정산: 기록 정정·연장 확인·종료 안 누름(지난 날)·급여 지급 전·결과 안 알림·외주 대금 / 나머지(문의·가입 신청·서명·서류·서식)는 문의·서류 */
+function todoSit(key: string): TodoSit {
+  if (/^(absent|over|arrive|shift)-/.test(key)) return 'now'
+  if (/^(meeting|change|notice)-/.test(key) || key === 'quote-due') return 'before'
+  if (/^(fix|ot|open|unpaid|lapsed)-/.test(key) || key.startsWith('vpay-')) return 'after'
+  return 'desk'
+}
+/** 급한 정도 (빨강 3 · 주황 2 · 그 밖 1) — 버튼 색과 처음 펼칠 상황을 고를 때 */
+const todoRank = (tone: string) => (tone === 'text-rose-600' ? 3 : tone === 'text-amber-700' ? 2 : 1)
+/** 상황 버튼 색: [닫힘, 펼침(채움)] · 숫자 동그라미 [닫힘, 펼침] */
+const SIT_TONE = {
+  rose: ['bg-white text-ink ring-rose-200 group-open/sit:bg-rose-600 group-open/sit:text-white group-open/sit:ring-rose-600', 'bg-rose-500 text-white group-open/sit:bg-white group-open/sit:text-rose-600'],
+  amber: ['bg-white text-ink ring-amber-200 group-open/sit:bg-amber-500 group-open/sit:text-white group-open/sit:ring-amber-500', 'bg-amber-100 text-amber-800 group-open/sit:bg-white group-open/sit:text-amber-700'],
+  calm: ['bg-white text-ink ring-line group-open/sit:bg-brand-600 group-open/sit:text-white group-open/sit:ring-brand-600', 'bg-brand-600 text-white group-open/sit:bg-white group-open/sit:text-brand-700'],
+} as const
+/** 버튼 자리: 휴대폰 2×2 · 넓은 화면 한 줄 4개 (버튼 높이 4rem · 사이 8px) */
+const sitAt = (i: number) =>
+  ({
+    '--sl': i % 2 ? 'calc(50% + 4px)' : '0px',
+    '--st': i >= 2 ? 'calc(4rem + 8px)' : '0px',
+    '--ml': `calc((100% + 8px) * ${i} / 4)`,
+  }) as React.CSSProperties
+const SIT_POS = 'absolute left-[var(--sl)] top-[var(--st)] h-16 w-[calc(50%-4px)] md:left-[var(--ml)] md:top-0 md:w-[calc((100%-24px)/4)]'
+
 const ICONS = {
   working: <path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" />,
   pending: <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6" />,
@@ -1125,6 +1160,18 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const todoTplRows = todos.filter((t) => t.unit === '칸').length
   const todoTotal = todos.reduce((t, x) => t + (x.unit === '칸' ? 1 : x.n), 0)
   const todoTone: keyof typeof TODO_BADGE = todos.some((t) => t.tone === 'text-rose-600') ? 'rose' : todos.some((t) => t.tone === 'text-amber-700') ? 'amber' : 'calm'
+  // ✏️ 사용자 요청 2026-12-22 '상황별 버튼' — 새로 추가: 줄을 상황 4개로 나눔 (줄 순서는 위 목록 그대로)
+  //   n = 그 상황 합계 (위 합계와 같은 방식 · 서식 칸 줄은 1) · top = 가장 급한 줄 (버튼 아래 작은 줄) · 처음 펼칠 상황 = 가장 급한 줄이 있는 곳 (같으면 근무 중 → 출근 전 → 끝난 뒤 → 문의·서류)
+  const sits = TODO_SITS.map((s) => {
+    const items = todos.filter((t) => todoSit(t.key) === s.key)
+    const top = items.reduce<Todo | undefined>((b, t) => (!b || todoRank(t.tone) > todoRank(b.tone) ? t : b), undefined)
+    const rank = top ? todoRank(top.tone) : 0
+    return { ...s, items, top, rank, n: items.reduce((x, t) => x + (t.unit === '칸' ? 1 : t.n), 0), tone: (rank === 3 ? 'rose' : rank === 2 ? 'amber' : 'calm') as keyof typeof SIT_TONE }
+  })
+  const SIT_FIRST: TodoSit[] = ['now', 'before', 'after', 'desk']
+  const sitOpen = sits
+    .filter((s) => s.items.length > 0)
+    .sort((a, b) => b.rank - a.rank || SIT_FIRST.indexOf(a.key) - SIT_FIRST.indexOf(b.key))[0]?.key
   const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm } = await pendingExtrasP
   // '보통 3시간 내 답변 · 가장 오래 기다린 지원 2일째' (한 시간 넘게 기다린 지원자가 있을 때만 뒤쪽)
   const oldestMin = pendingApps.length ? (Date.now() - Math.min(...pendingApps.map((p) => Date.parse(p.created_at)))) / 60_000 : 0
@@ -1805,8 +1852,49 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               {todoTotal}
             </span>
           </h2>
-          <ul className="divide-y divide-line">
-            {todos.map((t, i) => (
+          {/* ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식으로 … 상황별로 버튼을 잘 정리해줘" — 예전: 모든 줄을 한 목록(<ul>)으로 길게 · todos.map
+              상황 버튼 4개 (출근 전 · 근무 중 · 끝난 뒤·정산 · 문의·서류 / 휴대폰 2×2 · 넓은 화면 한 줄) · 버튼에 상황 합계 + 가장 급한 줄 한 줄
+              누르면 그 상황의 줄만 버튼 아래에 펼침 (한 번에 하나 · details name) · 처음엔 가장 급한 상황 하나만 펼쳐 둠 · 할 일 없는 상황은 흐린 '✓ 할 일 없음' 칸
+              버튼 색 = 그 상황에서 가장 급한 줄 (빨강·주황·파랑) · 펼친 버튼은 그 색으로 채움 (0.15초) · 누르는 동안 0.97배 · 숫자가 바뀌면 톡 (0.25초) · 움직임 줄이기면 끔
+              줄 하나하나(문구·숫자·링크·버튼)는 예전 그대로 */}
+          <div className="relative pt-[9.25rem] md:pt-[4.75rem]" data-todo-sits={sitOpen ?? ''}>
+            {sits.map((s, si) =>
+              s.items.length === 0 ? (
+                <div key={s.key} className={`${SIT_POS} flex flex-col justify-center gap-0.5 rounded-xl bg-bg px-3 text-mute`} style={sitAt(si)} data-todo-sit-empty={s.key}>
+                  <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold">
+                    <Icon name={s.icon} />
+                    <span className="min-w-0 truncate">{s.label}</span>
+                  </span>
+                  <span className="text-[11px]">✓ 할 일 없음</span>
+                </div>
+              ) : (
+                <details key={s.key} name="todo-sit" open={s.key === sitOpen} className="group/sit" data-todo-sit={s.key} data-todo-sit-n={s.n}>
+                  <summary
+                    className={`${SIT_POS} flex cursor-pointer flex-col justify-center gap-0.5 rounded-xl px-3 ring-1 transition-[background-color,color,box-shadow,transform] duration-150 select-none before:hidden active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${SIT_TONE[s.tone][0]}`}
+                    style={sitAt(si)}
+                    data-todo-sit-btn={s.key}
+                    data-todo-sit-tone={s.tone}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-bold">
+                      <Icon name={s.icon} />
+                      <span className="min-w-0 truncate">{s.label}</span>
+                      <b
+                        key={s.n}
+                        className={`ml-auto shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full px-1.5 py-px text-[11px] transition-colors duration-150 motion-reduce:animate-none motion-reduce:transition-none ${SIT_TONE[s.tone][1]}`}
+                        data-todo-sit-count
+                      >
+                        {s.n}
+                      </b>
+                    </span>
+                    {s.top && (
+                      <span className="flex min-w-0 text-[11px] opacity-80" data-todo-sit-top>
+                        <span className="min-w-0 truncate">{s.top.key.startsWith('lapsed-') ? `결과 안 알림 · ${s.top.text}` : s.top.text}</span>
+                        {s.items.length > 1 && <span className="shrink-0 whitespace-nowrap">&nbsp;외 {s.items.length - 1}</span>}
+                      </span>
+                    )}
+                  </summary>
+          <ul className="divide-y divide-line" data-todo-panel={s.key}>
+            {s.items.map((t, i) => (
               // 줄이 위에서부터 차례로 살짝 올라옴 (0.25초 · 새로 생긴 일만 다시 올라옴 · 움직임 줄이기면 바로)
               <li
                 key={t.key}
@@ -1924,6 +2012,10 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               </li>
             ))}
           </ul>
+                </details>
+              ),
+            )}
+          </div>
         </section>
       )}
       {/* 인원이 모자란 공고: 흰 카드 + 작은 빨간 점 · 공고마다 한 줄 (사용자 요청 '디자인 더 깔끔하게') */}

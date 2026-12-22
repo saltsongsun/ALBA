@@ -62,6 +62,9 @@ const hex = (n) => n.toString(16).padStart(12, '0')
   const errs = []
   const mk = async (uid, opts = {}) => {
     const ctx = await b.newContext({ ...devices['Galaxy S9+'], viewport: { width: 360, height: 740 }, locale: 'ko-KR', ...opts })
+    // ✏️ 사용자 요청 2026-12-22: 대시보드 '확인할 일'이 상황 버튼 4개로 묶여서 닫힌 상황의 줄은 안 보임 → 이 시험은 줄 내용을 보므로 상황을 모두 펼친 채로 봄 (묶음·버튼 자체는 batch620이 봄)
+    //   예전: 이 줄 없음 (모든 줄이 한 목록으로 늘 보였음)
+    await ctx.addInitScript(() => { const all = () => document.querySelectorAll('details[data-todo-sit]').forEach((d) => { if (d.hasAttribute('name')) d.removeAttribute('name'); if (!d.open) d.open = true }); new MutationObserver(all).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'name'] }) })
     await ctx.addInitScript(() => { try { sessionStorage.setItem('photo-prompt-later', '1'); localStorage.setItem('push-nudge-later', String(Date.now())); localStorage.setItem('alba_install_hide_until', String(Date.now() + 864e5)) } catch {} })
     await ctx.addCookies([{ name: 'alba_session', value: cookie(uid), url: D }, { name: 'hw_company', value: C1, url: D }])
     const p = await ctx.newPage()
@@ -98,7 +101,10 @@ const hex = (n) => n.toString(16).padStart(12, '0')
   const rows = n.locator('[data-todo]')
   const anim = await rows.evaluateAll((els) => els.map((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration, getComputedStyle(el).animationDelay]))
   ok('확인할 일 줄 올라옴 0.25초', anim.length >= 2 && anim.every((x) => x[0] === 'rise' && x[1] === '0.25s'), JSON.stringify(anim.slice(0, 3)))
-  ok('위에서부터 차례로 (뒤 줄일수록 늦게)', anim.length >= 2 && parseFloat(anim[1][2]) > parseFloat(anim[0][2]), JSON.stringify(anim.map((x) => x[2])))
+  // ✏️ 사용자 요청 2026-12-22 ('확인할 일'을 상황 버튼 4개로 묶음): 줄이 상황마다 따로 모여서, 차례(늦게 올라옴)도 상황 안에서 다시 0부터 셈 → 같은 상황 안 줄끼리 비교
+  //   예전: ok('위에서부터 차례로 (뒤 줄일수록 늦게)', anim.length >= 2 && parseFloat(anim[1][2]) > parseFloat(anim[0][2]), …) (모든 줄이 한 목록이었음)
+  const grpDelays = await n.locator('[data-todo-panel]').evaluateAll((uls) => uls.map((ul) => [...ul.querySelectorAll(':scope > [data-todo]')].map((el) => parseFloat(getComputedStyle(el).animationDelay))).filter((d) => d.length >= 2))
+  ok('위에서부터 차례로 (같은 상황 안에서 뒤 줄일수록 늦게)', grpDelays.length >= 1 && grpDelays.every((d) => d.every((x, i) => i === 0 || x > d[i - 1])), JSON.stringify(grpDelays))
   const total = n.locator('[data-todo-total]')
   ok('합계 숫자 톡 0.25초', JSON.stringify(await total.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])) === '["pop","0.25s"]')
   // ✏️ 정기 개선 2026-12-10 06:35: '서식에 빠진 칸' 줄(…칸)은 서식 1개로 셈 · 예전: 줄 숫자를 그대로 더함
