@@ -11,6 +11,8 @@ import { mapLinks } from '@/lib/map'
 import { checkCoords, parseCoords, walkMin } from '@/lib/coords' // ✏️ 정기 개선 2026-12-15 22:35: 지도 링크·도분초 좌표 붙여넣기 · 한국 밖 좌표 확인 · 반경 걸어서 몇 분 (새 파일)
 import type { Job, JobCondition } from '@/lib/types'
 import Fold from './Fold'
+import TraitPicker from './TraitPicker' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩 (새 파일)
+import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import type { RecentJobValues } from '@/lib/recent-job'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
@@ -794,6 +796,8 @@ export default function JobForm({
             <input name="task" className="input" defaultValue={job?.task ?? ''} placeholder="관람객 안내, 동선 통제, 부스 운영 보조" />
           </Field>
         </div>
+        {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): '일 특징' 칩 — 업무내용 바로 아래 (지원자가 어떤 일인지 한눈에) */}
+        <TraitPicker initial={splitTraits(job?.conditions).traits} />
         <Field label="상세 설명">
           <textarea name="description" rows={4} className="input" defaultValue={job?.description ?? ''} placeholder="근무자에게 알릴 내용 (식사 제공, 우천 시 안내 등)" />
         </Field>
@@ -1234,7 +1238,8 @@ export default function JobForm({
         )}
       </Fold>
 
-      <PostingEditor initial={job?.conditions ?? []} hidden={job?.hidden_fields ?? []} recent={job ? [] : (recent?.conditions ?? [])} />
+      {/* ✏️ 사용자 요청 2026-12-22: '일 특징' 줄은 위 칩에서 고치므로 추가 조건 목록에서는 뺌 · 예전: initial={job?.conditions ?? []} */}
+      <PostingEditor initial={splitTraits(job?.conditions).rest} hidden={job?.hidden_fields ?? []} recent={job ? [] : (recent?.conditions ?? [])} />
 
       <Fold
         id="docs"

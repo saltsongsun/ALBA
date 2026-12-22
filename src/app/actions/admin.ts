@@ -22,6 +22,7 @@ import { HEADCOUNT_SHOWN, HEADCOUNT_TBD, hiddenFromForm } from '@/lib/jobFields'
 import { calcDay, estimateDay, MIN_WAGE_2026, OT_ASK_MIN, scheduledEnd, settle, shiftOf, workOver } from '@/lib/pay'
 import { tellWorkers } from '@/lib/notify'
 import { contractNameOf, myWorkTab } from '@/lib/members'
+import { TRAIT_LABEL, traitValue } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징'
 import { overLimit } from '@/lib/ratelimit'
 import { sendPush } from '@/lib/push'
 import { agreedShiftFor, applyAgreedShift, freezeAttendance, requestShiftChange, span, supersedeLinked } from '@/lib/shift' // ✏️ 2026-12-12: supersedeLinked 추가 // ✏️ 정기 개선 2026-11-27 23:35: span
@@ -108,8 +109,15 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
   // 근무시간 절사: 새 공고 기본은 30분 단위 (사용자 지시 2026-11-09 '분 단위 인정은 기본이 안 되게 · 30분 단위가 기본')
   const round = int(form, 'round_unit', 30)
   const status = (['draft', 'open', 'closed', 'done', 'cancelled'] as const).find((m) => m === str(form, 'status')) ?? 'open'
-  const conditions = parseConditions(str(form, 'conditions', 5000))
+  // ✏️ 사용자 요청 2026-12-22: 'let'으로 바꿈 (아래 '일 특징'을 합치려고) · 예전: const conditions = parseConditions(…)
+  let conditions = parseConditions(str(form, 'conditions', 5000))
   if (!conditions) return { error: '근무 조건을 다시 입력해 주세요.' }
+  // ✏️ 사용자 요청 2026-12-22 (새로 추가): 공고 '일 특징' 칩 — 추가 조건 안 '일 특징' 한 줄로 저장 (새 DB 칸 없음)
+  //   공고 만들기 화면에서 보낸 칸(traits)이 있을 때만 바꿈 · 정해진 목록(lib/traits)에 있는 것만 · 최대 5개 · 없으면 그 줄을 뺌
+  if (form.has('traits')) {
+    const value = traitValue(form.getAll('traits').map(String), str(form, 'trait_skill', 40))
+    conditions = [...conditions.filter((c) => c.label !== TRAIT_LABEL).slice(0, value ? 14 : 15), ...(value ? [{ label: TRAIT_LABEL, value }] : [])]
+  }
   // 모두싸인 등 다른 서비스 서명 링크 (https만)
   const contractUrl = str(form, 'contract_method') === 'external' ? optStr(form, 'contract_url', 500) : null
   if (contractUrl && !/^https:\/\/[^\s]+$/.test(contractUrl)) return { error: '서명 링크는 https://로 시작하는 주소로 넣어 주세요.' }

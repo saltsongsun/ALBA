@@ -50,6 +50,7 @@ import { coworkersOnJob } from '@/lib/coworkers'
 import { AckButton, AckMark, ChangeRows, payShort, type Notice } from '@/components/NoticeAck' // ✏️ 정기 개선 2026-12-10 18:35: payShort 추가 (예전: AckButton, AckMark, ChangeRows, Notice)
 import { parseChanges, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-10 18:35: parseChanges 추가 (예전: signalOf, WAIT_HEAD)
 import WaitNoteLine from '@/components/WaitNoteLine'
+import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩
 import { workerInCompany } from '@/lib/company'
 
 async function load(id: string) {
@@ -375,6 +376,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // ✏️ 정기 개선 2026-12-10 18:35: 맨 위 '일정이 바뀌었어요' 알림과 같은 조건일 때만 아래 칸에 '바뀜' 표시 (새 줄 · 예전: 없음)
   const marks =
     lastChange && app && ['approved', 'applied'].includes(app.status) && job.status !== 'cancelled' && job.end_date >= kstDate() ? changeMarks(lastChange, job) : {}
+  // ✏️ 사용자 요청 2026-12-22 (새로 추가): 공고 '일 특징' 칩 (추가 조건 안 '일 특징' 줄에서)
+  const jobTraits = splitTraits(job.conditions).traits
   const otherCounts = countApps(others, 'approved')
   const approved = counts[job.id] ?? 0
   const pendingIds = myDocs.filter((d) => d.status === 'pending').map((d) => d.id)
@@ -826,6 +829,42 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             </Row>
           )}
           {job.task && <Row k="업무">{job.task}</Row>}
+          {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): '일 특징' 칩 — 어떤 일인지 한눈에 (칩이 차례로 톡 0.25초 · 움직임 줄이기면 없음)
+              '무슨 일인지 자세히'를 누르면 칩마다 한 줄 설명 · 저장은 추가 조건의 '일 특징' 줄 (아래 조건 목록에서는 뺌) */}
+          {jobTraits.length > 0 && (
+            <Row k="일 특징">
+              <span className="flex flex-wrap gap-1.5 whitespace-normal" data-job-traits={jobTraits.map((t) => t.key).join(' ')}>
+                {jobTraits.map((t, i) => (
+                  <span
+                    key={t.key}
+                    title={t.hint}
+                    data-job-trait={t.key}
+                    className="inline-flex animate-pop items-center gap-1 rounded-full bg-brand-50 px-2.5 py-1 text-[13px] leading-none font-semibold whitespace-nowrap text-brand-800 ring-1 ring-brand-100 [animation-duration:250ms] motion-reduce:animate-none"
+                    style={{ animationDelay: `${i * 40}ms` }}
+                  >
+                    <span aria-hidden>{t.emoji}</span>
+                    {t.label}
+                    {t.detail && <span className="font-medium text-brand-700">· {t.detail}</span>}
+                  </span>
+                ))}
+              </span>
+              <details className="group/tr mt-1.5 whitespace-normal" data-job-traits-more>
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-sub before:hidden">
+                  무슨 일인지 자세히
+                  <span aria-hidden className="transition-transform duration-200 group-open/tr:rotate-90 motion-reduce:transition-none">
+                    ›
+                  </span>
+                </summary>
+                <ul className="mt-1 space-y-0.5 text-[13px] text-sub">
+                  {jobTraits.map((t) => (
+                    <li key={t.key}>
+                      <span aria-hidden>{t.emoji}</span> {t.hint}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </Row>
+          )}
           {job.dress_code && (
             <Row k="복장" mark={marks['복장']}>
               {job.dress_code}
@@ -836,7 +875,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               {job.supplies}
             </Row>
           )}
-          {job.conditions.map((c, i) => (
+          {/* ✏️ 사용자 요청 2026-12-22: '일 특징' 줄은 위 칩으로 보이므로 여기서는 뺌 · 예전: {job.conditions.map(…)} */}
+          {splitTraits(job.conditions).rest.map((c, i) => (
             <Row key={i} k={c.label}>
               {c.value}
             </Row>

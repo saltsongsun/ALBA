@@ -7,6 +7,7 @@ import { headcountTbd, shows } from '@/lib/jobFields'
 import { estimateDay, workOver } from '@/lib/pay'
 import { fmtDate, fmtDateRange, kstAt, kstDate, minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-07 17:35: minutesText 추가 (예전: fmtDateRange, kstAt, kstDate) · ✏️ 2026-12-14 07:35: fmtDate 추가
 import type { Job } from '@/lib/types'
+import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩
 import { CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 + 부르는 이름 (예전: 없음)
 
 export function wageBadge(job: Job): string {
@@ -84,6 +85,7 @@ export default function JobCard({
   // 인원 미정 공고: 남은 자리·칸 대신 '인원 미정' 한마디
   const tbd = headcountTbd(job)
   const showCount = shows(job, 'headcount') && !tbd
+  const traits = splitTraits(job.conditions).traits // ✏️ 사용자 요청 2026-12-22: '일 특징' 칩 (없으면 빈 줄 없음)
   const dayEst = job.pay_type !== 'daily' && job.hourly_wage > 0 && shows(job, 'estimate') ? estimateDay(job).gross : null
   // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 다 찬 공고라도 자리 남은 날이 있으면 '정원 마감' 대신 그날을 보여 줌 (지원은 원래도 받고 있음)
   const seatDay = showCount && full && job.status === 'open' && !over && seat && seat.seats > 0 ? seat : null
@@ -191,6 +193,24 @@ export default function JobCard({
         {fmtDateRange(job.start_date, job.end_date)} {scheduleText(job)}
         {job.location_name && <span className="text-mute"> · {job.location_name}</span>}
       </p>
+      {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): '일 특징' 칩 — 어떤 일인지 카드에서 한눈에 (3개까지 + '외 n') · 없으면 줄 없음
+          칩이 차례로 톡 (0.25초 · 움직임 줄이기면 없음) · 기술은 분야가 있으면 '기술(음향)' */}
+      {traits.length > 0 && (
+        <p className="mt-1.5 flex flex-wrap gap-1" data-card-traits={traits.map((t) => t.key).join(' ')}>
+          {traits.slice(0, 3).map((t, i) => (
+            <span
+              key={t.key}
+              title={t.hint}
+              className="inline-flex animate-pop items-center gap-0.5 rounded-full bg-bg px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-sub ring-1 ring-line [animation-duration:250ms] motion-reduce:animate-none"
+              style={{ animationDelay: `${i * 40}ms` }}
+            >
+              <span aria-hidden>{t.emoji}</span>
+              {t.key === 'skill' && t.detail ? `기술(${t.detail})` : t.label}
+            </span>
+          ))}
+          {traits.length > 3 && <span className="self-center text-[11px] font-semibold text-mute">외 {traits.length - 3}</span>}
+        </p>
+      )}
       <div className="mt-3 flex items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-lg font-extrabold tracking-tight">
