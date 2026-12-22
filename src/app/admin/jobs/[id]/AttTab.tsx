@@ -44,6 +44,17 @@ import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용�
 
 // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 관리자 사유 칸 이름 (새로 추가 · 예전: 아파서·다쳐서 둘만 안에 적혀 있었음)
 const reasonLabel = (r: SickReason) => (r === '다쳐서' ? '🩹 다쳐서' : r === '개인 사정으로' ? '🙏 개인 사정' : '🤒 아파서')
+// ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식 · 상황별로 버튼을 잘 정리" (새로 추가): 사람 카드 아래 '상황별 버튼' 줄의 모양
+//   ACT_BTN = 접기 제목(summary)을 한 줄 버튼으로 (칸 위쪽 줄에 나란히 · 누른 버튼은 진하게 채움 · 0.15초 색 바뀜 · 움직임 줄이기면 끔)
+//   ACT_PANEL = 펼친 칸은 버튼 색과 같은 옅은 상자 · ACT_TONE = 버튼별 색 (기록 = 검정 · 아파서 = 하늘 · 귀가 조치 = 빨강)
+const ACT_BTN =
+  'absolute top-3 flex h-10 cursor-pointer items-center justify-center gap-1 rounded-xl px-1 text-[13px] font-bold whitespace-nowrap ring-1 transition-[background-color,color,box-shadow,transform] duration-150 select-none before:hidden active:scale-[0.97] motion-reduce:transition-none'
+const ACT_PANEL = 'group/act open:rounded-xl open:p-3 open:ring-1'
+const ACT_TONE = {
+  ink: ['bg-white text-ink ring-line group-open/act:bg-ink group-open/act:text-white group-open/act:ring-ink', 'open:bg-white open:ring-line'],
+  sky: ['bg-sky-50 text-sky-800 ring-sky-200 group-open/act:bg-sky-600 group-open/act:text-white group-open/act:ring-sky-600', 'open:bg-sky-50/70 open:ring-sky-100'],
+  rose: ['bg-rose-50 text-rose-700 ring-rose-200 group-open/act:bg-rose-600 group-open/act:text-white group-open/act:ring-rose-600', 'open:bg-rose-50/70 open:ring-rose-100'],
+} as const
 
 export default async function AttTab({
   job,
@@ -906,6 +917,19 @@ export default async function AttTab({
           const lateFix = !!a && lateMin > 60 && !a.adj_in && !a.paid && appOf.get(uid)?.admin_memo !== EMERGENCY_MEMO
           const late = !a ? lateOf.get(uid) : undefined
           const ask = !a ? arriveOf.get(uid) : undefined
+          // ✏️ 사용자 요청 2026-12-22 (새로 추가): 이 사람 카드에 보일 '상황별 버튼' — 아래 칸들이 나오는 조건과 똑같이 고름 (보이는 칸·조건은 그대로)
+          //   근무 중: 기록 수정 · 먼저 귀가 · 귀가 조치 / 끝남: 기록 보기 · 수정 / 출근 전: 출퇴근 등록(그날부터) · 못 와요
+          //   actAt = 버튼 줄에서 몇 번째 칸인지 (칸 너비를 똑같이 나눔 · 사이 6px)
+          const actKeys = [
+            a ? 'rec' : date > today ? '' : 'add',
+            a && !a.clock_out ? 'sick' : '',
+            a && !a.clock_out ? 'dismiss' : '',
+            !a && appOf.get(uid) && job.status !== 'cancelled' && job.status !== 'draft' ? 'sickday' : '',
+          ].filter(Boolean)
+          const actAt = (k: string) => ({
+            left: `calc((100% + 6px) * ${actKeys.indexOf(k)} / ${actKeys.length})`,
+            width: `calc((100% - ${6 * (actKeys.length - 1)}px) / ${actKeys.length})`,
+          })
           const status = !a
             ? ask
               ? { label: '출근 요청', cls: 'bg-brand-600 text-white' }
@@ -1397,12 +1421,22 @@ export default async function AttTab({
                   {/* ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어" (새로 추가 · 예전: 없음 — 귀가 조치(불성실)만 있었음):
                       근무자가 아파서 앱을 누르기 어렵거나 이미 집에 갔을 때 담당자가 대신 '근무 종료' 기록 (지금 · n분 전 · 직접 고른 시각)
                       · 그 시각까지 일한 시간 급여는 그대로 · 신뢰도에 안 들어감 · 근무자에게 '몸조리 잘 하세요' 안내 · 다쳐서를 고르면 산재 안내 (0.25초 톡 · 움직임 줄이기면 없음) */}
+                  {/* ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식 · 상황별로 버튼을 잘 정리" (새로 추가):
+                      아래 칸들(기록 보기·수정 / 출퇴근 등록 / 먼저 귀가 / 귀가 조치 / 못 와요)의 제목을 위쪽 한 줄 버튼으로 모음 (상황에 맞는 버튼만 · 같은 너비)
+                      누르면 그 칸만 버튼 아래에 펼침 (한 사람 안에서 하나만 열림 · 다시 누르면 닫힘) · 칸 안의 글·버튼·동작은 그대로
+                      예전: 칸마다 위에 줄을 긋고 글자 제목이 세로로 쌓여 있었음 (mt-3 border-t border-line pt-2.5 · 글자만 · 눈에 잘 안 띔) */}
+                  <div className={`relative mt-3 border-t border-line ${actKeys.length ? 'pt-[3.75rem]' : 'pt-2.5'}`} data-att-acts={actKeys.join(' ')}>
                   {a && !a.clock_out && (
-                    <details className="mt-3 border-t border-line pt-2.5" data-att-sick-fold>
-                      <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sick>
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '🤒 먼저 귀가' 버튼 (하늘색) · 펼치면 하늘색 상자 · 맨 위에 예전 제목 한 줄
+                    //   예전: <details className="mt-3 border-t border-line pt-2.5"> · <summary className="tap cursor-pointer text-sm font-semibold text-sky-700">🤒 아프거나 사정이 있어 먼저 귀가</summary>
+                    <details name={`act-${uid}`} className={`${ACT_PANEL} ${ACT_TONE.sky[1]}`} data-att-sick-fold>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.sky[0]}`} style={actAt('sick')} title="아프거나 사정이 있어 먼저 귀가" data-att-sick>
                         {/* ✏️ (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 먼저 귀가 */}
-                        🤒 아프거나 사정이 있어 먼저 귀가
+                        🤒 먼저 귀가
                       </summary>
+                      <p className="text-[13px] font-bold text-sky-900" data-att-act-title>
+                        🤒 아프거나 사정이 있어 먼저 귀가
+                      </p>
                       <form action={sickLeaveByAdmin.bind(null, a.id)} className="group/sick mt-2 space-y-2.5">
                         <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="먼저 귀가한 사유">
                           {SICK_REASONS.map((r, i) => (
@@ -1455,10 +1489,15 @@ export default async function AttTab({
 
                   {/* 불성실 근무자 귀가 조치: 지금 시각으로 종료하고 사유를 남겨 알림 (일한 시간 급여는 지급) */}
                   {a && !a.clock_out && (
-                    <details className="mt-3 border-t border-line pt-2.5">
-                      <summary className="tap cursor-pointer text-sm font-semibold text-rose-600" data-att-dismiss>
-                        <Icon name="home" /> 귀가 조치 (불성실 근무)
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '귀가 조치' 버튼 (빨강 · 집 그림 그대로) · 펼치면 빨간 상자 · 맨 위에 예전 제목 한 줄
+                    //   예전: <details className="mt-3 border-t border-line pt-2.5"> · <summary className="tap cursor-pointer text-sm font-semibold text-rose-600"><Icon name="home" /> 귀가 조치 (불성실 근무)</summary>
+                    <details name={`act-${uid}`} className={`${ACT_PANEL} ${ACT_TONE.rose[1]}`} data-att-dismiss-fold>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.rose[0]}`} style={actAt('dismiss')} title="귀가 조치 (불성실 근무)" data-att-dismiss>
+                        <Icon name="home" /> 귀가 조치
                       </summary>
+                      <p className="text-[13px] font-bold text-rose-800" data-att-act-title>
+                        귀가 조치 (불성실 근무)
+                      </p>
                       <form action={dismissWorker.bind(null, a.id)} className="mt-2 space-y-2.5">
                         <div className="flex flex-wrap gap-1.5">
                           {DISMISS_REASONS.map((r, i) => (
@@ -1492,11 +1531,16 @@ export default async function AttTab({
                     const app = appOf.get(uid)!
                     const later = (app.available_dates?.length ? app.available_dates : dates).filter((d) => d > date).sort()
                     return (
-                      <details className="mt-3 border-t border-line pt-2.5" data-att-sickday-fold={uid}>
-                        <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sickday>
+                      // ✏️ 사용자 요청 2026-12-22: 칸 → '🤒 못 와요' 버튼 (하늘색) · 펼치면 하늘색 상자 · 맨 위에 예전 제목 한 줄
+                      //   예전: <details className="mt-3 border-t border-line pt-2.5"> · <summary className="tap cursor-pointer text-sm font-semibold text-sky-700">🤒 아프거나 사정이 있어 못 와요</summary>
+                      <details name={`act-${uid}`} className={`${ACT_PANEL} ${ACT_TONE.sky[1]}`} data-att-sickday-fold={uid}>
+                        <summary className={`${ACT_BTN} ${ACT_TONE.sky[0]}`} style={actAt('sickday')} title="아프거나 사정이 있어 못 와요" data-att-sickday>
                           {/* ✏️ (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 못 와요 */}
-                          🤒 아프거나 사정이 있어 못 와요
+                          🤒 못 와요
                         </summary>
+                        <p className="text-[13px] font-bold text-sky-900" data-att-act-title>
+                          🤒 아프거나 사정이 있어 못 와요
+                        </p>
                         <form action={sickDayByAdmin.bind(null, app.id, date)} className="group/sickday mt-2 space-y-2.5">
                           <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="못 오는 사유">
                             {SICK_REASONS.map((r, i) => (
@@ -1538,8 +1582,12 @@ export default async function AttTab({
 
                   {a ? (
                     // 정산 탭의 '✏️ 시간 수정'으로 왔으면 펼친 채로
-                    <details open={fix === uid ? true : undefined} className="mt-3 border-t border-line pt-2.5">
-                      <summary className="cursor-pointer text-sm font-semibold text-sub">기록 보기 · 수정</summary>
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '기록 수정' 버튼 (흰 바탕 검정 글 · 연필 그림 · 버튼이 하나뿐이면 '기록 보기 · 수정' 그대로) · 펼치면 흰 상자 · 펼친 채로 오는 조건 그대로
+                    //   예전: <details open={…} className="mt-3 border-t border-line pt-2.5"> · <summary className="cursor-pointer text-sm font-semibold text-sub">기록 보기 · 수정</summary>
+                    <details name={`act-${uid}`} open={fix === uid ? true : undefined} className={`${ACT_PANEL} ${ACT_TONE.ink[1]}`} data-att-rec-fold>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.ink[0]}`} style={actAt('rec')} title="기록 보기 · 수정" data-att-rec>
+                        <Icon name="pen" /> {actKeys.length >= 3 ? '기록 수정' : '기록 보기 · 수정'}
+                      </summary>
                       <div className="mt-2 rounded-xl bg-bg px-3 py-2 text-xs text-sub">
                         앱 기록: 출근 {kstTime(a.clock_in)}
                         {/* ✏️ 정기 개선 2026-12-16 10:35: 거리는 1km부터 'n.nkm'로 짧게 · 많이 먼 쪽은 빨간 굵은 글자 — 예전: ' (현장에서 1234m)' · ' (1234m)' 그대로 회색 */}
@@ -1708,13 +1756,21 @@ export default async function AttTab({
                     </details>
                   ) : date > today ? (
                     // 아직 오지 않은 날은 수기 등록이 안 됨 (서버도 막음 · 보안 점검 2026-11-25)
-                    <p className="mt-3 border-t border-line pt-2.5 text-xs text-mute" data-att-add-later>
+                    // ✏️ 사용자 요청 2026-12-22: 위 버튼 줄 상자 안으로 들어가서 줄·여백은 상자가 맡음 (글은 그대로) — 예전: className="mt-3 border-t border-line pt-2.5 text-xs text-mute"
+                    <p className="text-xs text-mute" data-att-add-later>
                       수기 등록은 그날부터 할 수 있어요
                     </p>
                   ) : (
                     // 문의 화면 '기록 넣기'로 왔으면 펼친 채로
-                    <details open={fix === uid ? true : undefined} className="mt-3 border-t border-line pt-2.5" data-att-add={fix === uid ? 'open' : undefined}>
-                      <summary className="cursor-pointer text-sm font-semibold text-sub">수기로 출퇴근 등록</summary>
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '출퇴근 등록' 버튼 (흰 바탕 · 연필 그림) · 펼치면 흰 상자 · 맨 위에 예전 제목 한 줄 · 펼친 채로 오는 조건 그대로
+                    //   예전: <details open={…} className="mt-3 border-t border-line pt-2.5" data-att-add={…}> · <summary className="cursor-pointer text-sm font-semibold text-sub">수기로 출퇴근 등록</summary>
+                    <details name={`act-${uid}`} open={fix === uid ? true : undefined} className={`${ACT_PANEL} ${ACT_TONE.ink[1]}`} data-att-add={fix === uid ? 'open' : undefined}>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.ink[0]}`} style={actAt('add')} title="수기로 출퇴근 등록" data-att-add-btn>
+                        <Icon name="pen" /> 출퇴근 등록
+                      </summary>
+                      <p className="text-[13px] font-bold text-ink" data-att-act-title>
+                        수기로 출퇴근 등록
+                      </p>
                       <form action={addAttendance.bind(null, job.id)} className="mt-2 flex flex-wrap items-end gap-2">
                         <input type="hidden" name="user_id" value={uid} />
                         <input type="hidden" name="work_date" value={date} />
@@ -1738,6 +1794,8 @@ export default async function AttTab({
                       </form>
                     </details>
                   )}
+                  {/* ✏️ 사용자 요청 2026-12-22: 위 '상황별 버튼' 상자 끝 (새로 추가) */}
+                  </div>
                   </>
                 )
                 if (!compact) return (

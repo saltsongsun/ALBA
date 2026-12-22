@@ -127,7 +127,7 @@ const INJURY = '근로복지공단 1588-0075'
     const ad = await mk(A)
     await ad.goto(ATT, { waitUntil: 'networkidle' })
     ok('근무 중인 사람 줄마다 먼저 귀가 칸 (끝난 사람은 없음)', (await ad.locator(`#att-${U1} [data-att-sick-fold]`).count()) === 1 && (await ad.locator(`#att-${U5} [data-att-sick-fold]`).count()) === 0 && (await ad.locator(`#att-${U6} [data-att-sick-fold]`).count()) === 0)
-    ok("이름 '🤒 아프거나 사정이 있어 먼저 귀가' · 귀가 조치 칸과 따로", one(await ad.locator(`#att-${U1} [data-att-sick]`).textContent()) === '🤒 아프거나 사정이 있어 먼저 귀가' && (await ad.locator(`#att-${U1} [data-att-dismiss]`).count()) === 1) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: '🤒 아파서·다쳐서 먼저 귀가'
+    ok("버튼 '🤒 먼저 귀가' · 귀가 조치 칸과 따로", one(await ad.locator(`#att-${U1} [data-att-sick]`).textContent()) === '🤒 먼저 귀가' && (await ad.locator(`#att-${U1} [data-att-dismiss]`).count()) === 1) // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 메뉴·안내 말 바뀜 — 예전: '🤒 아파서·다쳐서 먼저 귀가' · ✏️ 사용자 요청 2026-12-22 (관리자 버튼 위주): 버튼 글자 짧게 (긴 말은 펼친 칸 제목) — 예전: 이름 '🤒 아프거나 사정이 있어 먼저 귀가'
     const f1 = await openSick(ad, U1)
     const chips1 = await f1.locator('input[name=ago]').evaluateAll((els) => els.map((e) => e.value))
     ok("간 시각 칩 '지금/10분 전/30분 전/1시간 전' (출근 2시간 전)", JSON.stringify(chips1) === '["0","10","30","60"]', JSON.stringify(chips1))
