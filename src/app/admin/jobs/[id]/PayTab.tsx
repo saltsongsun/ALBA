@@ -39,12 +39,27 @@ import BankCheck from '@/components/BankCheck'
 import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35: 큰 금액이 칸에서 잘리지 않게 글자 크기 맞춤
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 (새로 추가)
 import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 08:35: 일찍 끝난 근무에서 먼저 귀가·귀가 조치 기록은 빼려고 (새로 추가)
+import { EMERGENCY_MEMO } from '@/lib/emergency' // ✏️ 정기 개선 2026-12-22 00:35: 늦게 시작한 근무에서 긴급 QR로 중간에 합류한 사람은 빼려고 (새로 추가)
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
   const userIds = [...new Set(atts.map((a) => a.user_id))]
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전: 외주 비용 → 업체 이름 → 주휴 → 계좌 요청 → 정산일 안내를 차례로)
   const noAccountIds = userIds.filter((uid) => !users.get(uid)?.bank_account_enc)
+  // ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 이 공고에 긴급 QR로 그날 중간에 합류한 사람 (늦게 시작한 게 원래 계획이라 '늦게 시작한 근무'에서 뺌)
+  //   우리 회사 · 이 공고 지원만 · 못 읽으면 빈 목록 (그러면 그냥 다 보여 줌) · 아래 조회들과 함께 출발
+  const qrJoinedP = userIds.length
+    ? db()
+        .from('applications')
+        .select('user_id, admin_memo')
+        .eq('company_id', job.company_id)
+        .eq('job_id', job.id)
+        .eq('admin_memo', EMERGENCY_MEMO)
+        .then(
+          (r) => new Set(((r.data ?? []) as { user_id: string; admin_memo: string | null }[]).filter((x) => x.admin_memo === EMERGENCY_MEMO).map((x) => x.user_id)),
+          () => new Set<string>(),
+        )
+    : Promise.resolve(new Set<string>())
   const [{ vpays, vnames }, weekly, accountAt, lastPayday, payAsked, ledger] = await Promise.all([
     // 이 행사의 외주 비용 (협력업체 대금) → 인건비와 합쳐 행사 비용 합계
     db()
@@ -235,6 +250,25 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
     })
     .sort((x, y) => y.gap - x.gap)
   const cappedHref = capped[0] ? `/admin/jobs/${job.id}?tab=att&date=${capped[0].a.work_date}#ot-${capped[0].a.user_id}` : null
+  // ✏️ 정기 개선 2026-12-22 00:35: 예정 시작보다 1시간 넘게 늦게 누른 근무 시작 (새로 추가 · 알리기만 · 계산 규칙·금액은 그대로 — 시작 뒤 일한 만큼만 들어감)
+  //   현장엔 제시간에 왔는데 '근무 시작'을 늦게 눌렀거나, 실제로 늦게 온 경우를 지급 전에 한 번 보게 (위 '일찍 끝난 근무'의 짝)
+  //   기준 시각: 그 기록의 예정 시작 (출퇴근 탭 '지각 n' 배지와 같은 기준 · 동의한 근무시간 변경은 sched_*로 shiftOf가 그대로 씀)
+  //   빼는 것: 이미 고친 출근(보정)·지급 끝남·긴급 QR로 그날 중간에 합류한 사람 · 늦은 순서
+  const qrJoined = await qrJoinedP
+  const late = atts
+    .filter((a) => a.clock_in && !a.adj_in && !a.paid && a.work_date && !qrJoined.has(a.user_id))
+    .map((a) => {
+      const sh = shiftOf(job, a)
+      const startAt = kstAt(a.work_date, sh.start_time).getTime()
+      const endAt = scheduledEnd(sh, a.work_date).getTime()
+      const inAt = Date.parse(a.clock_in)
+      // 막대용: 예정 시간(시작 → 예정 종료) 중 근무 시작을 누른 뒤 몫 (%) — 늦을수록 짧음 · 예정 종료 뒤에 눌렀으면 0
+      const pct = endAt > startAt ? Math.max(0, Math.min(100, Math.round(((endAt - inAt) / (endAt - startAt)) * 100))) : 0
+      return { a, start: sh.start_time.slice(0, 5), at: kstTime(a.clock_in), min: Math.round((inAt - startAt) / 60_000), pct }
+    })
+    .filter((x) => x.min > 60)
+    .sort((x, y) => y.min - x.min)
+  const lateHref = late[0] ? `/admin/jobs/${job.id}?tab=att&date=${late[0].a.work_date}&fix=${late[0].a.user_id}&from=pay#att-${late[0].a.user_id}` : null
 
   // 한눈에: 지급할 사람 중 몇 명에게 보냈는지 · 남은 금액 (계산은 위 정산과 같은 값 — 규칙은 그대로)
   const payable = rows.filter((r) => r.done > 0)
@@ -580,6 +614,31 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           </span>
           <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden data-pay-capped-bar={capped[0].pct}>
             <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-brand-500 motion-reduce:animate-none" style={{ width: `${capped[0].pct}%` }} />
+          </span>
+        </Link>
+      )}
+      {/* ✏️ 정기 개선 2026-12-22 00:35: 예정보다 1시간 넘게 늦게 누른 근무 시작 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 상자들과 같은 두 줄 모양 · 주황)
+          윗줄: 몇 건 + 확인 · 아랫줄: 가장 늦은 사람 · 날짜 · 시작 몇 시보다 얼마나 늦게(누른 시각) (외 n건) · 시작 뒤만 들어감
+          맨 아래 얇은 막대: 예정 시간 중 시작을 누른 뒤 몫 — 오른쪽에 붙어 왼쪽으로 차오름 (0.25s · 움직임 줄이기면 멈춤) */}
+      {late.length > 0 && lateHref && (
+        <Link
+          href={lateHref}
+          className="block animate-rise rounded-xl bg-orange-50 px-4 py-2.5 text-sm text-orange-900 transition [animation-delay:160ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+          data-pay-late={late.length}
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="clock" className="shrink-0 text-orange-600" />
+            <b className="min-w-0 flex-1 truncate">늦게 시작한 근무 {late.length}건</b>
+            <span className="shrink-0 font-bold whitespace-nowrap" data-pay-late-go>
+              확인 ›
+            </span>
+          </span>
+          <span className="mt-0.5 block text-xs break-keep text-pretty text-orange-800/90" data-pay-late-top={late[0].min}>
+            {nameOf(late[0].a.user_id)} · {md(late[0].a.work_date)} 시작 {late[0].start}보다 <b className="tabular-nums">{minutesText(late[0].min)}</b> 늦게({late[0].at})
+            {late.length > 1 && ` (외 ${late.length - 1}건)`} · <span className="whitespace-nowrap">시작 뒤만 들어가요</span>
+          </span>
+          <span className="mt-1.5 flex h-1.5 justify-end overflow-hidden rounded-full bg-orange-100" aria-hidden data-pay-late-bar={late[0].pct}>
+            <span className="block h-full origin-right animate-[grow_0.25s_ease-out_both] rounded-full bg-orange-400 motion-reduce:animate-none" style={{ width: `${late[0].pct}%` }} />
           </span>
         </Link>
       )}

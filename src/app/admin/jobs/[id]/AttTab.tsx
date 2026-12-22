@@ -898,6 +898,12 @@ export default async function AttTab({
           const shortEnd = a?.clock_out ? scheduledEnd(shiftOf(job, a), a.work_date).getTime() : 0
           const shortMin = a?.clock_out && !sickOf(a.note) && !a.note?.startsWith(DISMISS_NOTE) ? Math.round((shortEnd - Date.parse(a.adj_out ?? a.clock_out)) / 60_000) : 0
           const shortFix = !!a && shortMin > 60 && !a.adj_out && !a.paid
+          // ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 예정 시작보다 1시간 넘게 늦게 누른 근무 시작 — 정산 탭 '늦게 시작한 근무'와 같은 기준 (그 기록의 예정 시작 · 동의한 변경)
+          //   lateMin = 근무 시작을 누른 시각 − 예정 시작 (아래 '지각 n' 배지와 같은 계산) · lateFix = 60분 넘게 · 출근을 아직 안 고침 · 지급 전 · 긴급 QR 합류가 아님
+          //   → '지각 n' 배지를 누르면 기록 칸이 열리고 안내 한 줄 · 금액 계산은 그대로 (시작 뒤만 들어감)
+          const lateStart = a ? kstAt(a.work_date, shiftOf(job, a).start_time).getTime() : 0
+          const lateMin = a ? Math.round((Date.parse(a.clock_in) - lateStart) / 60_000) : 0
+          const lateFix = !!a && lateMin > 60 && !a.adj_in && !a.paid && appOf.get(uid)?.admin_memo !== EMERGENCY_MEMO
           const late = !a ? lateOf.get(uid) : undefined
           const ask = !a ? arriveOf.get(uid) : undefined
           const status = !a
@@ -1105,6 +1111,18 @@ export default async function AttTab({
                       )}
                       {(() => {
                         const diff = (new Date(a.clock_in).getTime() - kstAt(a.work_date, shiftOf(job, a).start_time).getTime()) / 60_000
+                        // ✏️ 정기 개선 2026-12-22 00:35: 1시간 넘게 늦고 아직 안 고친 지급 전 기록(긴급 QR 합류 제외)이면 배지를 눌러 이 사람 기록 칸을 엶 ('· 보기 ›' · 이미 열려 있으면 그냥 배지)
+                        //   예전: if (diff > 5) return <span className="badge bg-rose-50 text-rose-600">지각 {minutesText(Math.round(diff))}</span> (색·글자·조건은 그대로)
+                        if (diff > 5 && lateFix && fix !== uid)
+                          return (
+                            <Link
+                              href={`/admin/jobs/${job.id}?tab=att&date=${date}&fix=${uid}#att-${uid}`}
+                              className="badge bg-rose-50 text-rose-600 transition active:scale-95"
+                              data-att-late={lateMin}
+                            >
+                              지각 {minutesText(Math.round(diff))} · 보기 ›
+                            </Link>
+                          )
                         if (diff > 5) return <span className="badge bg-rose-50 text-rose-600">지각 {minutesText(Math.round(diff))}</span>
                         // ✏️ 정기 개선 2026-11-27 09:36: 시작 전 근무를 급여에 넣는 공고에서 1시간 넘게 일찍 찍힌 출근(아직 안 고침 · 지급 전)은
                         // 배지를 누르면 이 사람 기록 고치기 칸이 열림 ('출근을 HH:MM로 맞추기' 버튼이 있는 곳 · 정산 탭 '일찍 찍힌 출근'과 같은 기준)
@@ -1588,6 +1606,41 @@ export default async function AttTab({
                                 <span className="shrink-0" data-att-short-ends>
                                   {kstTime(a.clock_out!)} 끝 · 예정 {sh.end_time.slice(0, 5)}
                                 </span>
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      {/* ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 예정보다 1시간 넘게 늦게 시작했고 아직 그대로인 기록 (지급 전 · 긴급 QR 합류 제외) — 위 '일찍 끝남' 안내의 짝
+                          막대 = 그날 예정 시간(시작 → 예정 종료) 중 시작을 누른 뒤 몫 (정산 탭 막대와 같은 계산 · 오른쪽에 붙어 0.25초 차오름 · 움직임 줄이기면 없음)
+                          근무자가 출근 시각 정정이나 '시간 인정 요청'을 보냈으면 위 요청 칸이 같은 일을 하니 안 보임 · 출근을 고치거나(보정) 지급하면 사라짐 · 금액 계산은 그대로
+                          정산 탭 '늦게 시작한 근무'에서 왔으면 톡 튀어나옴 (0.25초) */}
+                      {lateFix &&
+                        !fixOf.get(uid)?.full &&
+                        fixOf.get(uid)?.field !== 'in' &&
+                        (() => {
+                          const sh = shiftOf(job, a)
+                          const endAt = scheduledEnd(sh, a.work_date).getTime()
+                          const pct = endAt > lateStart ? Math.max(0, Math.min(100, Math.round(((endAt - Date.parse(a.clock_in)) / (endAt - lateStart)) * 100))) : 0
+                          return (
+                            <div
+                              className={`mt-2 rounded-xl bg-orange-50 px-3 py-2 text-xs text-orange-900 ${fix === uid && fromPay ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                              data-att-late-note={lateMin}
+                            >
+                              <p className="flex items-start gap-1.5">
+                                <Icon name="clock" className="mt-0.5 shrink-0 text-orange-600" />
+                                <span className="min-w-0 break-keep text-pretty">
+                                  <b className="block">예정보다 {minutesText(lateMin)} 늦게 시작했어요</b>
+                                  지금은 시작 뒤만 계산돼요 · 실제와 다르면 아래 출근 칸을 고쳐 주세요
+                                </span>
+                              </p>
+                              <div className="mt-1.5 flex items-center gap-2 tabular-nums" data-att-late-bar={pct}>
+                                <span className="shrink-0" data-att-late-starts>
+                                  예정 {sh.start_time.slice(0, 5)} · {kstTime(a.clock_in)} 시작
+                                </span>
+                                <span aria-hidden="true" className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white ring-1 ring-orange-100">
+                                  <span className="absolute inset-y-0 right-0 origin-right animate-[grow_0.25s_ease-out_both] rounded-full bg-orange-400 motion-reduce:animate-none" style={{ width: `${pct}%` }} />
+                                </span>
+                                <span className="shrink-0">{sh.end_time.slice(0, 5)}</span>
                               </div>
                             </div>
                           )

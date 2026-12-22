@@ -16,6 +16,7 @@ import { workerPaydays } from '@/lib/worker-payday'
 import PaydayLine from '@/components/PaydayLine'
 import { FIX_DAYS, parseFix, pendingFix } from '@/lib/signals'
 import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 17:35: 아파서 쉼·귀가 조치 날은 '일찍 끝남'에서 뺌 (새로 추가)
+import { EMERGENCY_MEMO } from '@/lib/emergency' // ✏️ 정기 개선 2026-12-22 00:35: 긴급 QR 합류 날은 '늦게 시작'에서 뺌 (새로 추가)
 import { FixRequest } from '@/components/worker'
 import { farPunch } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 14:35
 import { CopyButton } from '@/components/ui'
@@ -50,11 +51,13 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
       .eq('user_id', user.id)
       .eq('status', 'signed')
       .then((r) => must(r) as Pick<SignedDoc, 'id' | 'job_id' | 'title'>[]),
+    // ✏️ 정기 개선 2026-12-22 00:35: admin_memo 더함 (긴급 QR로 그날 중간에 합류한 지원은 '늦게 시작'에서 빼려고 · 내 지원만)
+    //   예전: .select('job_id, status, job:jobs(start_date, end_date, status)') · 타입에 admin_memo 없음
     db()
       .from('applications')
-      .select('job_id, status, job:jobs(start_date, end_date, status)')
+      .select('job_id, status, admin_memo, job:jobs(start_date, end_date, status)')
       .eq('user_id', user.id)
-      .then((r) => must(r) as unknown as { job_id: string; status: string; job: { start_date: string; end_date: string; status: string } | null }[]),
+      .then((r) => must(r) as unknown as { job_id: string; status: string; admin_memo: string | null; job: { start_date: string; end_date: string; status: string } | null }[]),
     // 후기를 이미 쓴 공고 (못 읽어도 화면은 그대로)
     myReviewedJobs(user.id).catch(() => new Set<string>()),
   ])
@@ -89,6 +92,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
   const reviewer = canWrite(user)
   // 서류는 근무가 확정된 동안만 열 수 있음 (지원 취소·확정 되돌림이면 관리자 문의)
   const appStatus = new Map(apps.map((a) => [a.job_id, a.status]))
+  // ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 긴급 QR로 합류한 공고 (그날 중간에 들어온 게 원래 계획이라 '늦게 시작' 줄을 안 보임)
+  const qrJoined = new Set(apps.filter((a) => a.admin_memo === EMERGENCY_MEMO).map((a) => a.job_id))
   const docOpen = (jobId: string) => canOpenJobDocs(appStatus.get(jobId))
 
   // 공고별로 묶어 정산 (가장 최근에 일한 공고부터)
@@ -153,6 +158,19 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
             const start = kstAt(r.work_date, sh.start_time).getTime()
             const pct = end > start ? Math.max(0, Math.min(100, Math.round(((t.end.getTime() - start) / (end - start)) * 100))) : 0
             return { min, end: hhmm(sh.end_time), pct }
+          })(),
+          // ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 예정 시작보다 10분 넘게 늦게 시작한 날 — 보여 주기만 (계산은 그대로 · 시작 뒤만)
+          //   위 '일찍 끝남'의 짝 · 동의한 시간 변경(sched_*) 기준 · 담당자가 고친 출근이 있으면 그 시각으로 · 긴급 QR로 합류한 공고는 뺌
+          //   현장엔 제시간에 왔는데 시작을 늦게 눌렀으면 바로 아래 정정 요청으로 (요청 칸은 그대로)
+          late: (() => {
+            if (qrJoined.has(r.job_id)) return null
+            const sh = shiftOf(job, r)
+            const start = kstAt(r.work_date, sh.start_time).getTime()
+            const min = Math.round((t.start.getTime() - start) / 60_000)
+            if (min <= 10) return null
+            const end = scheduledEnd(sh, r.work_date).getTime()
+            const pct = end > start ? Math.max(0, Math.min(100, Math.round(((end - t.start.getTime()) / (end - start)) * 100))) : 0
+            return { min, start: hhmm(sh.start_time), pct }
           })(),
         }
       }),
@@ -663,6 +681,13 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                             · 일찍 끝남 {days.filter((d) => d.fix && !d.fix.sent && d.short).length}일
                           </span>
                         )}
+                        {/* ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 아직 정정 요청할 수 있는 날 중 예정보다 늦게 시작한 날 (요청 보낸 날·지급 끝난 날은 뺌) — 접힌 채로도 알게 */}
+                        {days.some((d) => d.fix && !d.fix.sent && d.late) && (
+                          <span className="text-orange-700" data-history-late-count>
+                            {' '}
+                            · 늦게 시작 {days.filter((d) => d.fix && !d.fix.sent && d.late).length}일
+                          </span>
+                        )}
                       </summary>
                       {/* ✏️ 2026-11-27 05:36: 펼치면 목록이 위에서 짧게 내려옴 (0.25초 · 움직임 줄이기면 바로 — globals.css 전체 규칙) */}
                       <ul className="mt-1.5 space-y-1 text-[13px] tabular-nums group-open:animate-slide-down group-open:[animation-duration:250ms]">
@@ -700,6 +725,23 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                                     className="absolute inset-y-0 left-0 origin-left rounded-full bg-indigo-500 group-open:animate-[grow_0.25s_ease-out_both] motion-reduce:group-open:animate-none"
                                     style={{ width: `${d.short.pct}%` }}
                                     data-history-short-fill
+                                  />
+                                </span>
+                              </p>
+                            )}
+                            {/* ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 예정보다 늦게 시작한 날 — '예정 09:00 · 35분 늦게' + 예정 시간 중 시작 뒤 몫 막대 (오른쪽에 붙음)
+                                (펼칠 때 0.25초 차오름 · 움직임 줄이기면 바로) · 실제로 더 일찍 시작했으면 바로 아래 정정 요청으로 */}
+                            {d.late && (
+                              <p className="flex min-w-0 items-center gap-1.5 text-xs text-orange-900" data-history-late={d.late.min}>
+                                <span className="shrink-0 rounded-full bg-orange-50 px-1.5 py-px text-[11px] font-semibold text-orange-700">늦게 시작</span>
+                                <span className="shrink-0 whitespace-nowrap tabular-nums" data-history-late-text>
+                                  예정 {d.late.start} · {minutesText(d.late.min)} 늦게
+                                </span>
+                                <span aria-hidden className="relative h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-orange-100" data-history-late-bar={d.late.pct}>
+                                  <span
+                                    className="absolute inset-y-0 right-0 origin-right rounded-full bg-orange-400 group-open:animate-[grow_0.25s_ease-out_both] motion-reduce:group-open:animate-none"
+                                    style={{ width: `${d.late.pct}%` }}
+                                    data-history-late-fill
                                   />
                                 </span>
                               </p>
