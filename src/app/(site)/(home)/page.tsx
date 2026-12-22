@@ -32,6 +32,7 @@ import MoreJobs from '@/components/MoreJobs'
 import KeepChipInView from '@/components/KeepChipInView'
 import { AREAS, areaOf, isArea, type Area } from '@/lib/area' // ✏️ 정기 개선 2026-12-20 21:35 (새로 추가): 공고 주소 → 지역(서울·경기 …) 칩
 import { otWaitCount } from '@/lib/otWait' // ✏️ 정기 개선 2026-12-14 22:35: 담당자가 인정한 연장 근무 '확인' 기다림 수 (새로 추가)
+import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 카드 '같은 행사 다른 역할'
 
 /** 홈 공고 목록: 한 번에 보이는 공고 수 · '더 보기' 한 번에 늘어나는 수 · 최대 */
 const MORE_STEP = 50
@@ -259,6 +260,14 @@ export default async function HomePage(props: PageProps<'/'>) {
   const firstNew = shown > MORE_STEP ? [...live, ...done].find((j) => jobs.indexOf(j) >= shown - MORE_STEP)?.id : undefined
   // 볼 공고가 없거나 오늘 근무가 끝난 공고만 남음 (가입 안내를 '미리 가입해 두세요'로)
   const noLive = jobs.every(doneToday)
+  // ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 같은 행사(같은 회사 · 같은 행사명 · 둘 다 역할 줄 · 날짜 겹침)에서 함께 모집 중인 다른 역할 이름
+  //   이미 읽은 이 목록 안에서만 찾음 (새로 읽지 않음 · 다른 회사 공고는 절대 묶지 않음) · 모집 중이고 오늘 근무가 안 끝난 공고만 · 같은 이름은 한 번
+  const roleMatesOf = (j: JobWithAppStatus): string[] => {
+    const mine = roleOf(j)
+    if (!mine) return []
+    const names = jobs.filter((o) => o.status === 'open' && !doneToday(o) && isSibling(j, o)).map((o) => roleOf(o))
+    return [...new Set(names)].filter((r): r is string => !!r && r !== mine)
+  }
   const jobCard = (j: JobWithAppStatus) => (
     <JobCard
       key={j.id}
@@ -277,6 +286,7 @@ export default async function HomePage(props: PageProps<'/'>) {
       hideCompany={!!company}
       anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : undefined}
       payFirst={sort === 'pay' && !doneToday(j) /* ✏️ 정기 개선 2026-12-21 01:35: 일당순일 때 '하루 약' 칸 (새로 추가) */}
+      roleMates={roleMatesOf(j) /* ✏️ 정기 개선 2026-12-22 19:35: 같은 행사 다른 역할 (새로 추가) */}
     />
   )
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 지금 고른 지역) 추가 — 다른 칩을 눌러도 지역은 그대로 (예전: (w, a, g, k = known))

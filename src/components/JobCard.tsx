@@ -9,6 +9,7 @@ import { fmtDate, fmtDateRange, kstAt, kstDate, minutesText } from '@/lib/time' 
 import type { Job } from '@/lib/types'
 import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩
 import { CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 + 부르는 이름 (예전: 없음)
+import { roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 한 행사 역할 공고의 '역할' 칩
 
 export function wageBadge(job: Job): string {
   return job.pay_type === 'daily' ? `일급 ${won(job.daily_wage)}` : `시급 ${won(job.hourly_wage)}`
@@ -46,6 +47,7 @@ export default function JobCard({
   myField = [],
   seat,
   payFirst = false,
+  roleMates = [], // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가)
 }: {
   /** company: 공고를 낸 회사 (여러 회사가 함께 쓰므로 카드에 표시) */
   job: Job & { company?: { company_name: string; verified?: boolean | null } | null }
@@ -75,6 +77,8 @@ export default function JobCard({
   seat?: { date: string; seats: number; more: number }
   /** ✏️ 정기 개선 2026-12-21 01:35 — 새로 추가: 홈 '💰 일당순'으로 볼 때 — '하루 약 ○○원'을 연한 칸으로 눈에 띄게 (무엇으로 줄 세웠는지 바로 보이게) */
   payFirst?: boolean
+  /** ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 같은 행사(같은 회사)에서 함께 모집 중인 다른 역할 이름 (홈 공고 목록 · 이 목록 안에서만 찾음) */
+  roleMates?: string[]
 }) {
   const full = approved >= job.headcount
   const when = dday(job, kstDate())
@@ -86,6 +90,7 @@ export default function JobCard({
   const tbd = headcountTbd(job)
   const showCount = shows(job, 'headcount') && !tbd
   const traits = splitTraits(job.conditions).traits // ✏️ 사용자 요청 2026-12-22: '일 특징' 칩 (없으면 빈 줄 없음)
+  const role = roleOf(job) // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 역할 공고면 '설치' 같은 칩 (예전 공고는 없음 → 카드 그대로)
   const dayEst = job.pay_type !== 'daily' && job.hourly_wage > 0 && shows(job, 'estimate') ? estimateDay(job).gross : null
   // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 다 찬 공고라도 자리 남은 날이 있으면 '정원 마감' 대신 그날을 보여 줌 (지원은 원래도 받고 있음)
   const seatDay = showCount && full && job.status === 'open' && !over && seat && seat.seats > 0 ? seat : null
@@ -160,9 +165,35 @@ export default function JobCard({
             🕑 {near === 0 ? '내 근무 바로 앞뒤' : `내 근무와 ${minutesText(near)} 간격`}
           </span>
         )}
+        {/* ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 역할 칩 ('설치' · 행사 이름 바로 앞) — 같은 제목의 역할 공고를 카드에서 바로 구별 (0.25초 톡 · 움직임 줄이기면 없음) */}
+        {role && (
+          <span
+            className="badge animate-pop bg-teal-50 text-teal-800 ring-1 ring-teal-200 [animation-duration:250ms] motion-reduce:animate-none"
+            data-card-role={role}
+            title={`역할: ${role} · 역할마다 시간·급여가 따로예요`}
+          >
+            {role}
+          </span>
+        )}
         {job.event_name && <span className="text-xs font-semibold text-mute">{job.event_name}</span>}
       </div>
       <h3 className="text-[17px] leading-snug font-bold">{job.title}</h3>
+      {/* ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: '같은 행사 다른 역할 [운영] [철수]' — 시간·급여가 다른 역할도 뽑는다는 걸 목록에서 바로 (3개까지 + 외 n · 칩 차례로 톡 0.25초 · 움직임 줄이기면 없음) */}
+      {role && roleMates.length > 0 && (
+        <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-mute" data-card-role-mates={roleMates.join(' ')}>
+          <span className="font-semibold">같은 행사 다른 역할</span>
+          {roleMates.slice(0, 3).map((m, i) => (
+            <span
+              key={m}
+              className="inline-flex animate-pop rounded-full bg-teal-50 px-1.5 py-px text-[11px] font-semibold whitespace-nowrap text-teal-800 [animation-duration:250ms] motion-reduce:animate-none"
+              style={{ animationDelay: `${(i + 1) * 40}ms` }}
+            >
+              {m}
+            </span>
+          ))}
+          {roleMates.length > 3 && <span className="font-semibold">외 {roleMates.length - 3}</span>}
+        </p>
+      )}
       {pals > 0 && (
         <p className="mt-1 inline-flex animate-pop items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-bold text-brand-700" data-card-pals>
           🤝 동료 {pals}명 지원

@@ -28,6 +28,7 @@ import CalendarLink from '@/components/CalendarLink'
 import { adminCalendarJobs } from '@/lib/adminCalendar'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 '내 다른 회사 · 행사' (오늘·내일 · 숫자만 · 줄 누르면 그 회사 공고로)
 import OtherCoJobs from './OtherCoJobs'
+import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 목록의 '역할' 칩
 
 export const metadata: Metadata = { title: '공고' }
 
@@ -262,6 +263,21 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
   // 처음엔 가장 최근 달과 '미지급'이 남은 달만 펼침 (달이 하나뿐이거나 찾는 중이면 모두 펼침) — 지난 달은 접혀 한 줄 요약만
   const monthOpen = (i: number, list: JobWithAppStatus[]) => pastMonths.length <= 1 || !!term || i === 0 || list.some((j) => unpaidOf(j.id) > 0)
 
+  // ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 역할 공고면 '설치' 같은 칩 + 같은 행사 역할 수 (이 회사 · 이 탭에서 읽은 공고 안에서만 · 새로 읽지 않음)
+  const roleTitle = (j: JobWithAppStatus) => {
+    const n = 1 + all.filter((o) => isSibling(j, o)).length
+    return n >= 2 ? `이 행사 역할 ${n}개 · 역할마다 시간·급여·인원이 따로예요` : '역할마다 시간·급여·인원이 따로예요'
+  }
+  const roleChip = (j: JobWithAppStatus, extra = '') =>
+    roleOf(j) && (
+      <span
+        className={`badge animate-pop bg-teal-50 text-teal-800 ring-1 ring-teal-200 [animation-duration:250ms] motion-reduce:animate-none ${extra}`}
+        data-job-role={roleOf(j) ?? ''}
+        title={roleTitle(j)}
+      >
+        {roleOf(j)}
+      </span>
+    )
   // ✏️ 정기 개선 2026-12-05 13:36: 아래 카드·표를 그대로 함수로 (진행·예정·임시저장은 예전처럼 한 번 · 지난 공고는 달마다 한 번) — 카드·표 내용은 바꾸지 않음
   const listView = (list: JobWithAppStatus[]) => (
     <>
@@ -305,6 +321,7 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                   </span>
                 )}
                 {unpaidOf(j.id) > 0 && <span className="badge bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
+                {roleChip(j) /* ✏️ 정기 개선 2026-12-22 19:35: 역할 칩 (새로 추가 · 행사 이름 바로 앞) */}
                 {j.event_name && (
                   <span className="text-xs font-semibold text-mute">
                     <Hi text={j.event_name} term={term} />
@@ -386,6 +403,7 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                 <td>
                   <Link href={`/admin/jobs/${j.id}`} className="font-semibold hover:text-brand-600">
                     {j.audience === 'expert' && <span className="badge mr-1 bg-violet-50 text-violet-700">🎛️ 전문가</span>}
+                    {roleChip(j, 'mr-1') /* ✏️ 정기 개선 2026-12-22 19:35: 역할 칩 (새로 추가) */}
                     <Hi text={j.title} term={term} />
                   </Link>
                   {j.event_name && (
