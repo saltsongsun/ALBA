@@ -38,6 +38,7 @@ import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
 import { upcomingWorkDays } from '@/lib/ics' // ✏️ 정기 개선 2026-12-19 04:35: '확정 근무 모두 달력에 넣기'에 들어갈 날 (새로 추가)
 import HashFlash from '@/components/HashFlash'
+import RoleOfferCard from '@/components/RoleOfferCard' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { won } from '@/lib/format'
 import { answerOvertime, answerShift, confirmComing } from '@/app/actions/worker'
 import { AckButton, AckMark, ChangeRows, type Notice } from '@/components/NoticeAck'
@@ -1362,6 +1363,8 @@ export default async function MePage(props: PageProps<'/me'>) {
           내 정보
         </Link>
       </div>
+      {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 담당자가 같은 행사의 다른 역할을 제안했을 때 — 바꾸기 / 괜찮아요 (제안이 없으면 아무것도 안 보임) */}
+      <RoleOfferCard userId={user.id} />
       {/* 담당자가 근무시간을 바꿨을 때: 계속하시겠습니까? */}
       {pendingShifts.length > 0 && (
         // ✏️ 정기 개선 2026-11-28 01:35: id · 바로 가기(채팅 버튼 · 알림)로 오면 테두리 한 번 (0.3초 · 움직임 줄이기면 없음)

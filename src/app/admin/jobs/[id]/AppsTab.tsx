@@ -1,4 +1,5 @@
 import { headcountTbd } from '@/lib/jobFields'
+import ApplyNote, { type RoleOption } from '@/components/ApplyNote' // ✏️ 사용자 요청 2026-12-22 (#187)
 import Link from 'next/link'
 import PhoneInput from '@/components/PhoneInput'
 import { addWorkerToJob, approveAllApplied, decideApplication, decideSelected, holdApplication, holdSelected, rejectWaiting } from '@/app/actions/admin'
@@ -173,6 +174,7 @@ export default async function AppsTab({
   canAddDirect = true,
   company = '',
   sibCos = [],
+  roleOffers = [],
 }: {
   job: Job
   apps: AppRow[]
@@ -186,6 +188,8 @@ export default async function AppsTab({
   company?: string
   /** ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사 (소속된 곳만 · 최고 관리자로 둘러보는 회사·지금 회사는 빼고 · 예전: 없음) */
   sibCos?: { id: string; name: string }[]
+  /** ✏️ 사용자 요청 2026-12-22 (#187): 같은 행사의 다른 역할 공고 (제안할 수 있는 것만) */
+  roleOffers?: RoleOption[]
 }) {
   const ids = apps.map((a) => a.user_id)
   // ✏️ 정기 개선 2026-12-18 17:35: 지원자가 내가 함께 맡은 다른 회사에서 일한 날 (출근한 날 · 오늘까지 · 회사별 날 수)
@@ -594,7 +598,9 @@ export default async function AppsTab({
               href={(d) => `/admin/jobs/${job.id}?tab=apps${sort === 'time' ? '' : `&sort=${sort}`}${shownDay === d ? '' : `&day=${d}`}`}
             />
           )}
-          {a.message && <p className="text-ink">“{a.message}”</p>}
+          {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + '🙋 다른 역할 가능' · '💡 제안' 칩 + '🔁 다른 역할 제안' (대기·확정만)
+              예전: {a.message && <p className="text-ink">“{a.message}”</p>} */}
+          <ApplyNote msg={a.message} appId={a.status === 'applied' || a.status === 'approved' ? a.id : undefined} options={roleOffers} />
           {!!a.user.careers?.length && (
             <p className="mt-0.5 text-xs">
               🎪 {careerText(a.user.careers[0])}
@@ -939,7 +945,8 @@ export default async function AppsTab({
                               {planOf(a.available_dates).days}일 · 약 {won(planOf(a.available_dates).gross)}
                             </div>
                           )}
-                          {a.message && <div className="mt-0.5 text-ink">“{a.message}”</div>}
+                          {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + 다른 역할 가능 · 제안 칩 · 예전: {a.message && <div className="mt-0.5 text-ink">“{a.message}”</div>} */}
+                          <ApplyNote msg={a.message} block />
                           {!!a.user.careers?.length && (
                             <div className="mt-0.5">
                               🎪 {careerText(a.user.careers[0])}

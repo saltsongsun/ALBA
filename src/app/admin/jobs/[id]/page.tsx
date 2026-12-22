@@ -15,7 +15,7 @@ import { wageBadge } from '@/components/JobCard'
 import JobActions from '@/components/JobActions'
 import JobTools from '@/components/JobTools'
 import { ConfirmSubmit, CopyButton, SubmitButton } from '@/components/ui'
-import { docsAutoAt, docsDue, getSettings, hasSeal, wageTotal } from '@/lib/data'
+import { approvedCounts, docsAutoAt, docsDue, getSettings, hasSeal, wageTotal } from '@/lib/data' // ✏️ 사용자 요청 2026-12-22 (#187): approvedCounts 추가 · 예전: docsAutoAt, docsDue, getSettings, hasSeal, wageTotal
 import { missingSetup } from '@/lib/setup'
 import { roJosa, won } from '@/lib/format'
 import { companyJob, jobInMyOtherCompany } from '@/lib/company'
@@ -49,6 +49,9 @@ import { payShort } from '@/components/NoticeAck'
 import { memberViewers, viewStats } from '@/lib/views'
 // ✏️ 정기 개선 2026-12-20 08:35: 오늘 근무 시간 막대 (새로 추가 · 관리자 홈 오늘 행사 카드와 같은 막대)
 import DayTrack from '@/components/DayTrack'
+import RoleStrip from '@/components/RoleStrip' // ✏️ 사용자 요청 2026-12-22 (#187)
+import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187)
+import { eventRoles, roleOf } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { scheduledEnd } from '@/lib/pay'
 import { hhmm, kstAt } from '@/lib/time'
 
@@ -176,6 +179,11 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   const known = new Set(apps.map((a) => a.user_id))
   const extraIds = [...new Set(atts.map((a) => a.user_id))].filter((u) => !known.has(u))
   const extraUsersP = extraIds.length ? db().from('users').select(userCols).in('id', extraIds).then((r) => must(r) as WorkerLite[]) : Promise.resolve([] as WorkerLite[])
+  // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 같은 행사의 다른 역할 공고 (같은 회사만) + 역할마다 확정 인원
+  const rolesP = siblingJobs(job).then(async (sibs) => {
+    const roles = eventRoles(job, sibs)
+    return { roles, counts: roles.length > 1 ? await approvedCounts(roles.map((r) => r.id)) : {} }
+  })
 
   const dates = dateList(job.start_date, job.end_date)
   const date = typeof sp.date === 'string' && isDate(sp.date) && dates.includes(sp.date)
@@ -297,6 +305,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
     remindReadP,
     comingP,
   ])
+  const roleSet = await rolesP // ✏️ 사용자 요청 2026-12-22 (#187)
   const users = new Map<string, WorkerLite>([...apps.map((a) => [a.user_id, a.user] as const), ...extraUsers.map((u) => [u.id, u] as const)])
   // ✏️ 정기 개선 2026-12-10 21:35: '일정 변경 확인 n/m' 칸 (위에서 함께 출발한 조회) — 새로 추가
   //   안 읽은 사람이 있거나, 모두 읽었어도 보낸 지 하루 안이면 보임 · 바뀐 것 이름은 알림 글에서 ('장소: 광장 → 체육관' 줄)
@@ -379,6 +388,13 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
               className="mt-2"
             />
           )}
+          {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 한 행사 역할 칩 (설치 · 운영 …) + '＋ 역할 추가' — 시간 줄 바로 아래 */}
+          <RoleStrip
+            job={job}
+            roles={roleSet.roles}
+            counts={roleSet.counts}
+            canAdd={!['done', 'cancelled'].includes(job.status) && job.end_date >= today && !workOver(job, job.end_date)}
+          />
           <p className="mt-1 text-sm">
             {wageBadge(job)} · 확정 <b>{approved.length}</b>
             {headcountTbd(job) ? '명 · 인원 미정' : `/${job.headcount}명`} · 대기 {waiting.length}명
@@ -716,6 +732,10 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           canAddDirect={admin.companyVerified}
           // ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사 (소속된 곳만 · 근무자 명단과 같은 기준 · 예전: 없음)
           sibCos={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => ({ id: c.id, name: c.name }))}
+          // ✏️ 사용자 요청 2026-12-22 (#187): 제안할 수 있는 같은 행사의 다른 역할 (모집 중·마감 · 끝나지 않은 공고만)
+          roleOffers={roleSet.roles
+            .filter((r) => r.id !== job.id && ['open', 'closed'].includes(r.status) && r.end_date >= today)
+            .map((r) => ({ id: r.id, role: roleOf(r) ?? '', label: `${hhmm(r.start_time)}~${hhmm(r.end_time)} · ${r.pay_type === 'daily' ? `일급 ${won(r.daily_wage)}` : `시급 ${won(r.hourly_wage)}`}` }))}
         />
       )}
       {/* ✏️ 정기 개선 2026-11-27 11:36: bulk·in — 정산 탭 '일찍 찍힌 출근 · 한 번에 고치기'로 왔을 때 '여러 명 시간 한 번에 고치기'를 그 사람들·시작 시각으로 엶 */}

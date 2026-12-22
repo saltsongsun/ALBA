@@ -23,6 +23,7 @@ import { calcDay, estimateDay, MIN_WAGE_2026, OT_ASK_MIN, scheduledEnd, settle, 
 import { tellWorkers } from '@/lib/notify'
 import { contractNameOf, myWorkTab } from '@/lib/members'
 import { TRAIT_LABEL, traitValue } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징'
+import { withRole } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 역할별 공고
 import { overLimit } from '@/lib/ratelimit'
 import { sendPush } from '@/lib/push'
 import { agreedShiftFor, applyAgreedShift, freezeAttendance, requestShiftChange, span, supersedeLinked } from '@/lib/shift' // ✏️ 2026-12-12: supersedeLinked 추가 // ✏️ 정기 개선 2026-11-27 23:35: span
@@ -118,6 +119,8 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
     const value = traitValue(form.getAll('traits').map(String), str(form, 'trait_skill', 40))
     conditions = [...conditions.filter((c) => c.label !== TRAIT_LABEL).slice(0, value ? 14 : 15), ...(value ? [{ label: TRAIT_LABEL, value }] : [])]
   }
+  // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): '역할' 한 줄 (한 행사를 설치·운영처럼 역할별 공고로 나눌 때) — 공고 만들기 화면에서 보낸 칸(role)이 있을 때만 · 비우면 그 줄을 뺌
+  if (form.has('role')) conditions = withRole(conditions, str(form, 'role', 40))
   // 모두싸인 등 다른 서비스 서명 링크 (https만)
   const contractUrl = str(form, 'contract_method') === 'external' ? optStr(form, 'contract_url', 500) : null
   if (contractUrl && !/^https:\/\/[^\s]+$/.test(contractUrl)) return { error: '서명 링크는 https://로 시작하는 주소로 넣어 주세요.' }

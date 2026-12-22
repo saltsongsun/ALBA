@@ -13,6 +13,7 @@ import type { Job, JobCondition } from '@/lib/types'
 import Fold from './Fold'
 import TraitPicker from './TraitPicker' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩 (새 파일)
 import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22
+import { ROLE_MAX, ROLE_SUGGEST, splitRole } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 역할
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import type { RecentJobValues } from '@/lib/recent-job'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
@@ -796,6 +797,15 @@ export default function JobForm({
             <input name="task" className="input" defaultValue={job?.task ?? ''} placeholder="관람객 안내, 동선 통제, 부스 운영 보조" />
           </Field>
         </div>
+        {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): '역할' — 한 행사를 설치·운영처럼 따로 뽑을 때 (행사명이 같고 역할이 적힌 공고끼리 한 행사로 묶임) */}
+        <Field label="역할 (선택)" hint="설치·운영처럼 역할마다 시간·시급이 다르면 역할별로 공고를 따로 만들어요. 행사명이 같으면 한 행사로 묶여요.">
+          <input name="role" className="input" defaultValue={splitRole(job?.conditions).role ?? ''} placeholder="예) 설치" maxLength={ROLE_MAX} list="role-suggest" data-role-input />
+          <datalist id="role-suggest">
+            {ROLE_SUGGEST.map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+        </Field>
         {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): '일 특징' 칩 — 업무내용 바로 아래 (지원자가 어떤 일인지 한눈에) */}
         <TraitPicker initial={splitTraits(job?.conditions).traits} />
         <Field label="상세 설명">
@@ -1239,7 +1249,8 @@ export default function JobForm({
       </Fold>
 
       {/* ✏️ 사용자 요청 2026-12-22: '일 특징' 줄은 위 칩에서 고치므로 추가 조건 목록에서는 뺌 · 예전: initial={job?.conditions ?? []} */}
-      <PostingEditor initial={splitTraits(job?.conditions).rest} hidden={job?.hidden_fields ?? []} recent={job ? [] : (recent?.conditions ?? [])} />
+      {/* ✏️ 사용자 요청 2026-12-22 (#187): '역할' 줄도 위 칸에서 고치므로 목록에서 뺌 · 예전: initial={splitTraits(job?.conditions).rest} */}
+      <PostingEditor initial={splitRole(splitTraits(job?.conditions).rest).rest} hidden={job?.hidden_fields ?? []} recent={job ? [] : (recent?.conditions ?? [])} />
 
       <Fold
         id="docs"

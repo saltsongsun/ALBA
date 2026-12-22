@@ -51,6 +51,9 @@ import { AckButton, AckMark, ChangeRows, payShort, type Notice } from '@/compone
 import { parseChanges, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-10 18:35: parseChanges 추가 (예전: signalOf, WAIT_HEAD)
 import WaitNoteLine from '@/components/WaitNoteLine'
 import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩
+import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187): 한 행사 역할별 공고
+import { eventRoles } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
+import { ApplyRoleExtras, RolePicker } from '@/components/RolePicker' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { workerInCompany } from '@/lib/company'
 
 async function load(id: string) {
@@ -226,6 +229,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const [job, user] = await Promise.all([load(id), getUser()])
   if (!job || job.status === 'draft') notFound()
 
+  // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 같은 행사의 다른 역할 공고 (같은 회사 · 모집 중/마감만 · 임시·취소 안 보임)
+  const rolesP = siblingJobs(job).then((sibs) => eventRoles(job, sibs.filter((r) => ['open', 'closed'].includes(r.status))))
   // 날짜가 가까운 다른 모집 공고 3개 (공고 종류만 알면 되니 아래와 함께 읽음)
   const othersP = db()
     .from('jobs')
@@ -372,6 +377,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           .then((r) => (r.data ?? []) as { status: string; available_dates: string[] | null }[])
       : null,
   ])
+  const eventRoleJobs = await rolesP // ✏️ 사용자 요청 2026-12-22 (#187 · 새 줄)
   const lastChange = jobNotes.change
   // ✏️ 정기 개선 2026-12-10 18:35: 맨 위 '일정이 바뀌었어요' 알림과 같은 조건일 때만 아래 칸에 '바뀜' 표시 (새 줄 · 예전: 없음)
   const marks =
@@ -655,6 +661,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           {job.event_name && <span className="text-xs font-semibold text-mute">{job.event_name}</span>}
         </div>
         <h1 className="text-[22px] leading-snug font-extrabold">{job.title}</h1>
+        {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 이 행사 역할 고르기 (역할이 2개 이상일 때만 · 다른 역할을 누르면 그 공고로) */}
+        <RolePicker job={job} roles={eventRoleJobs} />
         {/* ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름 (공고 목록 카드와 같게 · 법인 표시는 1px 안쪽 · 길게 누르면 전체 이름)
             첫 글자 표시는 화면이 열릴 때 0.25초 톡 (움직임 줄이기 설정이면 안 움직임)
             예전: <p className="mt-1 text-sm font-semibold text-sub">🏢 {company.company_name}</p> */}
@@ -1504,6 +1512,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 {/* 전문가 의뢰는 회사가 고를 때 궁금한 말(경험·장비·포트폴리오)로 */}
                 <MessageChips target="message" pro={expert} multiDay={dates.length > 1} last={lastMessage} />
               </div>
+              {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): '다른 역할도 할 수 있어요' 칩 + '다른 일 제안' (같은 행사 다른 역할이 있을 때만) */}
+              {!expert && <ApplyRoleExtras job={job} roles={eventRoleJobs} />}
               {firstHere && (
                 <p className="flex items-start gap-2 rounded-xl bg-bg px-3.5 py-2.5 text-sm text-sub" data-first-company>
                   <Icon name="shield" className="mt-0.5 shrink-0 text-brand-600" />

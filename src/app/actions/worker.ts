@@ -34,6 +34,8 @@ import type { FormState } from './auth'
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 02:35: 다음 서류 회사 이름 (법인 표시 빼고)
 import { UNDO_OUT_MIN, UNDO_OUT_NOTE } from '@/lib/undoOut' // ✏️ 사용자 요청 2026-12-12: 잘못 누른 근무 종료 되돌리기
 import { approvedClashes, attendanceClashes, clashText } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정 근무가 있으면 다른 근무에 투입 막기 (내 자료만)
+import { cleanRole, joinApplyMessage, roleOf } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 지원할 때 다른 역할·제안
+import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187)
 
 function back(path: string, msg: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`)
@@ -81,6 +83,17 @@ export async function addWorkerIdentity(_: FormState, form: FormData): Promise<F
   await audit(user.id, 'worker.identity', user.id, '관리자 계정 근무자 정보 등록')
   revalidatePath('/me/profile')
   return { ok: '근무자 정보를 넣었어요. 이제 지원할 수 있어요.' }
+}
+
+// ✏️ 사용자 요청 2026-12-22 (새로 추가 · #187): 지원서 글 = 한마디 + 같은 행사에서 할 수 있다고 고른 다른 역할 + 다른 일 제안
+//   고른 역할은 같은 회사 · 같은 행사 역할 공고 이름과 맞는 것만 남김 (아무 글이나 '역할'로 넣지 못하게)
+async function applyMessage(job: Job, form: FormData): Promise<string | null> {
+  const message = optStr(form, 'message', 300)
+  const picked = [...new Set(form.getAll('also_roles').map((v) => cleanRole(String(v))).filter(Boolean))].slice(0, 6)
+  const idea = optStr(form, 'idea', 80)
+  if (!picked.length && !idea) return message
+  const names = picked.length ? new Set((await siblingJobs(job)).filter((r) => ['open', 'closed'].includes(r.status)).map((r) => roleOf(r))) : new Set<string | null>()
+  return joinApplyMessage(message, picked.filter((r) => names.has(r) && r !== roleOf(job)), idea)
 }
 
 export async function applyJob(jobId: string, form: FormData) {
@@ -136,7 +149,9 @@ export async function applyJob(jobId: string, form: FormData) {
     user_id: user.id,
     status,
     available_dates: multiDay && dates.length ? dates : null,
-    message: optStr(form, 'message', 300),
+    // ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + '다른 역할도 가능'(같은 행사 진짜 역할만) + '다른 일 제안' → 한 글 (새 칸 없음)
+    //   예전: message: optStr(form, 'message', 300),
+    message: await applyMessage(job, form),
     decided_at: status === 'approved' ? new Date().toISOString() : null,
   }
   if (existing) must(await db().from('applications').update(row).eq('id', existing.id))
