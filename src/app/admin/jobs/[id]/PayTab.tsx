@@ -40,6 +40,7 @@ import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35: 
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 (새로 추가)
 import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 08:35: 일찍 끝난 근무에서 먼저 귀가·귀가 조치 기록은 빼려고 (새로 추가)
 import { EMERGENCY_MEMO } from '@/lib/emergency' // ✏️ 정기 개선 2026-12-22 00:35: 늦게 시작한 근무에서 긴급 QR로 중간에 합류한 사람은 빼려고 (새로 추가)
+import SitTile, { SIT_RANK, SIT_WRAP, type SitTone } from '@/components/SitTile' // ✏️ 사용자 요청 2026-12-22: 정산 탭 위쪽 상황 버튼 (새로 추가)
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
@@ -280,43 +281,49 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
   // 근무자에게 알린 정산일 (날짜 모양으로 알렸을 때만)
   const promised = lastPayday?.label ? paydayDate(lastPayday.label, lastPayday.day) : null
 
+  // ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식으로해서 심플하게 … 상황별로 버튼을 잘 정리해줘" (새로 추가): 정산 탭 위쪽 '상황 버튼' 4개
+  //   지급 전 확인 · 계좌 없음 · 예정일 알리기 · 지급 · 파일 — 버튼에 건수와 가장 급한 것 한 줄 · 누르면 그 상자들만 버튼 아래에 펼침 (한 번에 하나)
+  //   처음 펼쳐 두는 것: 확인할 근무 → (지급 전인데) 계좌 없음 → 알린 정산일이 오늘·지남 → 지급 · 파일(지급 전 사람이 있을 때) · 모두 없으면 다 닫힘
+  //   세는 기준·상자 안 글·숫자·버튼·동작은 아래 상자들 그대로 (자리만 버튼 아래로 옮김)
+  const checks = (
+    [
+      otWaiting > 0 && otFirst && otHref ? { t: `연장 확인 전 ${otWaiting}건`, n: otWaiting, tone: 'amber' } : null,
+      missing.length > 0 && fixHref ? { t: `퇴근 기록 없음 ${missing.length}건`, n: missing.length, tone: 'rose' } : null,
+      unconfirmed > 0 ? { t: `확정 전 근무 ${unconfirmed}건`, n: unconfirmed, tone: 'amber' } : null,
+      early.length > 0 && earlyHref ? { t: `일찍 찍힌 출근 ${early.length}건`, n: early.length, tone: 'amber' } : null,
+      farRecs.length > 0 && farHref ? { t: `먼 곳에서 누른 출퇴근 ${farRecs.length}건`, n: farRecs.length, tone: 'rose' } : null,
+      short.length > 0 && shortHref ? { t: `일찍 끝난 근무 ${short.length}건`, n: short.length, tone: 'amber' } : null,
+      capped.length > 0 && cappedHref ? { t: `기록보다 짧게 계산된 근무 ${capped.length}건`, n: capped.length, tone: 'calm' } : null,
+      late.length > 0 && lateHref ? { t: `늦게 시작한 근무 ${late.length}건`, n: late.length, tone: 'amber' } : null,
+    ] as ({ t: string; n: number; tone: SitTone } | null)[]
+  )
+    .filter((x): x is { t: string; n: number; tone: SitTone } => !!x)
+    // 버튼 둘째 줄은 가장 급한 것 (빨강 → 주황 → 파랑 · 같으면 위 차례)
+    .sort((a, b) => SIT_RANK[b.tone] - SIT_RANK[a.tone])
+  const checkTone: SitTone = checks[0]?.tone ?? 'calm'
+  const noAccUnpaid = unpaid.some((r) => !r.user?.bank_account_enc)
+  const canNotice = userIds.length > 0 && unpaid.length > 0
+  const noticeTone: SitTone = promised && promised < todayKst ? 'rose' : promised && promised === todayKst ? 'amber' : 'calm'
+  const noticeTop =
+    promised && promised <= todayKst
+      ? promised < todayKst
+        ? `정산일 ${fmtDate(promised)} 지남`
+        : '오늘이 정산일이에요'
+      : lastPayday?.label
+        ? `'${lastPayday.label}'로 알렸어요`
+        : '아직 안 알렸어요'
+  const payOpen = checks.length
+    ? 'check'
+    : noAccUnpaid
+      ? 'account'
+      : canNotice && promised && promised <= todayKst
+        ? 'notice'
+        : unpaid.length
+          ? 'tools'
+          : null
+
   return (
     <div className="space-y-4">
-      {/* 정산 예정일 알리기: 일한 근무자 모두에게 앱 알림 + 문의함, 근무자 '지난 근무'에 그 날짜가 보임 */}
-      {userIds.length > 0 && unpaid.length > 0 && (
-        <form action={announcePayday.bind(null, job.id)} className="card space-y-3" data-payday>
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="font-bold">💰 정산 예정일 알리기</h3>
-              <p className="text-xs text-sub" data-payday-last>
-                {lastPayday?.label ? `${lastPayday.at}에 '${lastPayday.label}'로 알렸어요` : `일한 근무자 ${userIds.length}명에게 언제 들어오는지 알려요`}
-              </p>
-            </div>
-            {job.pay_day && <span className="badge shrink-0 bg-bg text-sub">지급일 {job.pay_day}</span>}
-          </div>
-          {/* 알린 정산일이 오늘이거나 지났는데 아직 지급 전인 사람이 있으면 (약속을 놓치지 않게 · 대시보드 할 일과 같은 말) */}
-          {promised && promised <= todayKst && (
-            <p className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-bold ${promised < todayKst ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-800'}`} data-payday-due={promised < todayKst ? 'over' : 'today'}>
-              <span className="relative flex size-2 shrink-0">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-60" />
-                <span className="relative inline-flex size-2 rounded-full bg-current" />
-              </span>
-              <span className="min-w-0 truncate">
-                {promised < todayKst ? `정산일 ${fmtDate(promised)} 지남` : '오늘이 정산일이에요'} · {unpaid.length}명 지급 전
-              </span>
-            </p>
-          )}
-          <div className="flex gap-2">
-            <input type="date" name="payday" required defaultValue={guess?.date ?? ''} min={job.end_date} className="input min-w-0 flex-1" aria-label="정산 예정일" />
-            <SubmitButton className="btn-primary shrink-0" pendingText="알리는 중…" track="정산 예정일 알리기">
-              {userIds.length}명에게 알리기
-            </SubmitButton>
-          </div>
-          <input name="memo" maxLength={80} className="input" placeholder="덧붙일 말 (선택) · 예: 오후 중 순서대로 입금돼요" aria-label="덧붙일 말" />
-          {/* 날짜 뒤 조사는 요일에 따라 을/를이 달라져서 '에 맞춰'로 (정기 개선 2026-11-21 07:35) */}
-          {guess && <p className="hint">지급일 ‘{job.pay_day}’ 기준으로 {fmtDate(guess.date)}에 맞춰 두었어요{guess.until ? ' (이날까지)' : ''}.</p>}
-        </form>
-      )}
       {payable.length > 0 && (
         <div className="card space-y-3" data-pay-summary>
           <div className="grid grid-cols-3 gap-2 text-center">
@@ -376,271 +383,319 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           })()}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* 한 줄로 짧게 (자세한 세금 계산은 맨 아래 '세금 계산 방법'에 접어 둠) */}
-        <p className="text-sm text-sub" data-pay-rule>
-          {job.pay_type === 'daily' ? `일급 ${won(job.daily_wage)}` : `시급 ${won(job.hourly_wage)}`} · {TAX_SHORT[job.tax_type]}
-          {job.tax_type === 'daily' && job.employment_insurance ? ' · 고용보험' : ''}
-          {job.premium_enabled ? ' · 가산' : ''}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {unpaid.length > 0 && (
-            <form action={setAllPaid.bind(null, job.id)}>
-              <ConfirmSubmit
-                className="btn-soft btn-sm"
-                confirmText={
-                  // 연장 확인·퇴근 기록·계좌가 덜 정리됐으면 한 번 더 알려 줌 (금액이 빠졌거나 입금을 못 했을 수 있어서)
-                  // ✏️ 2026-11-27 03:36: 시작보다 한참 일찍 찍힌 출근(그대로 급여에 들어감)도 함께
-                  // ✏️ 2026-12-16 10:35: 먼 곳에서 누른 출퇴근(farRecs)도 함께 (예전: … || early.length > 0 || 계좌 없음)
-                  otWaiting || incomplete || early.length > 0 || farRecs.length > 0 || unpaid.some((r) => !r.user?.bank_account_enc)
-                    ? `정리 안 된 근무·계좌가 있어요 · ${unpaid.length}명 지급 완료?`
-                    : `${unpaid.length}명 지급 완료로 바꾸고 알릴까요?`
-                }
-              >
-                미지급 {unpaid.length}명 모두 지급 완료
-              </ConfirmSubmit>
+      {/* ✏️ 사용자 요청 2026-12-22 (위 '상황 버튼' 계산 참고): 요약 아래에 상황 버튼 4개 (휴대폰 2×2 · 넓은 화면 한 줄) → 누르면 그 상자들만 아래에 펼침
+          예전 차례 (모두 펼친 채 위에서부터 길게): 정산 예정일 알리기 → 요약 → 규칙 한 줄·지급 버튼·급여 설정/엑셀/인쇄 → 대금 시트 → 계좌 미등록
+            → 오늘 근무 중 → 정리할 근무·일찍 찍힌 출근·먼 곳·일찍 끝남·짧게 계산·늦게 시작 → 표
+          지금 차례: 요약 → 규칙 한 줄 → 상황 버튼 [지급 전 확인 · 계좌 없음 · 예정일 알리기 · 지급 · 파일] → 오늘 근무 중 → 표 */}
+      {/* ✏️ 사용자 요청 2026-12-22: 규칙 한 줄은 따로 (예전: 아래 지급 버튼들과 한 줄 <div className="flex flex-wrap items-center justify-between gap-3"> 안) */}
+      {/* 한 줄로 짧게 (자세한 세금 계산은 맨 아래 '세금 계산 방법'에 접어 둠) */}
+      <p className="text-sm text-sub" data-pay-rule>
+        {job.pay_type === 'daily' ? `일급 ${won(job.daily_wage)}` : `시급 ${won(job.hourly_wage)}`} · {TAX_SHORT[job.tax_type]}
+        {job.tax_type === 'daily' && job.employment_insurance ? ' · 고용보험' : ''}
+        {job.premium_enabled ? ' · 가산' : ''}
+      </p>
+      <div className={SIT_WRAP} data-pay-sits={payOpen ?? ''}>
+        <SitTile name="pay-sit" id="check" i={0} icon="alert" label="지급 전 확인" n={checks.reduce((t, c) => t + c.n, 0)} top={checks[0]?.t} more={checks.length - 1} tone={checkTone} open={payOpen === 'check'} empty={checks.length ? null : '✓ 확인할 것 없음'} data="pay">
+          {/* ✏️ 정기 개선 2026-12-14 18:35: 한 문단 → 줄마다 '무엇 n건 / 어떻게 되는지 · 누구' + 오른쪽 바로 가기 (누름 반응 0.15초 · 줄이 차례로 0.25초 · 움직임 줄이기면 없음)
+              예전: <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800" data-pay-warn> 안에
+                '계약 종료 시각 이후 근무 n건은 아직 서로 확인되지 않아 종료 시각까지만 계산돼 있어요.' (바로 가기 없음)
+                '퇴근 기록이 없는 근무 n건은 금액에서 빠져 있어요. 출퇴근에서 고치기 →'
+                '아직 확정하지 않은 근무 n건이 있어요. 출퇴근 탭에서 확인해 주세요.' (바로 가기 없음) */}
+          {(missing.length > 0 || unconfirmed > 0 || otWaiting > 0) && (
+            <div className="divide-y divide-amber-200/70 overflow-hidden rounded-xl bg-amber-50 text-sm text-amber-900" data-pay-warn>
+              {otWaiting > 0 && otFirst && otHref && (
+                <Link
+                  href={otHref}
+                  className="flex animate-rise items-center gap-3 px-4 py-2.5 transition-colors duration-150 [animation-duration:250ms] hover:bg-amber-100/60 active:bg-amber-100 motion-reduce:animate-none"
+                  data-pay-todo="ot"
+                >
+                  <span className="min-w-0 flex-1">
+                    <b className="block">연장 확인 전 {otWaiting}건</b>
+                    <span className="block text-xs text-amber-800/90 break-keep" data-pay-todo-sub>
+                      종료 시각까지만 계산돼 있어요 · {nameOf(otFirst.user_id)} {md(otFirst.work_date)}
+                      {otList.length > 1 && ` 외 ${otList.length - 1}건`}
+                      {otWait.length > 0 && otMine.length > 0 && ` · 근무자 확인 기다림 ${otWait.length}`}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-bold whitespace-nowrap" data-pay-todo-go>
+                    {otMine.length > 0 ? '확인 ›' : '다시 알리기 ›'}
+                  </span>
+                </Link>
+              )}
+              {missing.length > 0 && fixHref && (
+                <Link
+                  href={fixHref}
+                  className="flex animate-rise items-center gap-3 px-4 py-2.5 transition-colors duration-150 [animation-delay:40ms] [animation-duration:250ms] hover:bg-amber-100/60 active:bg-amber-100 motion-reduce:animate-none"
+                  data-pay-todo="missing"
+                  data-fix-link
+                >
+                  <span className="min-w-0 flex-1">
+                    <b className="block">퇴근 기록 없음 {missing.length}건</b>
+                    <span className="block text-xs text-amber-800/90 break-keep" data-pay-todo-sub>
+                      퇴근 기록이 없는 근무 {missing.length}건은 금액에서 빠져 있어요 · {nameOf(missing[0].user_id)} {md(missing[0].work_date)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-bold whitespace-nowrap" data-pay-todo-go>
+                    고치기 ›
+                  </span>
+                </Link>
+              )}
+              {unconfirmed > 0 && (
+                <div className="flex animate-rise flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 [animation-delay:80ms] [animation-duration:250ms] motion-reduce:animate-none" data-pay-todo="unconfirmed">
+                  <span className="min-w-0 flex-1">
+                    <b className="block whitespace-nowrap">확정 전 근무 {unconfirmed}건</b>
+                    <span className="block text-xs text-amber-800/90">날짜를 누르면 그날 확정해요</span>
+                  </span>
+                  <span className="flex shrink-0 flex-wrap gap-1.5">
+                    {unconfDays.slice(0, 3).map(([d, n]) => (
+                      <Link
+                        key={d}
+                        href={`/admin/jobs/${job.id}?tab=att&date=${d}#confirm-day`}
+                        className="inline-flex h-8 items-center gap-1 rounded-full bg-white px-3 text-xs font-bold text-amber-900 ring-1 ring-amber-200 transition duration-150 active:scale-95 motion-reduce:transition-none"
+                        data-pay-unconf-day={d}
+                      >
+                        {md(d)} · {n}건 <span aria-hidden>›</span>
+                      </Link>
+                    ))}
+                    {unconfDays.length > 3 && <span className="inline-flex h-8 items-center text-xs font-semibold text-amber-800">+{unconfDays.length - 3}일</span>}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+          {/* ✏️ 정기 개선 2026-11-27 03:36: 시작보다 한참 일찍 찍힌 출근 → 그 기록 고치는 칸으로 바로 (고친 뒤 정산 탭으로 돌아옴)
+              두 줄로 짧게: 몇 건 · 무슨 일인지 / 가장 이른 사람 · 얼마나 일찍 (나머지는 출퇴근 탭 '조기' 배지) */}
+          {early.length > 0 && earlyHref && (
+            <Link
+              href={earlyHref}
+              className="block animate-rise rounded-xl bg-sky-50 px-4 py-2.5 text-sm text-sky-900 transition [animation-duration:250ms] active:scale-[0.99]"
+              data-pay-early={early.length}
+            >
+              {/* 윗줄: 몇 건 + 고치기 (짧게) · 아랫줄: 누가·언제·얼마나 + 급여에 들어감 (잘리지 않게 두 줄까지 넘어감) */}
+              <span className="flex items-center gap-2">
+                <Icon name="clock" className="shrink-0 text-sky-600" />
+                <b className="min-w-0 flex-1 truncate">일찍 찍힌 출근 {early.length}건</b>
+                <span className="shrink-0 font-bold whitespace-nowrap" data-pay-early-go={earlyBulk ? 'bulk' : 'one'}>
+                  {earlyBulk ? '한 번에 고치기 ›' : '고치기 ›'}
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs break-keep text-pretty text-sky-800/90" data-pay-early-top>
+                {users.get(early[0].a.user_id)?.name ?? '근무자'}
+                {/* ✏️ 정기 개선 2026-11-27 11:36: 한 번에 고칠 때는 '○○ 외 n명 · … 최대 3시간 일찍' */}
+                {earlyBulk && ` 외 ${early.length - 1}명`} · {fmtDate(early[0].a.work_date)} 시작 {early[0].start}보다 {earlyBulk ? '최대 ' : ''}
+                {minutesText(early[0].min)} 일찍 · <span className="whitespace-nowrap">급여에 그대로 들어가요</span>
+              </span>
+            </Link>
+          )}
+          {/* ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 '일찍 찍힌 출근'과 같은 두 줄 모양)
+              윗줄: 몇 건 + 확인 · 아랫줄: 가장 먼 사람 · 날짜 · 출근/퇴근 · 약 몇 km (외 n건) · 무엇을 보면 되는지 */}
+          {farRecs.length > 0 && farHref && (
+            <Link
+              href={farHref}
+              className="block animate-rise rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-900 transition [animation-delay:40ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+              data-pay-far={farRecs.length}
+            >
+              <span className="flex items-center gap-2">
+                <Icon name="pin" className="shrink-0 text-rose-600" />
+                <b className="min-w-0 flex-1 truncate">먼 곳에서 누른 출퇴근 {farRecs.length}건</b>
+                <span className="shrink-0 font-bold whitespace-nowrap" data-pay-far-go>
+                  확인 ›
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs break-keep text-pretty text-rose-800/90" data-pay-far-top={farRecs[0].side}>
+                {nameOf(farRecs[0].a.user_id)} · {md(farRecs[0].a.work_date)} {farRecs[0].side === 'out' ? '퇴근' : '출근'}{' '}
+                <b className="tabular-nums">약 {distText(farRecs[0].m)}</b>
+                {farRecs.length > 1 && ` (외 ${farRecs.length - 1}건)`} · <span className="whitespace-nowrap">시간이 맞는지 보고 지급해요</span>
+              </span>
+            </Link>
+          )}
+          {/* ✏️ 정기 개선 2026-12-20 08:35: 예정보다 1시간 넘게 일찍 끝난 근무 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 두 상자와 같은 두 줄 모양)
+              윗줄: 몇 건 + 확인 · 아랫줄: 가장 많이 일찍 끝난 사람 · 날짜 · 종료 몇 시보다 얼마나 일찍 (외 n건) · 일한 만큼만 들어감
+              맨 아래 얇은 막대: 그 사람 예정 시간 중 한 만큼 (자라는 0.25s · 움직임 줄이기면 멈춤) */}
+          {short.length > 0 && shortHref && (
+            <Link
+              href={shortHref}
+              className="block animate-rise rounded-xl bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900 transition [animation-delay:80ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+              data-pay-short={short.length}
+            >
+              <span className="flex items-center gap-2">
+                <Icon name="clock" className="shrink-0 text-indigo-600" />
+                <b className="min-w-0 flex-1 truncate">일찍 끝난 근무 {short.length}건</b>
+                <span className="shrink-0 font-bold whitespace-nowrap" data-pay-short-go>
+                  확인 ›
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs break-keep text-pretty text-indigo-800/90" data-pay-short-top={short[0].min}>
+                {nameOf(short[0].a.user_id)} · {md(short[0].a.work_date)} 종료 {short[0].end}보다 <b className="tabular-nums">{minutesText(short[0].min)}</b> 일찍
+                {short.length > 1 && ` (외 ${short.length - 1}건)`} · <span className="whitespace-nowrap">일한 만큼만 들어가요</span>
+              </span>
+              <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-indigo-100" aria-hidden data-pay-short-bar={short[0].pct}>
+                <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-indigo-400 motion-reduce:animate-none" style={{ width: `${short[0].pct}%` }} />
+              </span>
+            </Link>
+          )}
+          {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 기록보다 짧게 계산된 근무 → 그날 그 사람 연장 칸(#ot-사람)으로 (새로 추가 · 위 상자들과 같은 두 줄 모양)
+              윗줄: 몇 건 + 보기 · 아랫줄: 차이가 가장 큰 사람 · 날짜 · 종료 몇 시 · 계산은 몇 시까지 · 이유 (외 n건)
+              맨 아래 얇은 막대: 계약 종료 뒤 기록 중 계산에 들어간 몫 (자라는 0.25s · 움직임 줄이기면 멈춤) */}
+          {capped.length > 0 && cappedHref && (
+            <Link
+              href={cappedHref}
+              className="block animate-rise rounded-xl bg-brand-50 px-4 py-2.5 text-sm text-ink transition [animation-delay:120ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+              data-pay-capped={capped.length}
+            >
+              <span className="flex items-center gap-2">
+                <Icon name="clock" className="shrink-0 text-brand-600" />
+                <b className="min-w-0 flex-1 truncate">기록보다 짧게 계산된 근무 {capped.length}건</b>
+                <span className="shrink-0 font-bold whitespace-nowrap text-brand-700" data-pay-capped-go>
+                  보기 ›
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs break-keep text-pretty text-sub" data-pay-capped-top={capped[0].gap}>
+                {nameOf(capped[0].a.user_id)} · {md(capped[0].a.work_date)} 종료 {capped[0].end} ·{' '}
+                <b className="tabular-nums text-ink">계산은 {capped[0].cap}까지</b> · <span className="whitespace-nowrap">{capped[0].why}</span>
+                {capped.length > 1 && ` (외 ${capped.length - 1}건)`}
+              </span>
+              <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden data-pay-capped-bar={capped[0].pct}>
+                <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-brand-500 motion-reduce:animate-none" style={{ width: `${capped[0].pct}%` }} />
+              </span>
+            </Link>
+          )}
+          {/* ✏️ 정기 개선 2026-12-22 00:35: 예정보다 1시간 넘게 늦게 누른 근무 시작 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 상자들과 같은 두 줄 모양 · 주황)
+              윗줄: 몇 건 + 확인 · 아랫줄: 가장 늦은 사람 · 날짜 · 시작 몇 시보다 얼마나 늦게(누른 시각) (외 n건) · 시작 뒤만 들어감
+              맨 아래 얇은 막대: 예정 시간 중 시작을 누른 뒤 몫 — 오른쪽에 붙어 왼쪽으로 차오름 (0.25s · 움직임 줄이기면 멈춤) */}
+          {late.length > 0 && lateHref && (
+            <Link
+              href={lateHref}
+              className="block animate-rise rounded-xl bg-orange-50 px-4 py-2.5 text-sm text-orange-900 transition [animation-delay:160ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+              data-pay-late={late.length}
+            >
+              <span className="flex items-center gap-2">
+                <Icon name="clock" className="shrink-0 text-orange-600" />
+                <b className="min-w-0 flex-1 truncate">늦게 시작한 근무 {late.length}건</b>
+                <span className="shrink-0 font-bold whitespace-nowrap" data-pay-late-go>
+                  확인 ›
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs break-keep text-pretty text-orange-800/90" data-pay-late-top={late[0].min}>
+                {nameOf(late[0].a.user_id)} · {md(late[0].a.work_date)} 시작 {late[0].start}보다 <b className="tabular-nums">{minutesText(late[0].min)}</b> 늦게({late[0].at})
+                {late.length > 1 && ` (외 ${late.length - 1}건)`} · <span className="whitespace-nowrap">시작 뒤만 들어가요</span>
+              </span>
+              <span className="mt-1.5 flex h-1.5 justify-end overflow-hidden rounded-full bg-orange-100" aria-hidden data-pay-late-bar={late[0].pct}>
+                <span className="block h-full origin-right animate-[grow_0.25s_ease-out_both] rounded-full bg-orange-400 motion-reduce:animate-none" style={{ width: `${late[0].pct}%` }} />
+              </span>
+            </Link>
+          )}
+        </SitTile>
+        <SitTile name="pay-sit" id="account" i={1} icon="card" label="계좌 없음" n={noAccount.length} top={noAccount.map((r) => r.user?.name ?? '알 수 없음').join(', ')} tone={noAccUnpaid ? 'rose' : 'calm'} open={payOpen === 'account'} empty={noAccount.length ? null : '✓ 빠진 계좌 없음'} data="pay">
+          {noAccount.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              {/* 휴대폰: 이름은 한 줄 전체로 (버튼 옆에 세로로 좁게 꺾이지 않게) · 많으면 두 줄까지 */}
+              <p className="line-clamp-2 min-w-0 basis-full sm:flex-1 sm:basis-auto" data-no-account>
+                계좌 미등록 <b>{noAccount.length}명</b> · {noAccount.map((r) => r.user?.name ?? '알 수 없음').join(', ')}
+              </p>
+              <GroupContact
+                copy={false}
+                className="chip-primary"
+                phones={noAccount.map((r) => r.user?.phone)}
+                label={`${noAccount.length}명에게 계좌 등록 요청`}
+                body={`${smsHead(company, job.title)} 급여를 보내 드리려면 계좌가 필요해요. 앱의 내 정보에서 급여 계좌를 등록해 주세요.\n${origin}/me/profile`}
+              />
+              {/* 앱 문의함 + 휴대폰 알림 (누르면 바로 등록 화면으로) · 마지막으로 보낸 때를 옆에 */}
+              <form action={nudgeWorkers.bind(null, job.id, 'account', null)}>
+                <ConfirmSubmit className="chip" confirmText={accountAgo ? accountAgo.confirm(noAccount.length) : `${noAccount.length}명에게 보낼까요?`}>
+                  앱 알림
+                </ConfirmSubmit>
+              </form>
+              {accountAgo && (
+                <span className={`text-xs ${accountAgo.recent ? 'font-semibold text-amber-700' : 'text-rose-600/80'} ${accountAgo.when === '방금' ? 'inline-block animate-pop' : ''}`} data-last-nudge={accountAgo.recent ? 'recent' : 'old'}>
+                  {accountAgo.when} 보냄
+                </span>
+              )}
+            </div>
+          )}
+        </SitTile>
+        <SitTile name="pay-sit" id="notice" i={2} icon="megaphone" label="예정일 알리기" top={noticeTop} tone={noticeTone} open={payOpen === 'notice'} empty={canNotice ? null : payable.length && !unpaid.length ? '✓ 모두 지급했어요' : '✓ 알릴 사람 없음'} data="pay">
+          {/* 정산 예정일 알리기: 일한 근무자 모두에게 앱 알림 + 문의함, 근무자 '지난 근무'에 그 날짜가 보임 */}
+          {userIds.length > 0 && unpaid.length > 0 && (
+            <form action={announcePayday.bind(null, job.id)} className="card space-y-3" data-payday>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="font-bold">💰 정산 예정일 알리기</h3>
+                  <p className="text-xs text-sub" data-payday-last>
+                    {lastPayday?.label ? `${lastPayday.at}에 '${lastPayday.label}'로 알렸어요` : `일한 근무자 ${userIds.length}명에게 언제 들어오는지 알려요`}
+                  </p>
+                </div>
+                {job.pay_day && <span className="badge shrink-0 bg-bg text-sub">지급일 {job.pay_day}</span>}
+              </div>
+              {/* 알린 정산일이 오늘이거나 지났는데 아직 지급 전인 사람이 있으면 (약속을 놓치지 않게 · 대시보드 할 일과 같은 말) */}
+              {promised && promised <= todayKst && (
+                <p className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-bold ${promised < todayKst ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-800'}`} data-payday-due={promised < todayKst ? 'over' : 'today'}>
+                  <span className="relative flex size-2 shrink-0">
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-60" />
+                    <span className="relative inline-flex size-2 rounded-full bg-current" />
+                  </span>
+                  <span className="min-w-0 truncate">
+                    {promised < todayKst ? `정산일 ${fmtDate(promised)} 지남` : '오늘이 정산일이에요'} · {unpaid.length}명 지급 전
+                  </span>
+                </p>
+              )}
+              <div className="flex gap-2">
+                <input type="date" name="payday" required defaultValue={guess?.date ?? ''} min={job.end_date} className="input min-w-0 flex-1" aria-label="정산 예정일" />
+                <SubmitButton className="btn-primary shrink-0" pendingText="알리는 중…" track="정산 예정일 알리기">
+                  {userIds.length}명에게 알리기
+                </SubmitButton>
+              </div>
+              <input name="memo" maxLength={80} className="input" placeholder="덧붙일 말 (선택) · 예: 오후 중 순서대로 입금돼요" aria-label="덧붙일 말" />
+              {/* 날짜 뒤 조사는 요일에 따라 을/를이 달라져서 '에 맞춰'로 (정기 개선 2026-11-21 07:35) */}
+              {guess && <p className="hint">지급일 ‘{job.pay_day}’ 기준으로 {fmtDate(guess.date)}에 맞춰 두었어요{guess.until ? ' (이날까지)' : ''}.</p>}
             </form>
           )}
-          {unpaid.length > 0 && <TransferCopy jobId={job.id} locked={!filesOpen} />}
-          {/* 급여 설정 · 정산표 엑셀 · 명세서 인쇄 (같은 크기 칸 한 줄 · 안 끝난 근무가 있으면 엑셀은 한 번 멈춤) */}
-          <PayTools
-            settingsHref={`/admin/jobs/${job.id}/edit`}
-            csvHref={`/admin/export/settlement?job=${job.id}`}
-            printHref={rows.length > 0 ? `/print/payslip/${job.id}` : null}
-            incomplete={incomplete}
-            locked={!filesOpen}
-          />
-          {/* 정산표·이체 목록 잠금을 푼 동안: 남은 시간 한 줄 (정기 개선 2026-11-26 01:35) */}
-          {filesOpen && filesLeft > 0 && <RosterOpenBar seconds={filesLeft} label="파일 열림" lockable={false} />}
-        </div>
-      </div>
-      {/* 대금 시트(연결된 뒤에만): 행사가 끝났거나 이미 장부와 맞춘 사람이 있을 때 한 줄 (지금 연동 버튼) */}
-      {ledger?.configured && payable.length > 0 && (job.end_date < todayKst || ledger.exported.size > 0 || ledger.paid.size > 0) && (
-        <LedgerPanel
-          status={ledger}
-          from={`/admin/jobs/${job.id}?tab=pay`}
-          counts={{ total: payable.length, exported: payable.filter((r) => ledger.exported.has(r.uid)).length, paid: payable.filter((r) => ledger.paid.has(r.uid)).length }}
-        />
-      )}
-      {noAccount.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {/* 휴대폰: 이름은 한 줄 전체로 (버튼 옆에 세로로 좁게 꺾이지 않게) · 많으면 두 줄까지 */}
-          <p className="line-clamp-2 min-w-0 basis-full sm:flex-1 sm:basis-auto" data-no-account>
-            계좌 미등록 <b>{noAccount.length}명</b> · {noAccount.map((r) => r.user?.name ?? '알 수 없음').join(', ')}
-          </p>
-          <GroupContact
-            copy={false}
-            className="chip-primary"
-            phones={noAccount.map((r) => r.user?.phone)}
-            label={`${noAccount.length}명에게 계좌 등록 요청`}
-            body={`${smsHead(company, job.title)} 급여를 보내 드리려면 계좌가 필요해요. 앱의 내 정보에서 급여 계좌를 등록해 주세요.\n${origin}/me/profile`}
-          />
-          {/* 앱 문의함 + 휴대폰 알림 (누르면 바로 등록 화면으로) · 마지막으로 보낸 때를 옆에 */}
-          <form action={nudgeWorkers.bind(null, job.id, 'account', null)}>
-            <ConfirmSubmit className="chip" confirmText={accountAgo ? accountAgo.confirm(noAccount.length) : `${noAccount.length}명에게 보낼까요?`}>
-              앱 알림
-            </ConfirmSubmit>
-          </form>
-          {accountAgo && (
-            <span className={`text-xs ${accountAgo.recent ? 'font-semibold text-amber-700' : 'text-rose-600/80'} ${accountAgo.when === '방금' ? 'inline-block animate-pop' : ''}`} data-last-nudge={accountAgo.recent ? 'recent' : 'old'}>
-              {accountAgo.when} 보냄
-            </span>
+        </SitTile>
+        <SitTile name="pay-sit" id="tools" i={3} icon="file" label="지급 · 파일" n={unpaid.length} top={unpaid.length ? `남은 지급 ${won(leftWon)}` : '급여 설정 · 엑셀 · 인쇄'} open={payOpen === 'tools'} data="pay">
+          <div className="flex flex-wrap gap-2">
+            {unpaid.length > 0 && (
+              <form action={setAllPaid.bind(null, job.id)}>
+                <ConfirmSubmit
+                  className="btn-soft btn-sm"
+                  confirmText={
+                    // 연장 확인·퇴근 기록·계좌가 덜 정리됐으면 한 번 더 알려 줌 (금액이 빠졌거나 입금을 못 했을 수 있어서)
+                    // ✏️ 2026-11-27 03:36: 시작보다 한참 일찍 찍힌 출근(그대로 급여에 들어감)도 함께
+                    // ✏️ 2026-12-16 10:35: 먼 곳에서 누른 출퇴근(farRecs)도 함께 (예전: … || early.length > 0 || 계좌 없음)
+                    otWaiting || incomplete || early.length > 0 || farRecs.length > 0 || unpaid.some((r) => !r.user?.bank_account_enc)
+                      ? `정리 안 된 근무·계좌가 있어요 · ${unpaid.length}명 지급 완료?`
+                      : `${unpaid.length}명 지급 완료로 바꾸고 알릴까요?`
+                  }
+                >
+                  미지급 {unpaid.length}명 모두 지급 완료
+                </ConfirmSubmit>
+              </form>
+            )}
+            {unpaid.length > 0 && <TransferCopy jobId={job.id} locked={!filesOpen} />}
+            {/* 급여 설정 · 정산표 엑셀 · 명세서 인쇄 (같은 크기 칸 한 줄 · 안 끝난 근무가 있으면 엑셀은 한 번 멈춤) */}
+            <PayTools
+              settingsHref={`/admin/jobs/${job.id}/edit`}
+              csvHref={`/admin/export/settlement?job=${job.id}`}
+              printHref={rows.length > 0 ? `/print/payslip/${job.id}` : null}
+              incomplete={incomplete}
+              locked={!filesOpen}
+            />
+            {/* 정산표·이체 목록 잠금을 푼 동안: 남은 시간 한 줄 (정기 개선 2026-11-26 01:35) */}
+            {filesOpen && filesLeft > 0 && <RosterOpenBar seconds={filesLeft} label="파일 열림" lockable={false} />}
+          </div>
+          {/* 대금 시트(연결된 뒤에만): 행사가 끝났거나 이미 장부와 맞춘 사람이 있을 때 한 줄 (지금 연동 버튼) */}
+          {ledger?.configured && payable.length > 0 && (job.end_date < todayKst || ledger.exported.size > 0 || ledger.paid.size > 0) && (
+            <LedgerPanel
+              status={ledger}
+              from={`/admin/jobs/${job.id}?tab=pay`}
+              counts={{ total: payable.length, exported: payable.filter((r) => ledger.exported.has(r.uid)).length, paid: payable.filter((r) => ledger.paid.has(r.uid)).length }}
+            />
           )}
-        </div>
-      )}
+        </SitTile>
+      </div>
       {live > 0 && (
         <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800" data-live-note>
           오늘 근무 중 {live}명은 퇴근하면 금액에 들어가요.
         </p>
-      )}
-      {/* ✏️ 정기 개선 2026-12-14 18:35: 한 문단 → 줄마다 '무엇 n건 / 어떻게 되는지 · 누구' + 오른쪽 바로 가기 (누름 반응 0.15초 · 줄이 차례로 0.25초 · 움직임 줄이기면 없음)
-          예전: <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800" data-pay-warn> 안에
-            '계약 종료 시각 이후 근무 n건은 아직 서로 확인되지 않아 종료 시각까지만 계산돼 있어요.' (바로 가기 없음)
-            '퇴근 기록이 없는 근무 n건은 금액에서 빠져 있어요. 출퇴근에서 고치기 →'
-            '아직 확정하지 않은 근무 n건이 있어요. 출퇴근 탭에서 확인해 주세요.' (바로 가기 없음) */}
-      {(missing.length > 0 || unconfirmed > 0 || otWaiting > 0) && (
-        <div className="divide-y divide-amber-200/70 overflow-hidden rounded-xl bg-amber-50 text-sm text-amber-900" data-pay-warn>
-          {otWaiting > 0 && otFirst && otHref && (
-            <Link
-              href={otHref}
-              className="flex animate-rise items-center gap-3 px-4 py-2.5 transition-colors duration-150 [animation-duration:250ms] hover:bg-amber-100/60 active:bg-amber-100 motion-reduce:animate-none"
-              data-pay-todo="ot"
-            >
-              <span className="min-w-0 flex-1">
-                <b className="block">연장 확인 전 {otWaiting}건</b>
-                <span className="block text-xs text-amber-800/90 break-keep" data-pay-todo-sub>
-                  종료 시각까지만 계산돼 있어요 · {nameOf(otFirst.user_id)} {md(otFirst.work_date)}
-                  {otList.length > 1 && ` 외 ${otList.length - 1}건`}
-                  {otWait.length > 0 && otMine.length > 0 && ` · 근무자 확인 기다림 ${otWait.length}`}
-                </span>
-              </span>
-              <span className="shrink-0 font-bold whitespace-nowrap" data-pay-todo-go>
-                {otMine.length > 0 ? '확인 ›' : '다시 알리기 ›'}
-              </span>
-            </Link>
-          )}
-          {missing.length > 0 && fixHref && (
-            <Link
-              href={fixHref}
-              className="flex animate-rise items-center gap-3 px-4 py-2.5 transition-colors duration-150 [animation-delay:40ms] [animation-duration:250ms] hover:bg-amber-100/60 active:bg-amber-100 motion-reduce:animate-none"
-              data-pay-todo="missing"
-              data-fix-link
-            >
-              <span className="min-w-0 flex-1">
-                <b className="block">퇴근 기록 없음 {missing.length}건</b>
-                <span className="block text-xs text-amber-800/90 break-keep" data-pay-todo-sub>
-                  퇴근 기록이 없는 근무 {missing.length}건은 금액에서 빠져 있어요 · {nameOf(missing[0].user_id)} {md(missing[0].work_date)}
-                </span>
-              </span>
-              <span className="shrink-0 font-bold whitespace-nowrap" data-pay-todo-go>
-                고치기 ›
-              </span>
-            </Link>
-          )}
-          {unconfirmed > 0 && (
-            <div className="flex animate-rise flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 [animation-delay:80ms] [animation-duration:250ms] motion-reduce:animate-none" data-pay-todo="unconfirmed">
-              <span className="min-w-0 flex-1">
-                <b className="block whitespace-nowrap">확정 전 근무 {unconfirmed}건</b>
-                <span className="block text-xs text-amber-800/90">날짜를 누르면 그날 확정해요</span>
-              </span>
-              <span className="flex shrink-0 flex-wrap gap-1.5">
-                {unconfDays.slice(0, 3).map(([d, n]) => (
-                  <Link
-                    key={d}
-                    href={`/admin/jobs/${job.id}?tab=att&date=${d}#confirm-day`}
-                    className="inline-flex h-8 items-center gap-1 rounded-full bg-white px-3 text-xs font-bold text-amber-900 ring-1 ring-amber-200 transition duration-150 active:scale-95 motion-reduce:transition-none"
-                    data-pay-unconf-day={d}
-                  >
-                    {md(d)} · {n}건 <span aria-hidden>›</span>
-                  </Link>
-                ))}
-                {unconfDays.length > 3 && <span className="inline-flex h-8 items-center text-xs font-semibold text-amber-800">+{unconfDays.length - 3}일</span>}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
-      {/* ✏️ 정기 개선 2026-11-27 03:36: 시작보다 한참 일찍 찍힌 출근 → 그 기록 고치는 칸으로 바로 (고친 뒤 정산 탭으로 돌아옴)
-          두 줄로 짧게: 몇 건 · 무슨 일인지 / 가장 이른 사람 · 얼마나 일찍 (나머지는 출퇴근 탭 '조기' 배지) */}
-      {early.length > 0 && earlyHref && (
-        <Link
-          href={earlyHref}
-          className="block animate-rise rounded-xl bg-sky-50 px-4 py-2.5 text-sm text-sky-900 transition [animation-duration:250ms] active:scale-[0.99]"
-          data-pay-early={early.length}
-        >
-          {/* 윗줄: 몇 건 + 고치기 (짧게) · 아랫줄: 누가·언제·얼마나 + 급여에 들어감 (잘리지 않게 두 줄까지 넘어감) */}
-          <span className="flex items-center gap-2">
-            <Icon name="clock" className="shrink-0 text-sky-600" />
-            <b className="min-w-0 flex-1 truncate">일찍 찍힌 출근 {early.length}건</b>
-            <span className="shrink-0 font-bold whitespace-nowrap" data-pay-early-go={earlyBulk ? 'bulk' : 'one'}>
-              {earlyBulk ? '한 번에 고치기 ›' : '고치기 ›'}
-            </span>
-          </span>
-          <span className="mt-0.5 block text-xs break-keep text-pretty text-sky-800/90" data-pay-early-top>
-            {users.get(early[0].a.user_id)?.name ?? '근무자'}
-            {/* ✏️ 정기 개선 2026-11-27 11:36: 한 번에 고칠 때는 '○○ 외 n명 · … 최대 3시간 일찍' */}
-            {earlyBulk && ` 외 ${early.length - 1}명`} · {fmtDate(early[0].a.work_date)} 시작 {early[0].start}보다 {earlyBulk ? '최대 ' : ''}
-            {minutesText(early[0].min)} 일찍 · <span className="whitespace-nowrap">급여에 그대로 들어가요</span>
-          </span>
-        </Link>
-      )}
-      {/* ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 '일찍 찍힌 출근'과 같은 두 줄 모양)
-          윗줄: 몇 건 + 확인 · 아랫줄: 가장 먼 사람 · 날짜 · 출근/퇴근 · 약 몇 km (외 n건) · 무엇을 보면 되는지 */}
-      {farRecs.length > 0 && farHref && (
-        <Link
-          href={farHref}
-          className="block animate-rise rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-900 transition [animation-delay:40ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
-          data-pay-far={farRecs.length}
-        >
-          <span className="flex items-center gap-2">
-            <Icon name="pin" className="shrink-0 text-rose-600" />
-            <b className="min-w-0 flex-1 truncate">먼 곳에서 누른 출퇴근 {farRecs.length}건</b>
-            <span className="shrink-0 font-bold whitespace-nowrap" data-pay-far-go>
-              확인 ›
-            </span>
-          </span>
-          <span className="mt-0.5 block text-xs break-keep text-pretty text-rose-800/90" data-pay-far-top={farRecs[0].side}>
-            {nameOf(farRecs[0].a.user_id)} · {md(farRecs[0].a.work_date)} {farRecs[0].side === 'out' ? '퇴근' : '출근'}{' '}
-            <b className="tabular-nums">약 {distText(farRecs[0].m)}</b>
-            {farRecs.length > 1 && ` (외 ${farRecs.length - 1}건)`} · <span className="whitespace-nowrap">시간이 맞는지 보고 지급해요</span>
-          </span>
-        </Link>
-      )}
-      {/* ✏️ 정기 개선 2026-12-20 08:35: 예정보다 1시간 넘게 일찍 끝난 근무 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 두 상자와 같은 두 줄 모양)
-          윗줄: 몇 건 + 확인 · 아랫줄: 가장 많이 일찍 끝난 사람 · 날짜 · 종료 몇 시보다 얼마나 일찍 (외 n건) · 일한 만큼만 들어감
-          맨 아래 얇은 막대: 그 사람 예정 시간 중 한 만큼 (자라는 0.25s · 움직임 줄이기면 멈춤) */}
-      {short.length > 0 && shortHref && (
-        <Link
-          href={shortHref}
-          className="block animate-rise rounded-xl bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900 transition [animation-delay:80ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
-          data-pay-short={short.length}
-        >
-          <span className="flex items-center gap-2">
-            <Icon name="clock" className="shrink-0 text-indigo-600" />
-            <b className="min-w-0 flex-1 truncate">일찍 끝난 근무 {short.length}건</b>
-            <span className="shrink-0 font-bold whitespace-nowrap" data-pay-short-go>
-              확인 ›
-            </span>
-          </span>
-          <span className="mt-0.5 block text-xs break-keep text-pretty text-indigo-800/90" data-pay-short-top={short[0].min}>
-            {nameOf(short[0].a.user_id)} · {md(short[0].a.work_date)} 종료 {short[0].end}보다 <b className="tabular-nums">{minutesText(short[0].min)}</b> 일찍
-            {short.length > 1 && ` (외 ${short.length - 1}건)`} · <span className="whitespace-nowrap">일한 만큼만 들어가요</span>
-          </span>
-          <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-indigo-100" aria-hidden data-pay-short-bar={short[0].pct}>
-            <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-indigo-400 motion-reduce:animate-none" style={{ width: `${short[0].pct}%` }} />
-          </span>
-        </Link>
-      )}
-      {/* ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 기록보다 짧게 계산된 근무 → 그날 그 사람 연장 칸(#ot-사람)으로 (새로 추가 · 위 상자들과 같은 두 줄 모양)
-          윗줄: 몇 건 + 보기 · 아랫줄: 차이가 가장 큰 사람 · 날짜 · 종료 몇 시 · 계산은 몇 시까지 · 이유 (외 n건)
-          맨 아래 얇은 막대: 계약 종료 뒤 기록 중 계산에 들어간 몫 (자라는 0.25s · 움직임 줄이기면 멈춤) */}
-      {capped.length > 0 && cappedHref && (
-        <Link
-          href={cappedHref}
-          className="block animate-rise rounded-xl bg-brand-50 px-4 py-2.5 text-sm text-ink transition [animation-delay:120ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
-          data-pay-capped={capped.length}
-        >
-          <span className="flex items-center gap-2">
-            <Icon name="clock" className="shrink-0 text-brand-600" />
-            <b className="min-w-0 flex-1 truncate">기록보다 짧게 계산된 근무 {capped.length}건</b>
-            <span className="shrink-0 font-bold whitespace-nowrap text-brand-700" data-pay-capped-go>
-              보기 ›
-            </span>
-          </span>
-          <span className="mt-0.5 block text-xs break-keep text-pretty text-sub" data-pay-capped-top={capped[0].gap}>
-            {nameOf(capped[0].a.user_id)} · {md(capped[0].a.work_date)} 종료 {capped[0].end} ·{' '}
-            <b className="tabular-nums text-ink">계산은 {capped[0].cap}까지</b> · <span className="whitespace-nowrap">{capped[0].why}</span>
-            {capped.length > 1 && ` (외 ${capped.length - 1}건)`}
-          </span>
-          <span className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden data-pay-capped-bar={capped[0].pct}>
-            <span className="block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full bg-brand-500 motion-reduce:animate-none" style={{ width: `${capped[0].pct}%` }} />
-          </span>
-        </Link>
-      )}
-      {/* ✏️ 정기 개선 2026-12-22 00:35: 예정보다 1시간 넘게 늦게 누른 근무 시작 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 상자들과 같은 두 줄 모양 · 주황)
-          윗줄: 몇 건 + 확인 · 아랫줄: 가장 늦은 사람 · 날짜 · 시작 몇 시보다 얼마나 늦게(누른 시각) (외 n건) · 시작 뒤만 들어감
-          맨 아래 얇은 막대: 예정 시간 중 시작을 누른 뒤 몫 — 오른쪽에 붙어 왼쪽으로 차오름 (0.25s · 움직임 줄이기면 멈춤) */}
-      {late.length > 0 && lateHref && (
-        <Link
-          href={lateHref}
-          className="block animate-rise rounded-xl bg-orange-50 px-4 py-2.5 text-sm text-orange-900 transition [animation-delay:160ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
-          data-pay-late={late.length}
-        >
-          <span className="flex items-center gap-2">
-            <Icon name="clock" className="shrink-0 text-orange-600" />
-            <b className="min-w-0 flex-1 truncate">늦게 시작한 근무 {late.length}건</b>
-            <span className="shrink-0 font-bold whitespace-nowrap" data-pay-late-go>
-              확인 ›
-            </span>
-          </span>
-          <span className="mt-0.5 block text-xs break-keep text-pretty text-orange-800/90" data-pay-late-top={late[0].min}>
-            {nameOf(late[0].a.user_id)} · {md(late[0].a.work_date)} 시작 {late[0].start}보다 <b className="tabular-nums">{minutesText(late[0].min)}</b> 늦게({late[0].at})
-            {late.length > 1 && ` (외 ${late.length - 1}건)`} · <span className="whitespace-nowrap">시작 뒤만 들어가요</span>
-          </span>
-          <span className="mt-1.5 flex h-1.5 justify-end overflow-hidden rounded-full bg-orange-100" aria-hidden data-pay-late-bar={late[0].pct}>
-            <span className="block h-full origin-right animate-[grow_0.25s_ease-out_both] rounded-full bg-orange-400 motion-reduce:animate-none" style={{ width: `${late[0].pct}%` }} />
-          </span>
-        </Link>
       )}
       {rows.length === 0 ? (
         <Empty icon="💰" title="아직 근무 기록이 없어요">

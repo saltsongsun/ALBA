@@ -20,6 +20,9 @@ const errs = []
   const b = await chromium.launch()
   const pg = async (base, uid, opt = {}) => {
     const ctx = await b.newContext({ ...devices['Galaxy S9+'], locale: 'ko-KR', ...opt })
+    // ✏️ 사용자 요청 2026-12-22: 정산 탭 위쪽이 상황 버튼 4개(지급 전 확인 · 계좌 없음 · 예정일 알리기 · 지급 · 파일)로 묶여서 닫힌 상황의 내용은 안 보임 → 이 시험은 그 안 내용을 보므로 상황을 모두 펼친 채로 봄 (묶음·버튼 자체는 batch621이 봄)
+    //   예전: 이 줄 없음 (경고 상자·계좌 없음·예정일 알리기·지급 버튼이 늘 펼쳐져 있었음)
+    await ctx.addInitScript(() => { const all = () => document.querySelectorAll('details[data-pay-sit]').forEach((d) => { if (d.hasAttribute('name')) d.removeAttribute('name'); if (!d.open) d.open = true }); new MutationObserver(all).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'name'] }) })
     await ctx.addInitScript(() => { try { sessionStorage.setItem('photo-prompt-later', '1') } catch {} })
     if (uid) await ctx.addCookies([{ name: 'alba_session', value: cookie(uid), url: base }, { name: 'alba_roster', value: roster(uid), url: base }])
     const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(`${base} ${e.message.slice(0, 120)}`)); return p
