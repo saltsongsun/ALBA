@@ -19,6 +19,7 @@ import RollCall from '@/components/RollCall'
 import ShiftChange from '@/components/ShiftChange'
 import { ConfirmSubmit, CopyButton, SubmitButton } from '@/components/ui'
 import { allPages, db, must } from '@/lib/db'
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-23 20:35: 다른 회사 짧은 이름 (예전: 없음)
 import { phoneFmt, smsHead, won } from '@/lib/format'
 // ✏️ 정기 개선 2026-12-10 00:35: estimateDay 더함 (이날 근무 시간의 밤 시간·7시간 넘는지 · 만 18세 미만 안내) · 예전: calcDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver만
 import { calcDay, estimateDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver } from '@/lib/pay'
@@ -76,6 +77,7 @@ export default async function AttTab({
   bulkIn = null,
   company = '',
   reopened = null,
+  sibCos = [], // ✏️ 정기 개선 2026-12-23 20:35: 내가 함께 맡은 다른 회사 (예전: 없음)
 }: {
   job: Job
   apps: AppRow[]
@@ -107,6 +109,8 @@ export default async function AttTab({
   company?: string
   /** ✏️ 사용자 요청 2026-12-12: 방금 '다시 근무 중으로' 되돌린 사람 (그 줄이 잠깐 초록 테두리 · 접힌 줄이면 펼침) */
   reopened?: string | null
+  /** ✏️ 정기 개선 2026-12-23 20:35 (새로 추가): 내가 소속된 다른 회사 (최고 관리자로 둘러보는 회사·지금 회사 빼고) — 오늘 미출근자가 거기서 근무 중인지 */
+  sibCos?: { id: string; name: string }[]
 }) {
   // 근무시간 변경 요청 · 그날 주고받은 메시지(현장 알림·기록 정정)를 한 번에 읽음 (예전: 세 번을 차례로)
   const [changeRows, dayMsgs, unsignedRows] = await Promise.all([
@@ -310,6 +314,42 @@ export default async function AttTab({
   // ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록":
   // overlapOf — 이날 기록이 이 회사 다른 공고 기록과 시간이 겹치는 사람 (줄에 빨간 '⚠ 겹침 · 공고' → 그 공고 출퇴근 탭 · 지울 기록 고르기 쉽게)
   // busyNow — 출석 체크(오늘)에서 미출근인데 지금 이 회사 다른 공고에서 근무 중인 사람 (카드를 못 고름 · 서버 bulkClockIn도 건너뜀)
+  // ✏️ 정기 개선 2026-12-23 20:35 (새로 추가): 오늘 목록 — 아직 이 공고에 출근 기록이 없는데, 지금 다른 곳에서 근무 중인 사람
+  //   다른 곳 = 이 회사의 다른 공고 · 또는 내가 함께 맡은 다른 회사(소속된 곳만 · 최고 관리자로 둘러보는 회사는 아님)
+  //   보여 주기만 함 (출근 처리·겹침 막기 규칙은 그대로) · 출석 체크 화면의 busyNow(이 회사만 · 카드 막기)와는 따로
+  //   종료를 안 누른 채 남은 옛 기록이 '지금 근무 중'으로 보이지 않게 시작한 지 16시간 안만
+  type LiveElse = { jobId: string; day: string; title: string; at: number; co: { id: string; name: string } | null }
+  const sibMine = sibCos.filter((c) => c.id !== job.company_id)
+  const liveElseP: Promise<Map<string, LiveElse>> =
+    view === 'list' && date === today && absent.length
+      ? Promise.resolve(
+          db()
+            .from('attendance')
+            .select('user_id, job_id, company_id, clock_in, adj_in, clock_out, work_date, job:jobs(title)')
+            .in('user_id', absent)
+            .in('company_id', [job.company_id, ...sibMine.map((c) => c.id)])
+            .is('clock_out', null)
+            .gte('work_date', yesterday)
+            .limit(500),
+        ).then(
+          ({ data }) => {
+            const out = new Map<string, LiveElse>()
+            const now = Date.now()
+            for (const r of (data ?? []) as unknown as { user_id: string; job_id: string; company_id: string; clock_in: string | null; adj_in: string | null; clock_out: string | null; work_date: string; job: { title: string } | null }[]) {
+              const from = r.adj_in ?? r.clock_in
+              if (!from || r.clock_out || r.job_id === job.id || !absent.includes(r.user_id) || r.work_date < yesterday) continue
+              const at = Date.parse(from)
+              if (!(at <= now + 60_000 && now - at <= 16 * 3_600_000)) continue
+              const co = r.company_id === job.company_id ? null : (sibMine.find((c) => c.id === r.company_id) ?? undefined)
+              if (co === undefined) continue // 이 회사도, 내가 맡은 다른 회사도 아니면 안 보여 줌
+              const prev = out.get(r.user_id)
+              if (!prev || at > prev.at) out.set(r.user_id, { jobId: r.job_id, day: r.work_date, title: r.job?.title ?? '다른 공고', at, co })
+            }
+            return out
+          },
+          () => new Map<string, LiveElse>(),
+        )
+      : Promise.resolve(new Map<string, LiveElse>())
   const [overlapOf, busyNow] = await Promise.all([
     attendanceClashes(
       job.id,
@@ -320,6 +360,9 @@ export default async function AttTab({
       ? attendanceClashes(job.id, absent.map((u) => ({ userId: u, from: new Date(), to: null })), job.company_id).catch(() => new Map<string, AttClash>())
       : Promise.resolve(new Map<string, AttClash>()),
   ])
+  const liveElse = await liveElseP // ✏️ 정기 개선 2026-12-23 20:35: 위 두 조회와 함께 이미 출발해 있음 (예전: 없음)
+  // 줄에 붙는 짧은 글 ('어제'는 밤샘 근무일 때만)
+  const liveWhen = (l: LiveElse) => `${kstDate(new Date(l.at)) === today ? '' : '어제 '}${kstTime(new Date(l.at).toISOString())}~`
   // ✏️ 정기 개선 2026-12-10 00:35: 이날 명단 중 만 18세 미만 (그날 생년월일 기준 · 이 공고 명단에 있는 사람만)
   //   이날 실제 근무 시간(동의받은 변경·퇴근 연장 포함 = dayShift)으로 밤 10시~아침 6시가 들어가는지 · 하루 7시간 넘는지 (근로기준법 제69·70조 · 지원자 탭 '연소자' 칩과 같은 기준)
   //   오늘(밤샘이면 어제 날짜) 밤 9시 30분~아침 6시에 아직 근무 중인 사람이 있으면 빨간 줄로 한 번 더
@@ -998,6 +1041,30 @@ export default async function AttTab({
                 )
                 const rest = (
                   <>
+                  {/* ✏️ 정기 개선 2026-12-23 20:35 (새로 추가): 오늘 아직 출근 기록이 없는데 지금 다른 곳에서 근무 중인 사람 — 카드 폭 전체 한 칸
+                      (첫 줄 = 공고·회사 이름 크게, 둘째 줄 = 이 회사 다른 공고/다른 회사 · 지금 근무 중 · 시작 시각)
+                      이 회사 다른 공고면 눌러서 그 공고 출퇴근 줄로, 내 다른 회사면 보여 주기만 · 0.25초 톡 · 움직임 줄이기면 없음 */}
+                  {!a && liveElse.has(uid) && (() => {
+                    const l = liveElse.get(uid)!
+                    const cls = 'mt-2.5 flex items-center gap-2.5 rounded-xl bg-sky-50 px-3 py-2 text-sky-900 animate-pop [animation-duration:250ms] motion-reduce:animate-none'
+                    const body = (
+                      <>
+                        <span aria-hidden className="shrink-0 text-base">🏃</span>
+                        <span className="min-w-0 flex-1 leading-tight">
+                          <b className="block truncate text-sm" data-live-name>{l.co ? companyParts(l.co.name).core : `‘${l.title}’`}</b>
+                          <span className="block truncate text-xs text-sky-700 tabular-nums" data-live-sub>{l.co ? '다른 회사' : '이 회사 다른 공고'} · 지금 근무 중 · {liveWhen(l)}</span>
+                        </span>
+                        {!l.co && <span className="shrink-0 text-xs font-semibold text-sky-700">보기 ›</span>}
+                      </>
+                    )
+                    return l.co ? (
+                      <div className={cls} title={`지금 ${l.co.name}에서 근무 중 · ${liveWhen(l)}`} data-att-live-else="sib">{body}</div>
+                    ) : (
+                      <Link href={`/admin/jobs/${l.jobId}?tab=att&date=${l.day}#att-${uid}`} className={`${cls} transition active:scale-[0.98]`} title={`지금 ‘${l.title}’에서 근무 중 · ${liveWhen(l)}`} data-att-live-else="same">
+                        {body}
+                      </Link>
+                    )
+                  })()}
                   {/* 근무시간 변경 동의 */}
                   {(() => {
                     const c = changeOf.get(uid)
@@ -1823,7 +1890,18 @@ export default async function AttTab({
                       <Avatar id={uid} name={u?.name ?? '?'} photoAt={u?.photo_at} size="md" zoom={false} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-bold">{u?.name ?? '알 수 없음'}</span>
-                        <span className="block truncate text-xs text-mute tabular-nums">{[posOf(uid), when].filter(Boolean).join(' · ') || '\u00a0'}</span>
+                        {/* ✏️ 정기 개선 2026-12-23 20:35: 접힌 줄에도 '🏃 다른 곳 근무 중' (위 배지와 같은 기준 · 하늘색 글) — 예전: 배치·시각만 */}
+                        <span className="block truncate text-xs text-mute tabular-nums">
+                          {[posOf(uid), when].filter(Boolean).join(' · ') || (!a && liveElse.has(uid) ? '' : '\u00a0')}
+                          {!a && liveElse.has(uid) && (() => {
+                            const l = liveElse.get(uid)!
+                            return (
+                              <span className="font-semibold text-sky-700" data-att-live-else-fold={l.co ? 'sib' : 'same'}>
+                                {[posOf(uid), when].some(Boolean) ? ' · ' : ''}🏃 {l.co ? `다른 회사 ${companyParts(l.co.name).core}` : '다른 공고'} 근무 중 {liveWhen(l)}
+                              </span>
+                            )
+                          })()}
+                        </span>
                       </span>
                       {minorAge(uid) !== null && (
                         <span className={`badge shrink-0 ${minorLimits.length ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`} data-att-minor-badge>

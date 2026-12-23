@@ -9,6 +9,8 @@ import { WorkerIdentityForm } from '@/components/AuthForms'
 import { notFound } from 'next/navigation'
 import { applyJob, cancelApplication, changeDates } from '@/app/actions/worker'
 import { ContactButtons } from '@/components/Contact'
+// ✏️ 정기 개선 2026-12-23 20:35: 담당자 번호 누르면 복사 (예전: 없음)
+import CopyPhone from '@/components/CopyPhone'
 import Flash from '@/components/Flash'
 import MessageChips from '@/components/MessageChips'
 import JobCard, { APP_STATUS, wageBadge } from '@/components/JobCard'
@@ -900,7 +902,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   {mgrName && <span className="block">{mgrName}</span>}
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5" data-manager-contact="company">
                     <span className="whitespace-nowrap">
-                      회사 담당{company.contact_name ? ` ${company.contact_name}` : ''} <span className="text-sub tabular-nums">{phoneFmt(coPhone)}</span>
+                      {/* ✏️ 정기 개선 2026-12-23 20:35: 번호를 누르면 복사 + '✓ 번호를 복사했어요' (CopyPhone · 글자 크기는 둘레 그대로 size="")
+                          예전: <span className="text-sub tabular-nums">{phoneFmt(coPhone)}</span> */}
+                      회사 담당{company.contact_name ? ` ${company.contact_name}` : ''} <CopyPhone digits={coPhone.replace(/\D/g, '')} text={phoneFmt(coPhone)} size="" />
                     </span>
                     <ContactButtons phone={coPhone} name={`${company.company_name} 담당자`} showNumber={false} />
                   </div>
@@ -910,7 +914,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5" data-manager-contact>
                   <span className="whitespace-nowrap">
                     {mgrName && `${mgrName} `}
-                    <span className="text-sub tabular-nums">{phoneFmt(job.manager_phone)}</span>
+                    {/* ✏️ 정기 개선 2026-12-23 20:35: 번호를 누르면 복사 (CopyPhone · 글자 크기는 둘레 그대로 size="")
+                        예전: <span className="text-sub tabular-nums">{phoneFmt(job.manager_phone)}</span> */}
+                    <CopyPhone digits={job.manager_phone.replace(/\D/g, '')} text={phoneFmt(job.manager_phone)} size="" />
                   </span>
                   <ContactButtons phone={job.manager_phone} name={`담당자 ${mgrName}`.trim()} showNumber={false} />
                 </div>
