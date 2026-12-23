@@ -24,6 +24,8 @@ import { CopyButton } from '@/components/ui'
 import ChipInView from '@/components/ChipInView'
 // ✏️ 정기 개선 2026-12-08 05:35: 회사 칩·올해 회사별 합계에서 회사 이름을 '부르는 이름'만 화면에 (법인 표시는 1px 안쪽)
 import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: CompanyLabel 추가
+import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 제목 뒤에 역할 칩 (새로 추가)
+import { roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-21 20:35: 앱 안에서 #review-todo로 넘어와도 테두리 (기존 부품 · 새로 추가)
 
 export const metadata: Metadata = { title: '지난 근무' }
@@ -605,6 +607,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                         {/* 제목을 누르면 공고 (내 근무 '오늘의 근무' 카드와 같게) */}
                         <Link href={`/jobs/${job.id}`} className="block font-bold transition-opacity after:absolute after:inset-0 after:content-[''] active:opacity-60" data-history-title>
                           {job.title}
+                          {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 제목 뒤에 역할 칩 (어느 역할로 일했는지 · 역할 없는 공고는 아무것도 안 그림) */}
+                          {roleOf(job) && <>{' '}<RoleChip job={job} /></>}
                           <span aria-hidden className="whitespace-nowrap text-sm font-semibold text-mute">{'\u00a0'}›</span>
                         </Link>
                         {/* ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 표시 + 부르는 이름 (위 회사 칩과 같게) 예전: <p className="truncate text-xs font-semibold text-sub">🏢 {job.company.company_name}</p> */}

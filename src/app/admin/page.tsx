@@ -62,6 +62,8 @@ import { waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-
 import { staffByDay } from '@/lib/staffing' // ✏️ 정기 개선 2026-12-14 04:35: '이날만 인원이 모자라요' — 새로 추가
 import { dateList } from '@/lib/time' // ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가
 import { minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-15 02:35 — 새로 추가 (연장 확인 요청 줄 '+n분')
+import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 공고 이름 옆에 역할 칩 (새로 추가)
+import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -485,6 +487,11 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // ✏️ 정기 개선 2026-12-14 04:35: '|| dayShort.some(…)' 추가 (이날만 모자란 공고도 모집 글 복사 · 예전: short.some((j) => j.status === 'open') ? …)
   const shortOrigin = short.some((j) => j.status === 'open') || dayShort.some((x) => x.j.status === 'open') ? await siteOrigin() : ''
   const todayJobs = activeJobs.filter((j) => j.start_date <= today && j.end_date >= today)
+  // ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 칩 설명 ('이 행사 역할 n개' · 이 회사 진행·예정 공고 안에서만 셈 · 공고 목록 칩과 같은 말)
+  const roleTip = (j: JobWithAppStatus) => {
+    const n = 1 + activeJobs.filter((o) => isSibling(j, o)).length
+    return n >= 2 ? `이 행사 역할 ${n}개 · 역할마다 시간·급여·인원이 따로예요` : '역할마다 시간·급여·인원이 따로예요'
+  }
   const workingBy: Record<string, number> = {}
   for (const w of working) workingBy[w.job_id] = (workingBy[w.job_id] ?? 0) + 1
   // 오늘 행사의 미출근: 오늘 근무하기로 한 확정자 중 출근 기록이 없는 사람 (시작 시각이 지난 행사만 표시)
@@ -2038,6 +2045,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     <Link href={`/admin/jobs/${j.id}?tab=apps`} className="min-w-0 flex-1 truncate font-semibold">
                       {j.title}
                     </Link>
+                    {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 이름 뒤에 역할 칩 (이름이 길어 줄어도 칩은 그대로 · 역할 없는 공고는 아무것도 안 그림) */}
+                    {roleOf(j) && <RoleChip job={j} title={roleTip(j)} className="shrink-0" />}
                     {/* 인원 미정 공고는 아무도 확정 안 됐을 때만 여기 나옴 → '10명 부족' 대신 '확정 0명' */}
                     <span className="shrink-0 text-sm font-bold text-rose-600" data-short-gap>
                       {headcountTbd(j) ? '확정 0명' : `${gap}명 부족`}
@@ -2109,6 +2118,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     <Link href={href} className="min-w-0 flex-1 truncate font-semibold">
                       {j.title}
                     </Link>
+                    {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 이름 뒤에 역할 칩 (역할 없는 공고는 아무것도 안 그림) */}
+                    {roleOf(j) && <RoleChip job={j} title={roleTip(j)} className="shrink-0" />}
                     <span className="shrink-0 text-sm font-bold whitespace-nowrap text-rose-600" data-day-short-gap={gap}>
                       <span className="mr-1 inline-block animate-[pop_0.25s_var(--ease-spring)_0.15s_both] rounded-md bg-amber-50 px-1.5 text-xs text-amber-800 ring-1 ring-amber-200 motion-reduce:animate-none" data-day-short-when>
                         {when}
@@ -2293,7 +2304,9 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             {todayJobs.map((j) => (
               <div key={j.id} id={`today-${j.id}`} className="card scroll-mt-24 space-y-3" data-today-job data-target-ring>
                 <Link href={`/admin/jobs/${j.id}?tab=att&date=${today}`} className="block transition active:scale-[0.99]">
-                <p className="font-bold">{j.title}</p>
+                {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 이름 뒤에 역할 칩 (역할 없는 공고는 그대로)
+                    예전: <p className="font-bold">{j.title}</p> */}
+                <p className="font-bold">{j.title}{roleOf(j) && <>{' '}<RoleChip job={j} title={roleTip(j)} /></>}</p>
                 <p className="text-sm text-sub">
                   {scheduleText(j)}
                   {j.location_name && ` · ${j.location_name}`}
@@ -2645,7 +2658,9 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             const fullWait = full && j.status === 'open' ? (waitingBy[j.id] ?? 0) : 0
             return (
             <Link key={j.id} href={`/admin/jobs/${j.id}`} className="card-link block">
-              <p className="font-bold">{j.title}</p>
+              {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 이름 뒤에 역할 칩 (역할 없는 공고는 그대로)
+                  예전: <p className="font-bold">{j.title}</p> */}
+              <p className="font-bold">{j.title}{roleOf(j) && <>{' '}<RoleChip job={j} title={roleTip(j)} /></>}</p>
               <p className="text-sm text-sub">
                 {fmtDateRange(j.start_date, j.end_date)} {scheduleText(j)}
               </p>

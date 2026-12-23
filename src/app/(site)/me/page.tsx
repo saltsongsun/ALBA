@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { breakWindow, siteConditions } from '@/lib/conditions'
+import { roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35: 역할 칩을 그릴지 (새로 추가)
 import { canWrite, myReviewedJobs, newCommentsOnMine, reviewNudge } from '@/lib/community'
 import LevelCard from '@/components/LevelCard'
 import { computeXp, shiftFacts } from '@/lib/xp'
@@ -38,6 +39,7 @@ import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
 import { upcomingWorkDays } from '@/lib/ics' // ✏️ 정기 개선 2026-12-19 04:35: '확정 근무 모두 달력에 넣기'에 들어갈 날 (새로 추가)
 import HashFlash from '@/components/HashFlash'
+import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 근무 카드 제목 옆에 역할 칩 (새로 추가)
 import RoleOfferCard from '@/components/RoleOfferCard' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { won } from '@/lib/format'
 import { answerOvertime, answerShift, confirmComing } from '@/app/actions/worker'
@@ -1015,7 +1017,9 @@ export default async function MePage(props: PageProps<'/me'>) {
               )}
               <Link href={`/jobs/${a.job_id}`} className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-bold">{a.job.title}</p>
+                  {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 제목 뒤에 역할 칩 (같은 행사 여러 역할에 지원했을 때 어느 역할인지 바로 보임 · 역할 없는 공고는 그대로)
+                      예전: <p className="font-bold">{a.job.title}</p> */}
+                  <p className="font-bold">{a.job.title}{roleOf(a.job) && <>{' '}<RoleChip job={a.job} /></>}</p>
                   <CompanyName job={a.job} />
                   <p className="text-sm text-sub">{fmtDateRange(a.job.start_date, a.job.end_date)}</p>
                   {/* ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 여러 날 행사에서 일부 날만 골랐으면 '고른 날' 칩 (토 하늘 · 일 빨강 · 겹치는 날은 빨간 칩 ·
@@ -1792,6 +1796,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               </p>
               <Link href={`/jobs/${nextApp.job_id}`} className="block text-lg font-bold">
                 {nextApp.job.title}
+                {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 제목 뒤에 역할 칩 (역할 없는 공고는 아무것도 안 그림) */}
+                {roleOf(nextApp.job) && <>{' '}<RoleChip job={nextApp.job} className="align-[3px]" /></>}
               </Link>
               <CompanyName job={nextApp.job} />
               <p className="text-sm text-sub">
@@ -1910,6 +1916,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         {job.title}
                         <span aria-hidden className="whitespace-nowrap text-base font-semibold text-mute">{'\u00a0'}›</span>
                       </Link>
+                      {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 제목 뒤에 역할 칩 (오늘 어느 역할로 일하는지 · 역할 없는 공고는 아무것도 안 그림) */}
+                      {roleOf(job) && <>{' '}<RoleChip job={job} className="align-[3px]" /></>}
                     </h3>
                     <p className="text-sm text-sub">
                       {(() => {
@@ -2596,7 +2604,9 @@ export default async function MePage(props: PageProps<'/me'>) {
               >
               <div className="flex items-center gap-3">
                 <Link href={`/jobs/${a.job_id}`} className="min-w-0 flex-1">
-                  <p className="font-bold">{a.job.title}</p>
+                  {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 제목 뒤에 역할 칩 (역할 없는 공고는 그대로)
+                      예전: <p className="font-bold">{a.job.title}</p> */}
+                  <p className="font-bold">{a.job.title}{roleOf(a.job) && <>{' '}<RoleChip job={a.job} /></>}</p>
                   <CompanyName job={a.job} />
                   <p className="text-sm text-sub">
                     {fmtDateRange(a.job.start_date, a.job.end_date)} {scheduleText(a.job)}
@@ -2684,6 +2694,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                     {/* 제목을 누르면 공고 ('지난 근무' 화면과 같게 — 이용 기록: 제목을 눌러도 반응이 없어 여러 번 누름) */}
                     <Link href={`/jobs/${job.id}`} className="block font-bold transition-opacity after:absolute after:inset-0 after:content-[''] active:opacity-60" data-history-title>
                       {job.title}
+                      {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 제목 뒤에 역할 칩 (어느 역할로 일했는지 · 역할 없는 공고는 아무것도 안 그림) */}
+                      {roleOf(job) && <>{' '}<RoleChip job={job} /></>}
                       <span aria-hidden className="whitespace-nowrap text-sm font-semibold text-mute">{'\u00a0'}›</span>
                     </Link>
                     <CompanyName job={job} />
