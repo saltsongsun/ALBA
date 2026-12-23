@@ -123,3 +123,22 @@ export function openOffer<T extends Msg>(msgs: T[], jobId: string, now = Date.no
   const answered = mine.some((m) => !m.from_admin && (m.body.startsWith(TAKE_HEAD) || m.body.startsWith(PASS_HEAD)) && m.created_at >= offer.created_at)
   return answered ? null : offer
 }
+
+// ✏️ 정기 개선 2026-12-23 03:35 (새로 추가 · 예전: 없음): 관리자 지원자 카드에 '보낸 역할 제안'의 지금 상태
+//   · 답 기다림 = 14일 안 마지막 제안 뒤에 근무자 답이 없음 (openOffer와 같은 규칙)
+//   · 안 바꿈 = 그 제안 뒤에 근무자가 '괜찮아요'를 보냄 · 바꿈(✅)은 지원서가 옮겨 가므로 여기서 안 보임
+//   · 같은 회사·같은 지원자 글만 넘겨받아 씀 (부르는 곳에서 회사·사람으로 걸러서 읽음)
+export type OfferState = { jobId: string; state: 'wait' | 'pass'; at: string }
+export function offerStates<T extends Msg>(msgs: T[], jobIds: string[], now = Date.now()): OfferState[] {
+  const out: OfferState[] = []
+  for (const id of jobIds) {
+    const mine = msgs.filter((m) => m.job_id === id)
+    const offer = mine.filter((m) => m.from_admin && m.body.startsWith(OFFER_HEAD)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    if (!offer || now - new Date(offer.created_at).getTime() > OFFER_DAYS * 86_400_000) continue
+    const after = mine.filter((m) => !m.from_admin && m.created_at >= offer.created_at)
+    if (after.some((m) => m.body.startsWith(TAKE_HEAD))) continue
+    const pass = after.filter((m) => m.body.startsWith(PASS_HEAD)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    out.push(pass ? { jobId: id, state: 'pass', at: pass.created_at } : { jobId: id, state: 'wait', at: offer.created_at })
+  }
+  return out
+}

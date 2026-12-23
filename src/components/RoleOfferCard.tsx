@@ -2,6 +2,10 @@
 //   · 담당자가 같은 행사의 다른 역할(예: 설치 → 운영)을 제안했을 때만 보임 (14일 안 · 아직 답 안 한 것만 · 내 지원서가 있는 회사만)
 //   · 지금 역할 시간·급여(줄 긋기) → 제안 역할 시간·급여를 나란히 → [이 역할로 바꾸기] [괜찮아요]
 //   · 바로 가기(문의 버튼 · 알림)로 오면 칸 둘레가 한 번 반짝임 · 움직임: 0.25초 톡 · 움직임 줄이기면 없음
+//   ✏️ 정기 개선 2026-12-23 03:35: 비교 칩 줄 더함 (예전: 없음)
+//   · '하루 약 +n원'(초록) / '하루 약 −n원'(노랑) — 두 공고 모두 '예상 금액'을 보여 주는 공고일 때만 (공고 숨김 설정 따름)
+//   · '근무 8시간 → 6시간' — 쉬는 시간 뺀 일하는 시간이 다를 때만
+//   · 'M/D까지 답하기' — 제안은 14일 뒤 사라짐 · 이틀 안 남으면 노랑 · 칩은 0.25초 톡 (움직임 줄이기면 없음)
 import { passRoleOffer, takeRoleOffer } from '@/app/actions/roles'
 import { CompanyLabel } from '@/components/CompanyMark'
 import HashFlash from '@/components/HashFlash'
@@ -9,13 +13,25 @@ import { SubmitButton } from '@/components/ui'
 import { db } from '@/lib/db'
 import { won } from '@/lib/format'
 import { isSibling, OFFER_DAYS, OFFER_HEAD, openOffer, roleOf } from '@/lib/roles'
-import { fmtDateRange, hhmm } from '@/lib/time'
+import { fmtDate, fmtDateRange, hhmm, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-23 03:35: fmtDate·kstDate 더함 (예전: fmtDateRange, hhmm)
+import { estimateDay } from '@/lib/pay' // ✏️ 정기 개선 2026-12-23 03:35 (예전: 없음)
+import { shows } from '@/lib/jobFields' // ✏️ 정기 개선 2026-12-23 03:35 (예전: 없음)
 import type { Job } from '@/lib/types'
 
 type Msg = { body: string; from_admin: boolean; created_at: string; job_id: string | null; company_id: string }
 type MyApp = { id: string; job_id: string; status: string; job: (Job & { company?: { company_name: string } | null }) | null }
 
 const pay = (j: Job) => (j.pay_type === 'daily' ? `일급 ${won(j.daily_wage)}` : `시급 ${won(j.hourly_wage)}`)
+
+// ✏️ 정기 개선 2026-12-23 03:35 (새로 추가 · 예전: 없음): 지금 역할 ↔ 제안 역할 비교 (하루 금액 · 일하는 시간)
+//   하루 금액은 두 공고 모두 '예상 금액'을 숨기지 않았을 때만 · 계산은 공고 화면과 같은 estimateDay (계산 규칙 그대로)
+function compare(from: Job, to: Job) {
+  const a = estimateDay(from)
+  const b = estimateDay(to)
+  const money = shows(from, 'estimate') && shows(to, 'estimate') && a.gross > 0 && b.gross > 0 ? b.gross - a.gross : null
+  const hours = (m: number) => `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`
+  return { money, time: a.paidMin !== b.paidMin && a.paidMin > 0 && b.paidMin > 0 ? `근무 ${hours(a.paidMin)} → ${hours(b.paidMin)}` : null }
+}
 
 export default async function RoleOfferCard({ userId }: { userId: string }) {
   const since = new Date(Date.now() - OFFER_DAYS * 86_400_000).toISOString()
@@ -51,7 +67,7 @@ export default async function RoleOfferCard({ userId }: { userId: string }) {
       if (!to || to.company_id !== offer!.company_id || !['open', 'closed'].includes(to.status)) return null
       const from = mine.find((a) => a.job && isSibling(to, a.job))
       if (!from?.job) return null
-      return { to, from: from.job, status: from.status }
+      return { to, from: from.job, status: from.status, sentAt: offer!.created_at } // ✏️ 정기 개선 2026-12-23 03:35: sentAt 더함 (답 기한 계산 · 예전: { to, from, status })
     })
     .filter((x): x is NonNullable<typeof x> => !!x)
   if (!items.length) return null
@@ -62,7 +78,8 @@ export default async function RoleOfferCard({ userId }: { userId: string }) {
         <p className="text-sm text-sub">바꾸면 시간·급여가 새 역할 기준으로 바뀌어요. 그대로 하려면 ‘괜찮아요’를 눌러 주세요.</p>
       </div>
       <HashFlash id="role-offer" pick="[data-role-offer-item]" />
-      {items.map(({ to, from, status }) => (
+      {/* ✏️ 정기 개선 2026-12-23 03:35: sentAt 더함 · 예전: items.map(({ to, from, status }) => ( */}
+      {items.map(({ to, from, status, sentAt }) => (
         <div key={to.id} className="space-y-2.5 rounded-xl bg-white p-3.5 text-sm" data-role-offer-item={roleOf(to) ?? ''}>
           <p className="font-semibold">{to.event_name || to.title}</p>
           {to.company && <CompanyLabel name={to.company.company_name} />}
@@ -76,6 +93,8 @@ export default async function RoleOfferCard({ userId }: { userId: string }) {
               ‘{roleOf(to)}’ · {hhmm(to.start_time)}~{hhmm(to.end_time)} · {pay(to)}
             </b>
           </div>
+          {/* ✏️ 정기 개선 2026-12-23 03:35 (새로 추가): 비교 칩 줄 — 하루 금액 차이 · 일하는 시간 · 답 기한 */}
+          <DiffChips from={from} to={to} sentAt={sentAt} />
           <p className="text-xs text-mute">
             {fmtDateRange(to.start_date, to.end_date)} · {status === 'approved' ? '확정된 그대로 옮겨져요' : '확정 대기 그대로 옮겨져요'}
           </p>
@@ -94,5 +113,36 @@ export default async function RoleOfferCard({ userId }: { userId: string }) {
         </div>
       ))}
     </section>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-23 03:35 (새로 추가 · 예전: 없음): 비교 칩 줄 · 한두 낱말 칩만 · 360px에서 줄바꿈
+function DiffChips({ from, to, sentAt }: { from: Job; to: Job; sentAt: string }) {
+  const { money, time } = compare(from, to)
+  const due = kstDate(new Date(new Date(sentAt).getTime() + OFFER_DAYS * 86_400_000))
+  const left = Math.round((new Date(`${due}T00:00:00+09:00`).getTime() - new Date(`${kstDate()}T00:00:00+09:00`).getTime()) / 86_400_000)
+  const chip = 'badge animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none'
+  return (
+    <div className="flex flex-wrap gap-1" data-role-diff>
+      {money !== null && money !== 0 && (
+        <span className={`${chip} ${money > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`} data-role-diff-money={money > 0 ? 'up' : 'down'}>
+          하루 약 {money > 0 ? '+' : '−'}
+          {won(Math.abs(money))}
+        </span>
+      )}
+      {time && (
+        <span className={`${chip} bg-bg text-sub`} style={{ animationDelay: '40ms' }} data-role-diff-time>
+          {time}
+        </span>
+      )}
+      <span
+        className={`${chip} ${left <= 2 ? 'bg-amber-50 text-amber-800' : 'bg-bg text-mute'}`}
+        style={{ animationDelay: '80ms' }}
+        data-role-diff-due={left <= 2 ? 'soon' : 'ok'}
+        title="이 날이 지나면 제안이 사라져요"
+      >
+        {left <= 0 ? '오늘까지 답하기' : `${fmtDate(due).replace(/\(.*\)/, '')}까지 답하기`}
+      </span>
+    </div>
   )
 }

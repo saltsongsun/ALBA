@@ -42,6 +42,7 @@ import SlotBar from '@/components/SlotBar'
 import KeepChipInView from '@/components/KeepChipInView'
 import AvailDays from '@/components/AvailDays' // ✏️ 정기 개선 2026-12-17 06:35: 가능일 날짜 칩
 import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-18 17:35: 내 다른 회사에서 일한 날 배지 (예전: 없음)
+import { OFFER_DAYS, offerStates, type OfferState } from '@/lib/roles' // ✏️ 정기 개선 2026-12-23 03:35: 역할 제안 상태 (예전: 없음)
 import { smsHead, won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { WAIT_HEAD } from '@/lib/signals'
@@ -230,6 +231,34 @@ export default async function AppsTab({
           () => new Map<string, SibWork[]>(),
         )
       : Promise.resolve(new Map<string, SibWork[]>())
+  // ✏️ 정기 개선 2026-12-23 03:35 (새로 추가 · 예전: 없음): 대기·확정 지원자에게 보낸 '역할 제안'의 지금 상태
+  //   이 공고 회사 글만 · 같은 행사의 다른 역할 공고(제안할 수 있는 것)만 · 14일 안 → 카드에 '운영 제안 · 답 기다림 / 안 바꿈'
+  const offerIds = roleOffers.map((o) => o.id)
+  const offerUsers = apps.filter((a) => a.status === 'applied' || a.status === 'approved').map((a) => a.user_id)
+  const offerSince = new Date(Date.now() - OFFER_DAYS * 86_400_000).toISOString()
+  type OfferMsg = { thread_user_id: string; company_id: string; job_id: string | null; body: string; from_admin: boolean; created_at: string }
+  const offerP: Promise<Map<string, OfferState[]>> =
+    offerIds.length && offerUsers.length
+      ? allByIds<OfferMsg>(offerUsers, (part, a, b) =>
+          db()
+            .from('messages')
+            .select('id, thread_user_id, company_id, job_id, body, from_admin, created_at')
+            .eq('company_id', job.company_id)
+            .in('job_id', offerIds)
+            .in('thread_user_id', part)
+            .gte('created_at', offerSince)
+            .order('id')
+            .range(a, b),
+        ).then(
+          (rows) => {
+            const by = new Map<string, OfferMsg[]>()
+            // 한 번 더 확인: 이 회사 글 · 제안할 수 있는 역할 공고 글만
+            for (const r of rows) if (r.company_id === job.company_id && r.job_id && offerIds.includes(r.job_id)) by.set(r.thread_user_id, [...(by.get(r.thread_user_id) ?? []), r])
+            return new Map([...by].map(([uid, ms]) => [uid, offerStates(ms, offerIds)]).filter(([, s]) => (s as OfferState[]).length) as [string, OfferState[]][])
+          },
+          () => new Map<string, OfferState[]>(),
+        )
+      : Promise.resolve(new Map<string, OfferState[]>())
   // 모집 중인 공고면 예전 근무자에게 모집을 알릴 수 있게
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전에는 하나씩 차례로 기다려 지원자 탭이 늦게 떴음)
   const pastP = job.status === 'open' && job.end_date >= kstDate() ? pastWorkers(job, apps) : Promise.resolve([] as PastWorker[])
@@ -294,6 +323,7 @@ export default async function AppsTab({
   )
   const [past, levels, [rel, ratings, others, notes], impact, noted] = await Promise.all([pastP, levelsP, relP, impactP, notedP])
   const sib = await sibP // ✏️ 정기 개선 2026-12-18 17:35: 위 조회들과 함께 이미 출발해 있음 (예전: 없음)
+  const offerOf = await offerP // ✏️ 정기 개선 2026-12-23 03:35: 역할 제안 상태 (위 조회들과 함께 이미 출발 · 예전: 없음)
   const today = kstDate()
   const clashOf = new Map<string, { id: string; title: string; at: string }>()
   for (const a of apps) {
@@ -600,7 +630,9 @@ export default async function AppsTab({
           )}
           {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + '🙋 다른 역할 가능' · '💡 제안' 칩 + '🔁 다른 역할 제안' (대기·확정만)
               예전: {a.message && <p className="text-ink">“{a.message}”</p>} */}
-          <ApplyNote msg={a.message} appId={a.status === 'applied' || a.status === 'approved' ? a.id : undefined} options={roleOffers} />
+          {/* ✏️ 정기 개선 2026-12-23 03:35: offers 더함 (보낸 역할 제안 상태 칩 · 답 기다림인 역할은 고르는 칸에서 뺌)
+              예전: <ApplyNote msg={a.message} appId={…} options={roleOffers} /> */}
+          <ApplyNote msg={a.message} appId={a.status === 'applied' || a.status === 'approved' ? a.id : undefined} options={roleOffers} offers={a.status === 'applied' || a.status === 'approved' ? offerOf.get(a.user_id) : undefined} />
           {!!a.user.careers?.length && (
             <p className="mt-0.5 text-xs">
               🎪 {careerText(a.user.careers[0])}
