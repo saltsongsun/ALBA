@@ -1,4 +1,5 @@
 import { phoneFmt } from '@/lib/format'
+import CopyPhone from './CopyPhone' // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가)
 
 function PhoneIcon() {
   return (
@@ -52,7 +53,9 @@ export function ContactButtons({
       </a>
     </>
   )
-  const number = showNumber && <span className="text-sm whitespace-nowrap text-sub tabular-nums">{phoneFmt(digits)}</span>
+  // ✏️ 정기 개선 2026-12-23 16:35: 번호를 누르면 복사 + '✓ 번호를 복사했어요' (글자 모양·크기는 그대로)
+  //   예전: <span className="text-sm whitespace-nowrap text-sub tabular-nums">{phoneFmt(digits)}</span>
+  const number = showNumber && <CopyPhone digits={digits} text={phoneFmt(digits)} />
   return stack ? (
     <span className="inline-flex flex-col items-start gap-1" data-contact-stack>
       {number}

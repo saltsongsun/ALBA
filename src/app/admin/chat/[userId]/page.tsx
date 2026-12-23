@@ -35,6 +35,7 @@ import { fmtDate, hhmm, kstAt, kstDate } from '@/lib/time'
 import { kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-18 02:35
 import { todayWorkLine, type WorkApp } from '@/lib/todayWork' // ✏️
 import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
+import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가)
 
 export const metadata: Metadata = { title: '문의 대화' }
 
@@ -159,6 +160,34 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
     const seeAccount = keys.includes('account') && (await workerInCompany(admin.companyId, userId))
     return chatDoneKeys(userId, admin.companyId, keys.filter((k) => k !== 'account' || seeAccount))
   })().catch(() => undefined)
+  // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가 · 예전: 없음): 이 사람이 내가 함께 맡은 다른 회사에서 일한 날 (출근한 날 · 오늘까지 · 회사별 날 수)
+  //   근무자 정보·명단·지원자 탭 배지와 같은 기준 — 내가 소속된 회사만 (최고 관리자로 둘러보는 회사·지금 회사는 빼고) → 이 회사만 맡은 관리자에겐 조회도 안 함
+  const sibCos = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  const sibP: Promise<SibWork[]> = sibCos.length
+    ? Promise.resolve(
+        db()
+          .from('attendance')
+          .select('company_id, work_date, clock_in')
+          .eq('user_id', userId)
+          .in('company_id', sibCos.map((c) => c.id))
+          .lte('work_date', today)
+          .limit(3000),
+      ).then(
+        (r) => {
+          const by = new Map<string, Set<string>>()
+          for (const a of (r.data ?? []) as { company_id: string; work_date: string; clock_in: string | null }[]) {
+            // 한 번 더 확인: 내가 맡은 다른 회사 · 출근한 날 · 오늘까지
+            if (!a.clock_in || a.work_date > today || !sibCos.some((c) => c.id === a.company_id)) continue
+            by.set(a.company_id, (by.get(a.company_id) ?? new Set<string>()).add(a.work_date))
+          }
+          return sibCos
+            .filter((c) => by.has(c.id))
+            .map((c) => ({ name: c.name, days: by.get(c.id)!.size }))
+            .sort((x, y) => y.days - x.days)
+        },
+        () => [],
+      )
+    : Promise.resolve([])
   // 시나리오: '돈 언제 들어와요?' 문의 → 가장 최근 일한 공고의 정산 예정일로 답장 제안 (알린 날짜가 있으면 그것, 없으면 공고의 지급일)
   const lastAsk = messages.filter((m) => !m.from_admin).at(-1)
   // 그 요청(정정·출근 확인)을 이미 버튼으로 처리했으면 그 요청에 맞춘 답장('확인해 보고 다시 알려 드릴게요' 등)은 권하지 않음
@@ -557,6 +586,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
     }
   }
   const chatDone = await chatDoneP // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
+  const sibWork = await sibP // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가): 위에서 이미 출발해 있음
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -610,6 +640,16 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
             {/* 이 회사 오늘 근무 상태(또는 다음 근무) 한 줄 · 누르면 그 공고 */}
             {/* ✏️ 공용 한 줄 (근무자 상세와 같음) — 정기 개선 2026-11-26 17:35 */}
             {workLine && <TodayWorkLine line={workLine} data-chat-work />}
+            {/* ✏️ 정기 개선 2026-12-23 16:35 (새로 추가 · 예전: 없음): 내가 함께 맡은 다른 회사에서 일한 날 — 답장할 때 '다른 현장에서도 일했던 분'인지 바로
+                누르면 근무자 정보(회사별로 펼쳐 볼 수 있는 곳) · 이 회사만 맡은 관리자·기록 없는 사람에겐 줄 자체가 없음 */}
+            {sibWork.length > 0 && (
+              <p className="mt-1 flex min-w-0" data-chat-sib={sibWork.length}>
+                <Link href={`/admin/workers/${worker.id}`} className="tap flex min-w-0 max-w-full">
+                  <SibWorkBadge rows={sibWork} />
+                  <span className="sr-only"> · 근무자 정보에서 보기</span>
+                </Link>
+              </p>
+            )}
           </div>
         </div>
         <ContactButtons phone={worker.phone} name={worker.name} />
