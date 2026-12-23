@@ -978,7 +978,8 @@ export default async function AppsTab({
                             </div>
                           )}
                           {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + 다른 역할 가능 · 제안 칩 · 예전: {a.message && <div className="mt-0.5 text-ink">“{a.message}”</div>} */}
-                          <ApplyNote msg={a.message} block />
+                          {/* ✏️ 정기 개선 2026-12-23 07:35: 넓은 화면 표에도 보낸 역할 제안 상태 칩 (보기만 · 제안 보내기는 카드에서) · 예전: <ApplyNote msg={a.message} block /> */}
+                          <ApplyNote msg={a.message} block options={roleOffers} offers={a.status === 'applied' || a.status === 'approved' ? offerOf.get(a.user_id) : undefined} />
                           {!!a.user.careers?.length && (
                             <div className="mt-0.5">
                               🎪 {careerText(a.user.careers[0])}

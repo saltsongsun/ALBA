@@ -6,10 +6,13 @@
 //   · '하루 약 +n원'(초록) / '하루 약 −n원'(노랑) — 두 공고 모두 '예상 금액'을 보여 주는 공고일 때만 (공고 숨김 설정 따름)
 //   · '근무 8시간 → 6시간' — 쉬는 시간 뺀 일하는 시간이 다를 때만
 //   · 'M/D까지 답하기' — 제안은 14일 뒤 사라짐 · 이틀 안 남으면 노랑 · 칩은 0.25초 톡 (움직임 줄이기면 없음)
+//   ✏️ 정기 개선 2026-12-23 07:35: '이 역할로 바꾸기'는 두 번 눌러야 바뀜 (예전: 한 번 누르면 바로 바뀜)
+//   · 첫 누름 → '한 번 더 누르면 바꿔요' + 4초 동안 버튼 아래 막대가 줄어듦 (다른 두 번 누름 버튼과 같은 방식 · 움직임 줄이기면 막대 없음)
+//   · 시간·급여·확정 상태가 한꺼번에 바뀌는 일이라 스크롤하다 잘못 눌러도 바로 바뀌지 않게
 import { passRoleOffer, takeRoleOffer } from '@/app/actions/roles'
 import { CompanyLabel } from '@/components/CompanyMark'
 import HashFlash from '@/components/HashFlash'
-import { SubmitButton } from '@/components/ui'
+import { ConfirmSubmit, SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-23 07:35: ConfirmSubmit 더함 (예전: SubmitButton만)
 import { db } from '@/lib/db'
 import { won } from '@/lib/format'
 import { isSibling, OFFER_DAYS, OFFER_HEAD, openOffer, roleOf } from '@/lib/roles'
@@ -100,9 +103,10 @@ export default async function RoleOfferCard({ userId }: { userId: string }) {
           </p>
           <div className="flex gap-2">
             <form action={takeRoleOffer.bind(null, to.id)} className="flex-1">
-              <SubmitButton className="btn-primary w-full" pendingText="바꾸는 중…">
+              {/* ✏️ 정기 개선 2026-12-23 07:35: 두 번 눌러 바꾸기 · 예전: <SubmitButton className="btn-primary w-full" pendingText="바꾸는 중…">이 역할로 바꾸기</SubmitButton> */}
+              <ConfirmSubmit className="btn-primary w-full" confirmText="한 번 더 누르면 바꿔요" track="이 역할로 바꾸기">
                 이 역할로 바꾸기
-              </SubmitButton>
+              </ConfirmSubmit>
             </form>
             <form action={passRoleOffer.bind(null, to.id)}>
               <SubmitButton className="btn-soft" pendingText="보내는 중…">

@@ -33,6 +33,7 @@ import KeepChipInView from '@/components/KeepChipInView'
 import { AREAS, areaOf, isArea, type Area } from '@/lib/area' // ✏️ 정기 개선 2026-12-20 21:35 (새로 추가): 공고 주소 → 지역(서울·경기 …) 칩
 import { otWaitCount } from '@/lib/otWait' // ✏️ 정기 개선 2026-12-14 22:35: 담당자가 인정한 연장 근무 '확인' 기다림 수 (새로 추가)
 import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 카드 '같은 행사 다른 역할'
+import { roleOfferWaitCount } from '@/lib/roleOfferWait' // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 아직 답 안 한 역할 제안 수 (인사 줄)
 
 /** 홈 공고 목록: 한 번에 보이는 공고 수 · '더 보기' 한 번에 늘어나는 수 · 최대 */
 const MORE_STEP = 50
@@ -88,6 +89,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   const shown = Math.min(MORE_MAX, Math.max(MORE_STEP, Math.ceil((Number(sp.n) || MORE_STEP) / MORE_STEP) * MORE_STEP))
   // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 담당자가 연장을 인정해 내 '맞아요, 확인'을 기다리는 근무 수 — 다른 읽기와 함께 돌고 인사 줄에서 씀 (내 기록만 · 못 읽으면 0)
   const otWaitP = getUser().then((u) => (u ? otWaitCount(u.id) : 0)).catch(() => 0)
+  // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 담당자가 보낸 '다른 역할 제안' 중 아직 답 안 한 수 — '내 근무' 제안 카드와 같은 기준 (내 글·내 지원서만 · 못 읽으면 0)
+  const roleWaitP = getUser().then((u) => (u ? roleOfferWaitCount(u.id) : 0)).catch(() => 0)
   const [user, rows, myApps] = await Promise.all([
     getUser(),
     (company ? jobsQuery.eq('company_id', company.id) : jobsQuery)
@@ -426,7 +429,11 @@ export default async function HomePage(props: PageProps<'/'>) {
   const todayState: 'before' | 'working' | 'done' = todayAtt?.clock_out ? 'done' : todayAtt?.clock_in ? 'working' : 'before'
   // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 연장 확인 기다림 — 인사 줄 '연장 확인 n건' (주황 점) · 오늘 할 일이 없으면 눌러서 내 근무의 그 카드로 바로 (#ot-confirm)
   const otWait = await otWaitP
-  const helloHref = otWait > 0 && (!todayJob || todayState === 'done') ? '/me#ot-confirm' : '/me'
+  // ✏️ 정기 개선 2026-12-23 07:35: 역할 제안을 기다리면 '역할 제안 n건' · 오늘 할 일·연장 확인이 없으면 눌러서 '내 근무'의 제안 카드로 바로 (#role-offer)
+  //   예전: const helloHref = otWait > 0 && (!todayJob || todayState === 'done') ? '/me#ot-confirm' : '/me'
+  const roleWait = await roleWaitP
+  const free = !todayJob || todayState === 'done'
+  const helloHref = otWait > 0 && free ? '/me#ot-confirm' : roleWait > 0 && free ? '/me#role-offer' : '/me'
   // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 오늘 나에게 적용되는 근무시간 — 내 근무의 오늘 카드와 같은 기준
   //   (출퇴근 기록에 묶인 시간 → 오늘 동의한 변경 → 공고 시간). 담당자가 공고 시간을 바꿔 내 답을 기다리면 기록은 예전 시간이라,
   //   예전엔 카드에 공고(바뀐) 시간이 보이고 시작까지 남은 시간·'시간 지남'도 공고 시간으로 셌음
@@ -514,11 +521,13 @@ export default async function HomePage(props: PageProps<'/'>) {
               : { key: 'today', text: '오늘 근무 있음', dot: 'bg-brand-500' }),
       // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 담당자가 연장을 인정해 내 확인을 기다리면 오늘 근무 다음에 (할 일이라 확정·대기보다 앞)
       otWait > 0 && { key: 'ot', text: `연장 확인 ${otWait}건`, dot: 'bg-amber-400' },
+      // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 답할 역할 제안 — 내가 답해야 하는 일이라 확정·대기보다 앞 (파란 점 · 처음 보일 때 0.25초 톡)
+      roleWait > 0 && { key: 'role', text: `역할 제안 ${roleWait}건`, dot: 'bg-brand-500', pop: true },
       upcomingCount > 0 && { key: 'approved', text: `확정 ${upcomingCount}건`, dot: 'bg-emerald-500' },
       waitingCount > 0 && { key: 'waiting', text: `확정 대기 ${waitingCount}건`, dot: 'bg-amber-400' },
       lapsedCount > 0 && { key: 'result', text: `지원 결과 ${lapsedCount}건`, dot: 'bg-gray-400' },
-    ] as ({ key: string; text: string; dot: string; live?: boolean } | false | null | undefined)[]
-  ).filter((x): x is { key: string; text: string; dot: string; live?: boolean } => !!x)
+    ] as ({ key: string; text: string; dot: string; live?: boolean; pop?: boolean } | false | null | undefined)[] // ✏️ 정기 개선 2026-12-23 07:35: pop 더함 (예전: live?: boolean까지)
+  ).filter((x): x is { key: string; text: string; dot: string; live?: boolean; pop?: boolean } => !!x)
 
   return (
     <>
@@ -753,7 +762,8 @@ export default async function HomePage(props: PageProps<'/'>) {
                       {i > 0 && <span className="inline-block size-px -mr-px overflow-hidden whitespace-pre"> · </span>}
                       <span aria-hidden className="relative mr-1 inline-flex size-1.5 -translate-y-px align-middle">
                         {p.live && <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden" data-hello-live />}
-                        <span className={`relative inline-flex size-1.5 rounded-full ${p.dot}`} />
+                        {/* ✏️ 정기 개선 2026-12-23 07:35: pop 항목(역할 제안)은 점이 0.25초 톡 (움직임 줄이기면 없음) · 예전: className={`relative inline-flex size-1.5 rounded-full ${p.dot}`} */}
+                        <span className={`relative inline-flex size-1.5 rounded-full ${p.dot}${p.pop ? ' animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none' : ''}`} />
                       </span>
                       {p.text}
                     </span>
