@@ -109,6 +109,13 @@ export const TAKE_HEAD = '✅ 역할 바꿈'
 export const PASS_HEAD = '🙅 역할 제안 괜찮아요'
 /** 근무자가 직접 이 머리말로 글을 보내 진짜 답처럼 보이게 하지 못하게 (문의 보내기에서 막음) */
 export const isRoleSignal = (body: string) => [OFFER_HEAD, TAKE_HEAD, PASS_HEAD].some((h) => body.split('\n', 1)[0].startsWith(h))
+/** ✏️ 정기 개선 2026-12-23 11:35 (새로 추가 · 예전: 없음): '✅ 역할 바꿈' 글에서 예전 역할 → 새 역할 읽기 (takeRoleOffer가 쓰는 글 모양 그대로) */
+export function parseTake(body: string): { from: string; to: string } | null {
+  const [head, line] = body.split('\n')
+  if (!head?.startsWith(TAKE_HEAD) || !line) return null
+  const m = line.match(/^‘(.+?)’ → ‘(.+?)’/)
+  return m ? { from: m[1], to: m[2] } : null
+}
 /** 제안은 2주 동안만 (오래된 제안으로 갑자기 바뀌지 않게) */
 export const OFFER_DAYS = 14
 

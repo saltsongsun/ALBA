@@ -3,6 +3,7 @@
 //   · 지금 보는 역할은 진하게 · '＋ 역할 추가'를 누르면 이름·시간·시급·인원만 적는 작은 칸이 열림 (나머지는 이 공고 그대로 복사)
 //   · 역할이 없는 공고엔 '＋ 역할 나누기' 한 줄만 (예전 공고 화면은 그대로) · 끝났거나 취소된 공고엔 추가 버튼 없음
 //   · 움직임: 칩 0.25초 톡 · 열릴 때 0.25초 내려옴 · 움직임 줄이기면 없음
+//   ✏️ 정기 개선 2026-12-23 11:35: 칩 바탕이 확정 비율만큼 차오름 (0.25초 · 다 차면 초록 · 움직임 줄이기면 바로) + 제목 줄 끝 '확정 7/12명' (예전: 숫자만)
 import Link from 'next/link'
 import { addRole } from '@/app/actions/roles'
 import { SubmitButton } from '@/components/ui'
@@ -19,17 +20,29 @@ export default function RoleStrip({ job, roles, counts, canAdd }: { job: Job; ro
   if (!multi && !canAdd) return null
   const used = new Set(roles.map((r) => roleOf(r)))
   const suggest = ROLE_SUGGEST.filter((r) => !used.has(r)).slice(0, 4)
+  // ✏️ 정기 개선 2026-12-23 11:35 (새로 추가): 행사 전체 확정 합계 (임시 저장 역할은 모집 전이라 뺌)
+  const live = roles.filter((r) => r.status !== 'draft')
+  const sumN = live.reduce((t, r) => t + Math.min(counts[r.id] ?? 0, r.headcount), 0)
+  const sumH = live.reduce((t, r) => t + r.headcount, 0)
   return (
     <div className="mt-2" data-role-strip>
       {multi && (
         <>
           <p className="text-xs font-semibold text-mute">
             이 행사 역할 <b className="text-ink">{roles.length}개</b> · 역할마다 시간·급여·인원이 따로예요
+            {/* ✏️ 정기 개선 2026-12-23 11:35 (새로 추가): 행사 전체 확정 합계 (모두 차면 초록 ✓) */}
+            {sumH > 0 && (
+              <span className={`whitespace-nowrap ${sumN >= sumH ? 'text-emerald-700' : ''}`} data-role-total={`${sumN}/${sumH}`}>
+                {' '}· 확정 <b className="tabular-nums">{sumN}/{sumH}명</b>
+                {sumN >= sumH && ' ✓'}
+              </span>
+            )}
           </p>
           <div className="mt-1 flex flex-wrap gap-1.5" role="list">
             {roles.map((r, i) => {
               const here = r.id === job.id
               const n = counts[r.id] ?? 0
+              const pct = r.headcount > 0 ? Math.min(100, Math.round((n / r.headcount) * 100)) : 0 // ✏️ 정기 개선 2026-12-23 11:35 (새로 추가)
               return (
                 <Link
                   key={r.id}
@@ -37,11 +50,23 @@ export default function RoleStrip({ job, roles, counts, canAdd }: { job: Job; ro
                   href={`/admin/jobs/${r.id}`}
                   aria-current={here ? 'page' : undefined}
                   data-role-chip={roleOf(r) ?? ''}
-                  className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs tabular-nums transition-colors duration-200 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none ${
+                  // ✏️ 정기 개선 2026-12-23 11:35: relative isolate overflow-hidden 더함 (안쪽 채움 막대 · 예전: 없음)
+                  className={`relative isolate inline-flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-full border px-2.5 py-1 text-xs tabular-nums transition-colors duration-200 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none ${
                     here ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink hover:border-ink'
                   } ${r.status === 'draft' ? 'border-dashed' : ''}`}
                   style={{ animationDelay: `${i * 40}ms` }}
                 >
+                  {/* ✏️ 정기 개선 2026-12-23 11:35 (새로 추가): 확정 비율만큼 바탕이 왼쪽부터 차오름 (0.25초 · 다 차면 초록 · 지금 보는 칩은 흰빛 · 움직임 줄이기면 바로) */}
+                  {pct > 0 && (
+                    <span
+                      aria-hidden
+                      data-role-fill={pct}
+                      className={`absolute inset-y-0 left-0 -z-10 origin-left animate-[grow_0.25s_ease-out_both] motion-reduce:animate-none ${
+                        here ? 'bg-white/20' : n >= r.headcount ? 'bg-emerald-100' : 'bg-sky-100'
+                      }`}
+                      style={{ width: `${pct}%`, animationDelay: `${120 + i * 40}ms` }}
+                    />
+                  )}
                   <b className="truncate">{roleOf(r)}</b>
                   <span className={here ? 'text-white/80' : 'text-mute'}>
                     {hhmm(r.start_time)}~{hhmm(r.end_time)}

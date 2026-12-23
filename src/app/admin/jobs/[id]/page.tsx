@@ -736,6 +736,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           roleOffers={roleSet.roles
             .filter((r) => r.id !== job.id && ['open', 'closed'].includes(r.status) && r.end_date >= today)
             .map((r) => ({ id: r.id, role: roleOf(r) ?? '', label: `${hhmm(r.start_time)}~${hhmm(r.end_time)} · ${r.pay_type === 'daily' ? `일급 ${won(r.daily_wage)}` : `시급 ${won(r.hourly_wage)}`}` }))}
+          // ✏️ 정기 개선 2026-12-23 11:35: 같은 행사의 다른 역할 공고 모두 (같은 회사 · 취소 뺌 — siblingJobs 그대로) → 역할 바꿔 옮겨 오고 간 사람 (예전: 없음)
+          roleSibs={roleSet.roles.filter((r) => r.id !== job.id).map((r) => ({ id: r.id, role: roleOf(r) ?? '' }))}
         />
       )}
       {/* ✏️ 정기 개선 2026-11-27 11:36: bulk·in — 정산 탭 '일찍 찍힌 출근 · 한 번에 고치기'로 왔을 때 '여러 명 시간 한 번에 고치기'를 그 사람들·시작 시각으로 엶 */}
