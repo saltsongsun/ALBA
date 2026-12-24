@@ -42,7 +42,9 @@ const patchJob = (b) => rest(`jobs?id=eq.${J}`, 'PATCH', b)
   await a.goto(`${D}/admin`)
   const card = a.locator('[data-today-job]').first()
   await card.waitFor({ timeout: 10000 }).catch(() => {})
-  ok("대시보드 오늘 진행 행사: '출석 체크 · 근무 중 1명'", (await card.locator('[data-job-actions=live]').innerText().catch(() => '')).includes('출석 체크 · 근무 중 1명'))
+  // ✏️ 정기 개선 2026-12-24 08:35: 카드 위에 '근무 중 1명'이 이미 있어서 버튼은 '출석 체크'만 (숫자는 카드에 한 번)
+  //   예전: ok("대시보드 오늘 진행 행사: '출석 체크 · 근무 중 1명'", (await card.locator('[data-job-actions=live]').innerText().catch(() => '')).includes('출석 체크 · 근무 중 1명'))
+  ok("대시보드 오늘 진행 행사: 버튼 '출석 체크' · 근무 중 숫자는 카드에 한 번", (await card.locator('[data-job-actions=live]').innerText().catch(() => '')).trim() === '출석 체크' && (await card.innerText().catch(() => '')).split('근무 중 1명').length === 2)
   ok('360px: 옆으로 안 밀림 (대시보드)', await a.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1))
 
   // ── 2. 공고: 당일 근무 시간 → 출석 체크 ──

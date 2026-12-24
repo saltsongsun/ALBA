@@ -65,6 +65,7 @@ import { dateList } from '@/lib/time' // ✏️ 정기 개선 2026-12-14 04:35 �
 import { minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-15 02:35 — 새로 추가 (연장 확인 요청 줄 '+n분')
 import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 공고 이름 옆에 역할 칩 (새로 추가)
 import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가
+import { liveElseOf } from '@/lib/liveElse' // ✏️ 정기 개선 2026-12-24 08:35: 미출근 전화 칩 '다른 곳 근무 중' — 새로 추가
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -806,6 +807,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const waitEnd = (jobId: string) => (waitEnds[jobId]?.size === 1 ? [...waitEnds[jobId]][0] : null)
   // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리는 사람 이름·번호도 함께 읽음 · 예전: [...absent 3명, ...over 3명]
   const callIds = [...new Set([...callJobs.flatMap((j) => absentIds[j.id].slice(0, 3)), ...overJobs.flatMap((j) => overIds[j.id].slice(0, 3)), ...waitJobs.flatMap((j) => waitIds[j.id].slice(0, 3))])]
+  // ✏️ 정기 개선 2026-12-24 08:35 — 새로 추가: 미출근 전화 칩에 '다른 곳 근무 중' (출퇴근 탭 '🏃 지금 다른 곳에서 근무 중'과 같은 기준)
+  //   칩에 보이는 사람(공고마다 앞 3명)만 · 지금 이 회사 다른 공고, 또는 내가 소속된 다른 회사(최고 관리자로 둘러보는 회사는 아님)에서 근무 종료를 안 누른 채 근무 중
+  //   종료를 안 누른 채 남은 옛 기록이 '지금 근무 중'으로 보이지 않게 시작한 지 16시간 안만 · 보여 주기만 함 ('근무 시작 버튼' 받을 사람·출근 처리 규칙은 그대로)
+  const liveElseP = liveElseOf(
+    callJobs.map((j) => ({ jobId: j.id, ids: absentIds[j.id].slice(0, 3) })),
+    admin.companyId,
+    admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => ({ id: c.id, name: c.name })),
+    today,
+  ).catch(() => new Map<string, { co: string | null; title: string; at: number }>())
   // 이름·번호 + 오늘 '근무 시작 버튼'을 마지막으로 보낸 때 (이 회사 · 그 공고 문의함에서만 · 정기 개선 2026-11-26 09:35)
   const [callRows, nudgedRows, overNudgedRows] = await Promise.all([
     callIds.length
@@ -821,6 +831,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     Promise.all(overJobs.map((j) => lastNudge(admin.companyId, j.id, OUT_ASK_HEAD).then((x) => [j.id, x?.at ?? null, x?.to ?? []] as const).catch(() => [j.id, null, []] as const))),
   ])
   const callUsers = new Map(callRows.map((u) => [u.id, u]))
+  const liveElse = await liveElseP // ✏️ 정기 개선 2026-12-24 08:35: 위 이름·번호 조회와 함께 이미 출발해 있음 (예전: 없음)
   // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 행사 카드의 '오늘 쉼 · 먼저 귀가' 줄 (쉬는 날로 바꾼 뒤 다시 오늘을 근무일로 넣은 사람은 빼서 출퇴근 탭과 같은 기준)
   const sickBy = await sickP
   const onRoster = new Set(todayApps.filter((a) => !a.available_dates || a.available_dates.includes(today)).map((a) => `${a.job_id}|${a.user_id}`))
@@ -2358,19 +2369,30 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                       const u = callUsers.get(id)
                       // 늦는다고 알렸으면 도착 예정 시각 · 현장 위치 확인을 요청했으면 '현장' (이미 연락 온 사람 — 전화할 사람과 구분 · 정기 개선 2026-11-26 15:35)
                       const told = toldOf.get(`${j.id}|${id}`)
+                      // ✏️ 정기 개선 2026-12-24 08:35 (새로 추가): 연락이 없는데 지금 다른 곳(이 회사 다른 공고 · 내가 소속된 다른 회사)에서 근무 중이면 '· 다른 공고 근무 중' / '· ○○ 근무 중'
+                      //   늦어요·현장 연락이 있으면 그 글을 그대로 (예전 표시 그대로) · 0.25초 톡 · 움직임 줄이기면 없음
+                      const live = told ? undefined : liveElse.get(`${j.id}|${id}`)
                       return u?.phone ? (
                         <a
                           key={id}
                           href={`tel:${u.phone}`}
                           className="chip animate-pop gap-1 py-1 text-xs"
                           style={{ animationDelay: `${i * 40}ms` }}
-                          aria-label={`${u.name}에게 전화${told ? (told.kind === 'late' ? ` · ${told.eta ?? ''} 도착 예정` : ' · 현장 도착 확인 요청') : ''}`}
+                          // ✏️ 정기 개선 2026-12-24 08:35: live면 ' · 지금 다른 곳에서 근무 중' 더함 (예전: 늦어요·현장 연락만)
+                          aria-label={`${u.name}에게 전화${told ? (told.kind === 'late' ? ` · ${told.eta ?? ''} 도착 예정` : ' · 현장 도착 확인 요청') : live ? ` · 지금 ${live.co ?? `‘${live.title}’`}에서 근무 중` : ''}`}
                           data-absent-told={told?.kind}
+                          data-absent-live={live ? (live.co ? 'sib' : 'same') : undefined}
+                          title={live ? `지금 ${live.co ?? `‘${live.title}’`}에서 근무 중 · ${kstTime(new Date(live.at).toISOString())}부터` : undefined}
                         >
                           <Icon name="phone" className="text-emerald-600" /> {u.name}
                           {told && (
                             <span className={`font-semibold whitespace-nowrap ${told.kind === 'late' ? 'text-amber-700' : 'text-brand-700'}`}>
                               · {told.kind === 'late' ? (told.eta ? `${told.eta} 도착` : '늦어요') : '현장'}
+                            </span>
+                          )}
+                          {live && (
+                            <span className="inline-flex min-w-0 items-center whitespace-nowrap font-semibold text-sky-700 animate-pop [animation-duration:250ms] motion-reduce:animate-none" data-absent-live-text>
+                              ·&nbsp;<span className="max-w-[6.5em] truncate">{live.co ?? '다른 공고'}</span>&nbsp;근무 중
                             </span>
                           )}
                         </a>

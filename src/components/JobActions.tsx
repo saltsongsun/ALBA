@@ -116,7 +116,9 @@ export default function JobActions({ job, today, working, finished = 0, absent =
       {phase === 'live' && (
         <>
           <Link href={`${base}?tab=att&date=${today}&view=check`} className={`${BIG} ${size} bg-emerald-500 hover:bg-emerald-600`} data-track="출석 체크">
-            출석 체크{compact && working > 0 ? ` · 근무 중 ${working}명` : ''}
+            {/* ✏️ 정기 개선 2026-12-24 08:35: 대시보드 카드(compact)는 바로 위에 '근무 중 n명'이 이미 크게 있어서 버튼에서는 뺌 (같은 숫자 두 번 안 보이게)
+                예전: 출석 체크{compact && working > 0 ? ` · 근무 중 ${working}명` : ''} */}
+            출석 체크
           </Link>
           {/* 시나리오: 당일 결원 → 대기 지원자로 바로 대신 확정 */}
           {!compact && started && absent > 0 && waiting > 0 && (
