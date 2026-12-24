@@ -49,6 +49,7 @@ import { payShort } from '@/components/NoticeAck'
 import { memberViewers, viewStats } from '@/lib/views'
 // ✏️ 정기 개선 2026-12-20 08:35: 오늘 근무 시간 막대 (새로 추가 · 관리자 홈 오늘 행사 카드와 같은 막대)
 import DayTrack from '@/components/DayTrack'
+import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
 import RoleStrip from '@/components/RoleStrip' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { eventRoles, roleOf } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
@@ -386,6 +387,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
               end={hhmm(job.end_time)}
               serverNow={Date.now()}
               className="mt-2"
+              // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 칸 + 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지'
+              brk={breakAt(job.conditions, today, kstAt(today, job.start_time), scheduledEnd(job, today))}
             />
           )}
           {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 한 행사 역할 칩 (설치 · 운영 …) + '＋ 역할 추가' — 시간 줄 바로 아래 */}

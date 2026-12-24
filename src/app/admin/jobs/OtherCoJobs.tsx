@@ -9,6 +9,8 @@
 import { switchCompany } from '@/app/actions/company'
 import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import DayTrack from '@/components/DayTrack'
+import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
+import type { JobCondition } from '@/lib/types' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
 import Icon from '@/components/Icon'
 import { SubmitButton } from '@/components/ui'
 import { allByIds, db } from '@/lib/db'
@@ -31,6 +33,8 @@ type Row = {
   end_time: string
   headcount: number
   hidden_fields: string[] | null
+  /** ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 (막대 위 쉬는 시간 칸 · 글 그대로) */
+  conditions?: JobCondition[] | null
 }
 
 export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: AdminUser; today: string; tomorrow: string }) {
@@ -44,7 +48,8 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
   try {
     const r = await db()
       .from('jobs')
-      .select('id, company_id, title, status, start_date, end_date, start_time, end_time, headcount, hidden_fields')
+      // ✏️ 정기 개선 2026-12-24 00:35: 끝에 conditions (휴게 시간 칸용) — 예전: '…, headcount, hidden_fields'
+      .select('id, company_id, title, status, start_date, end_date, start_time, end_time, headcount, hidden_fields, conditions')
       .in('company_id', ids)
       .in('status', ['open', 'closed'])
       .gte('end_date', today)
@@ -86,7 +91,9 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
       const endAt = scheduledEnd(j, day)
       const state: keyof typeof ORDER = day === tomorrow ? 'tomorrow' : now >= endAt.getTime() ? 'over' : now >= startAt.getTime() ? 'live' : 'before'
       const name = mine.find((c) => c.id === j.company_id)?.name ?? ''
-      return { j, day, crew, working, startAt, endAt, state, name, tbd: headcountTbd(j) }
+      // ✏️ 정기 개선 2026-12-24 00:35: brk (휴게 시간 칸 · 오늘만) 더함 — 예전: { j, day, crew, working, startAt, endAt, state, name, tbd }
+      const brk = day === today ? breakAt(j.conditions, day, startAt, endAt) : null
+      return { j, day, crew, working, startAt, endAt, state, name, tbd: headcountTbd(j), brk }
     })
     .filter((r): r is NonNullable<typeof r> => !!r)
     // 오늘 먼저 (근무 중 → 시작 전 → 끝남) → 내일 → 시작 시각 → 짧은 회사 이름 가나다
@@ -165,6 +172,13 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
                           `${hhmm(r.j.start_time)}~${hhmm(r.j.end_time)}`
                         )}
                       </span>
+                      {/* ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 지금이 공고에 적힌 휴게 시간이면 상태 글 옆에 '· ☕ 휴게' (주황 · 짧게 — 회사 이름 자리 남김 · 끝 시각은 title·막대 화면 읽기 글)
+                          상태 글('근무 중 n명')은 예전 그대로 */}
+                      {r.state === 'live' && r.brk && now >= Date.parse(r.brk.startAt) && now < Date.parse(r.brk.endAt) && (
+                        <span className="shrink-0 whitespace-nowrap font-semibold text-amber-700" data-other-jobs-break title={`쉬는 시간 · ${r.brk.end}까지`}>
+                          · ☕ 휴게
+                        </span>
+                      )}
                     </span>
                     {r.state === 'live' && (
                       <DayTrack
@@ -173,6 +187,7 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
                         start={hhmm(r.j.start_time)}
                         end={hhmm(r.j.end_time)}
                         serverNow={now}
+                        brk={r.brk} // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
                         compact
                         className="mt-1.5"
                       />

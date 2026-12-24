@@ -1896,8 +1896,11 @@ export default async function AttTab({
                           {!a && liveElse.has(uid) && (() => {
                             const l = liveElse.get(uid)!
                             return (
-                              <span className="font-semibold text-sky-700" data-att-live-else-fold={l.co ? 'sib' : 'same'}>
-                                {[posOf(uid), when].some(Boolean) ? ' · ' : ''}🏃 {l.co ? `다른 회사 ${companyParts(l.co.name).core}` : '다른 공고'} 근무 중 {liveWhen(l)}
+                              // ✏️ 정기 개선 2026-12-24 00:35: 360px 접힌 줄에서 시각이 잘리지 않게 짧게 '🏃 둘째회사 05:12~' (회사 이름 짧은 이름 · 다른 공고면 '다른 공고') + 전체 글은 title·화면 읽기 글로
+                              //   예전: '🏃 다른 회사 둘째회사 근무 중 05:12~' (좁으면 끝의 시각이 '…'로 잘림)
+                              <span className="font-semibold text-sky-700" data-att-live-else-fold={l.co ? 'sib' : 'same'} title={`${l.co ? `다른 회사 ${companyParts(l.co.name).core}` : '다른 공고'} 근무 중 ${liveWhen(l)}`}>
+                                {[posOf(uid), when].some(Boolean) ? ' · ' : ''}🏃 <span aria-hidden>{l.co ? companyParts(l.co.name).core : '다른 공고'} {liveWhen(l)}</span>
+                                <span className="sr-only">{l.co ? `다른 회사 ${companyParts(l.co.name).core}` : '다른 공고'} 근무 중 {liveWhen(l)}</span>
                               </span>
                             )
                           })()}

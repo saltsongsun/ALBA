@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { breakWindow, siteConditions } from '@/lib/conditions'
+import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
 import { roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35: 역할 칩을 그릴지 (새로 추가)
 import { canWrite, myReviewedJobs, newCommentsOnMine, reviewNudge } from '@/lib/community'
 import LevelCard from '@/components/LevelCard'
@@ -2111,6 +2112,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         gpsRequired={job.gps_required}
                         serverNow={Date.now()}
                         paidFrom={paidFromOf(job, open)}
+                        // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 → '종료까지' 막대 위 주황 칸 + '☕ 휴게 12:00~13:00' / '☕ 쉬는 시간 · 13:00까지' (내 근무 시간 안일 때만 · 글 그대로)
+                        brk={breakAt(job.conditions, open.work_date, kstAt(open.work_date, todayShift(job, open).start_time), scheduledEnd(todayShift(job, open), open.work_date))}
                         // ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 담당자가 내 출근 확인 요청을 승인해 시작된 근무 (내 기록의 source·note) → '✓ 담당자 확인' 줄 + 기다리던 화면이었으면 효과 한 번
                         arriveOk={open.source === 'admin' && !!open.note?.includes('출근 확인 요청 승인')}
                         // ✏️ 정기 개선 2026-11-29 02:36: 오늘 출근한 뒤 이 공고 담당자가 보낸 '🏁 근무 종료 확인' (가장 최근 것 · 내 문의함 최근 30개 안)

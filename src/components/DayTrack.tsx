@@ -8,6 +8,7 @@
 //   - 보여 주기만 (저장·출퇴근 규칙은 그대로)
 import { useEffect, useState } from 'react'
 import { minutesText } from '@/lib/time'
+import type { BreakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
 
 export default function DayTrack({
   startAt,
@@ -17,7 +18,14 @@ export default function DayTrack({
   serverNow,
   compact = false,
   className = '',
+  brk = null,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 공고에 적힌 휴게 시간 (서버가 그날 시각으로 바꿔 줌 · 근무 시간 안일 때만)
+   * 막대 위에 주황 칸 (0.25초 왼쪽부터 차오름) · 가운데 글 — 쉬는 중 '☕ 쉬는 중 · 13:00까지' / 쉬기 전 '☕ 휴게 12:00~13:00' (양쪽 '시작'·'종료까지' 글은 그대로)
+   * 예전: 휴게 표시 없이 시작 ─ 지금 ─ 끝만 · 없으면(null) 예전과 똑같음
+   */
+  brk?: BreakAt | null
   /** 그날 시작 시각 (ISO) */
   startAt: string
   /** 그날 끝 시각 (ISO · 밤샘이면 다음 날) */
@@ -41,6 +49,13 @@ export default function DayTrack({
   const pct = Math.min(100, Math.max(0, ((now - s) / span) * 100))
   const state = now >= e ? 'over' : now < s ? 'before' : 'live'
   const left = Math.max(0, Math.ceil((e - now) / 60_000))
+  // ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 쉬는 시간 칸의 자리 · 지금 쉬는 중인지 (근무 중일 때만)
+  const bs = brk ? Date.parse(brk.startAt) : 0
+  const be = brk ? Date.parse(brk.endAt) : 0
+  const brkLeft = brk ? Math.min(100, Math.max(0, ((bs - s) / span) * 100)) : 0
+  const brkWidth = brk ? Math.max(0, Math.min(100, ((be - s) / span) * 100) - brkLeft) : 0
+  const brkNow = !!brk && state === 'live' && now >= bs && now < be
+  const brkSoon = !!brk && state === 'live' && now < bs
   return (
     <span className={`block ${className}`} data-day-track={state}>
       <span className="relative block h-1 rounded-full bg-bg" aria-hidden>
@@ -51,20 +66,41 @@ export default function DayTrack({
           style={{ width: `${pct}%` }}
         />
         {state === 'live' && (
+          // ✏️ 정기 개선 2026-12-24 00:35: z-[1] 더함 (뒤에 그리는 쉬는 시간 칸보다 점이 위에 보이게) — 예전: z-index 없음
           <span
-            className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 transition-[left] duration-300 ease-out motion-reduce:transition-none"
+            className="absolute top-1/2 z-[1] size-2.5 -translate-x-1/2 -translate-y-1/2 transition-[left] duration-300 ease-out motion-reduce:transition-none"
             style={{ left: `${pct}%` }}
           >
             {/* 색·테두리는 안쪽 점에 (바깥은 자리 잡기만 · 톡 커지는 움직임이 보이게) */}
             <span className="block size-full animate-[pop_0.25s_var(--ease-spring)_0.2s_both] rounded-full bg-brand-600 ring-2 ring-white motion-reduce:animate-none" />
           </span>
         )}
+        {/* ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 쉬는 시간 칸 — 막대 안 맨 뒤에 그림 (채운 막대·지금 점 순서는 예전 그대로) · 주황 반투명 (채운 부분 위에서도 보이게) · 0.25초 차오름 · 움직임 줄이기면 없음 */}
+        {brk && brkWidth > 0 && (
+          <span
+            className={`absolute inset-y-0 origin-left animate-[grow_0.25s_ease-out_0.1s_both] rounded-full motion-reduce:animate-none ${brkNow ? 'bg-amber-500' : 'bg-amber-400/70'}`}
+            style={{ left: `${brkLeft}%`, width: `${brkWidth}%` }}
+            data-day-track-break={brkNow ? 'now' : brkSoon ? 'soon' : 'done'}
+          />
+        )}
       </span>
       {compact ? (
-        <span className="sr-only">{state === 'live' ? `종료까지 ${minutesText(left)}` : state === 'over' ? `${end} 끝` : `${start} 시작`}</span>
+        // ✏️ 정기 개선 2026-12-24 00:35: 쉬는 중이면 끝에 ' · 쉬는 시간 · 13:00까지' 를 더함 (앞 글은 예전 그대로) — 예전: '종료까지 …' 만
+        <span className="sr-only">{state === 'live' ? `종료까지 ${minutesText(left)}` : state === 'over' ? `${end} 끝` : `${start} 시작`}{brkNow ? ` · 쉬는 시간 · ${brk!.end}까지` : ''}</span>
       ) : (
         <span className="mt-1 flex items-baseline justify-between gap-2 text-[11px] text-mute tabular-nums">
           <span className="shrink-0">{start}</span>
+          {/* ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 가운데 휴게 글 — 쉬기 전 '☕ 휴게 12:00~13:00' / 쉬는 중 '☕ 쉬는 중 · 13:00까지' (굵게)
+              좁으면 이 글자부터 줄어듦 · 0.25초 톡 · 양쪽 '시작'·'종료까지' 글은 예전 그대로 */}
+          {(brkSoon || brkNow) && (
+            <span
+              key={brkNow ? 'now' : 'soon'}
+              className={`min-w-0 shrink-[4] animate-pop truncate text-amber-700 [animation-duration:250ms] motion-reduce:animate-none ${brkNow ? 'font-bold' : 'font-semibold'}`}
+              data-day-track-break-label={brkNow ? 'now' : 'soon'}
+            >
+              {brkNow ? `☕ 쉬는 중 · ${brk!.end}까지` : `☕ 휴게 ${brk!.start}~${brk!.end}`}
+            </span>
+          )}
           <span className="min-w-0 truncate text-right" data-day-track-left>
             {state === 'live' ? (
               <>
