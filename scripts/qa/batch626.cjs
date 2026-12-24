@@ -5,7 +5,7 @@
 //   - 14일 지난 제안 · 바꿈(✅)으로 답한 제안은 칩 없음
 //   - 제안할 역할이 모두 답 기다림이면 '다른 역할 제안' 칸 자체를 숨김 · 같은 상태 여러 개는 한 칩 ('운영 외 2개')
 //   - 다른 회사 대표는 이 지원자 탭을 못 봄 · 움직임 줄이기면 칩 움직임 없음
-// 근무자 /me (360px) 역할 제안 카드: '하루 약 +n원'(초록)/'−n원'(노랑) · '근무 n시간 → m시간' · 'M/D까지 답하기' (이틀 안이면 노랑)
+// 근무자 /me (360px) 역할 제안 카드: '하루 약 +n원'(초록)/'−n원'(노랑) · '근무 n시간 → m시간' · 'M/D까지 답하기' (이틀 안이면 노랑) · ✏️ 2026-12-24 04:35: 기한은 제안 14일 뒤와 공고 마지막 날 중 이른 날 (예전: 제안 14일 뒤만)
 //   - 공고에서 예상 금액을 숨겼으면 금액 칩 없음
 // node scripts/qa/batch626.cjs <default 앱> <default 가짜> <shots>
 const { chromium, devices } = require('playwright')
@@ -194,7 +194,9 @@ const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
     ok("P1: '하루 약 +n원' 초록 칩 (운영이 더 많음)", (await it1.locator('[data-role-diff-money="up"]').count()) === 1 && /^하루 약 \+[\d,]+원$/.test(money), money)
     const tm = one(await it1.locator('[data-role-diff-time]').first().innerText().catch(() => ''))
     ok("P1: '근무 n시간 → m시간' 칩", /^근무 \d+시간( \d+분)? → \d+시간( \d+분)?$/.test(tm), tm)
-    const due1 = md(kdateOf(new Date(p1At).getTime() + 14 * 864e5))
+    // ✏️ 정기 개선 2026-12-24 04:35: 답 기한 = 제안 14일 뒤와 공고 마지막 날(T3) 중 이른 날 (예전: 제안 14일 뒤만 — `md(kdateOf(new Date(p1At).getTime() + 14 * 864e5))`)
+    const early = (a, b) => (a < b ? a : b)
+    const due1 = md(early(kdateOf(new Date(p1At).getTime() + 14 * 864e5), T3))
     const d1 = one(await it1.locator('[data-role-diff-due]').first().innerText().catch(() => ''))
     ok(`P1: '${due1}까지 답하기' (기한 넉넉 · 흐림)`, d1 === `${due1}까지 답하기` && (await it1.locator('[data-role-diff-due="ok"]').count()) === 1, d1)
     const da = await anim(it1.locator('[data-role-diff] > span'))
@@ -214,7 +216,7 @@ const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
     ok('P2 내 근무: 주차 제안 카드 보임 · 괜찮다고 한 운영은 없음', (await it2.count()) === 1 && (await w2.locator('[data-role-offer-item="운영"]').count()) === 0)
     const m2 = one(await it2.locator('[data-role-diff-money]').first().innerText().catch(() => ''))
     ok("P2: '하루 약 −n원' 노란 칩 (주차가 적음)", (await it2.locator('[data-role-diff-money="down"]').count()) === 1 && /^하루 약 −[\d,]+원$/.test(m2), m2)
-    const due2 = md(kdateOf(new Date(p2At).getTime() + 14 * 864e5))
+    const due2 = md(early(kdateOf(new Date(p2At).getTime() + 14 * 864e5), T3)) // ✏️ 정기 개선 2026-12-24 04:35: 공고 마지막 날과 비교 (예전: `md(kdateOf(new Date(p2At).getTime() + 14 * 864e5))`)
     const d2 = one(await it2.locator('[data-role-diff-due]').first().innerText().catch(() => ''))
     ok(`P2: 기한 이틀 안 → 노란 '${due2}까지 답하기'`, (await it2.locator('[data-role-diff-due="soon"]').count()) === 1 && (d2 === `${due2}까지 답하기` || d2 === '오늘까지 답하기'), d2)
     await w2.context().close()

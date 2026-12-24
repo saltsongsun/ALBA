@@ -67,7 +67,8 @@ export default async function RoleOfferCard({ userId }: { userId: string }) {
     .map(({ id, offer }) => {
       const to = targets.find((t) => t.id === id)
       // 제안을 보낸 회사의 공고만 · 아직 모집 중·마감이고 끝나지 않은 것만 · 내 지원서(같은 행사 다른 역할)가 있을 때만
-      if (!to || to.company_id !== offer!.company_id || !['open', 'closed'].includes(to.status)) return null
+      // ✏️ 정기 개선 2026-12-24 04:35: 끝난 공고(end_date가 오늘 전)는 뺌 — 서버 '이 역할로 바꾸기'(takeRoleOffer)와 같은 기준 · 눌러도 '이제 모집하지 않아요'만 나오던 카드 (예전: 상태만 봄 — `!['open', 'closed'].includes(to.status)`)
+      if (!to || to.company_id !== offer!.company_id || !['open', 'closed'].includes(to.status) || to.end_date < kstDate()) return null
       const from = mine.find((a) => a.job && isSibling(to, a.job))
       if (!from?.job) return null
       return { to, from: from.job, status: from.status, sentAt: offer!.created_at } // ✏️ 정기 개선 2026-12-23 03:35: sentAt 더함 (답 기한 계산 · 예전: { to, from, status })
@@ -123,7 +124,9 @@ export default async function RoleOfferCard({ userId }: { userId: string }) {
 // ✏️ 정기 개선 2026-12-23 03:35 (새로 추가 · 예전: 없음): 비교 칩 줄 · 한두 낱말 칩만 · 360px에서 줄바꿈
 function DiffChips({ from, to, sentAt }: { from: Job; to: Job; sentAt: string }) {
   const { money, time } = compare(from, to)
-  const due = kstDate(new Date(new Date(sentAt).getTime() + OFFER_DAYS * 86_400_000))
+  // ✏️ 정기 개선 2026-12-24 04:35: 답 기한 = 제안 14일 뒤와 그 공고 마지막 날 중 이른 날 (공고가 먼저 끝나면 그날까지만 바꿀 수 있어요 · 예전: 제안 14일 뒤만)
+  const due14 = kstDate(new Date(new Date(sentAt).getTime() + OFFER_DAYS * 86_400_000))
+  const due = to.end_date < due14 ? to.end_date : due14
   const left = Math.round((new Date(`${due}T00:00:00+09:00`).getTime() - new Date(`${kstDate()}T00:00:00+09:00`).getTime()) / 86_400_000)
   const chip = 'badge animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none'
   return (
@@ -143,7 +146,7 @@ function DiffChips({ from, to, sentAt }: { from: Job; to: Job; sentAt: string })
         className={`${chip} ${left <= 2 ? 'bg-amber-50 text-amber-800' : 'bg-bg text-mute'}`}
         style={{ animationDelay: '80ms' }}
         data-role-diff-due={left <= 2 ? 'soon' : 'ok'}
-        title="이 날이 지나면 제안이 사라져요"
+        title={due === due14 ? '이 날이 지나면 제안이 사라져요' : '이 공고가 끝나는 날이에요 · 지나면 제안이 사라져요'} // ✏️ 정기 개선 2026-12-24 04:35: 공고 마지막 날이 기한이면 그 말로 (예전: 늘 '이 날이 지나면 제안이 사라져요')
       >
         {left <= 0 ? '오늘까지 답하기' : `${fmtDate(due).replace(/\(.*\)/, '')}까지 답하기`}
       </span>

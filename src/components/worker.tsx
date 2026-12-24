@@ -676,21 +676,11 @@ export function ClockPanel({
               )
             })()}
           </div>
-          {/* ✏️ 정기 개선 2026-12-24 00:35: 아래 글을 한 줄 양쪽으로 — 왼쪽 '☕ 휴게 12:00~13:00' / '☕ 쉬는 시간 · 13:00까지' (새로 추가 · 휴게가 끝나면 안 보임), 오른쪽 '종료(…)까지' 그대로
-              예전: 오른쪽 '종료(…)까지' 한 줄만 */}
-          <div className="flex items-baseline justify-between gap-2">
-            {brk && Date.parse(brk.endAt) > now && (
-              <span
-                className={`min-w-0 animate-pop truncate text-xs [animation-duration:250ms] motion-reduce:animate-none ${now >= Date.parse(brk.startAt) ? 'font-bold text-amber-700' : 'font-semibold text-amber-700/90'}`}
-                data-clock-break-label={now >= Date.parse(brk.startAt) ? 'now' : 'soon'}
-              >
-                ☕ {now >= Date.parse(brk.startAt) ? `쉬는 시간 · ${brk.end}까지` : `휴게 ${brk.start}~${brk.end}`}
-              </span>
-            )}
-            <p className="ml-auto shrink-0 text-right text-xs font-semibold text-sub">
-              종료({endText})까지 {elapsedText(new Date(now).toISOString(), Date.parse(endAt))}
-            </p>
-          </div>
+          {/* ✏️ 정기 개선 2026-12-24 04:35: 00:35에 넣은 왼쪽 '☕ 휴게 …/쉬는 시간 · …까지' 글을 뺌 — 바로 위 '출근 전에 챙길 것' 상자가 이미 '휴게 …'·'지금 휴게 시간 · …까지'를 보여 줘서 같은 말이 두 번 나왔어요
+              막대 안 주황 칸은 그대로 · 아래 줄은 맨 처음 모양 그대로 되돌림 (00:35 예전 = 지금: 오른쪽 '종료(…)까지' 한 줄만) */}
+          <p className="text-right text-xs font-semibold text-sub">
+            종료({endText})까지 {elapsedText(new Date(now).toISOString(), Date.parse(endAt))}
+          </p>
         </div>
       )}
       {/* 종료 시각이 지남: 굵게 '얼마나 지났는지'(30초마다 갱신) · 아래 작게 할 일 · 급여 규칙 (한 덩어리 세 줄 문장이던 것) */}

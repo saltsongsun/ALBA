@@ -2,7 +2,7 @@
 // 기능 · 근무 시간 막대에 '쉬는 시간' 칸 (공고에 적힌 휴게 글 그대로 · 근무 시간 안일 때만)
 //   관리자 홈 '오늘 진행 행사' 카드 · 공고 머리 막대: 주황 칸 + 가운데 글 (쉬는 중 '☕ 쉬는 중 · HH:MM까지' / 쉬기 전 '☕ 휴게 HH:MM~HH:MM') · 양쪽 '시작'·'종료까지' 글과 막대 순서(채운 막대 → 지금 점)는 예전 그대로
 //   공고 목록 '내 다른 회사 · 행사' 줄: 막대에 칸 + 쉬는 중이면 상태 글 '근무 중 n명'(그대로) 옆에 '· ☕ 휴게' (짧게 · 회사 이름 자리 남김)
-//   근무자 '근무 중' 막대: 주황 칸 + 왼쪽 '☕ 쉬는 시간 · HH:MM까지' / '☕ 휴게 …' (오른쪽 '종료(…)까지' 그대로)
+//   근무자 '근무 중' 막대: 주황 칸 (오른쪽 '종료(…)까지' 그대로) — ✏️ 2026-12-24 04:35: 왼쪽 휴게 글은 뺌 (예전: 왼쪽 '☕ 쉬는 시간 · HH:MM까지' / '☕ 휴게 …')
 //   휴게 글이 없거나 근무 시간 밖이면 칸 없음 (예전 그대로)
 // 자료 분리: 이 회사만 맡은 관리자에겐 다른 회사 줄 없음
 // 디자인 · 출퇴근 탭 접힌 줄 '🏃 둘째631 HH:MM~' (짧게 · 360px에서 안 잘림 · 전체 글은 title)
@@ -202,8 +202,8 @@ const one = (s) => (s ?? '').replace(/\s+/g, ' ').trim()
     await card.locator('[data-clock-break]').first().waitFor({ timeout: 8000 }).catch(() => {})
     await w1.waitForTimeout(500)
     ok('근무자 W1: 근무 중 막대에 쉬는 시간 칸 (지금 쉬는 중)', (await card.locator('[data-clock-break="now"]').count()) === 1)
-    const lab = one(await card.locator('[data-clock-break-label]').textContent().catch(() => ''))
-    ok(`근무자 W1 왼쪽 글: '☕ 쉬는 시간 · ${mm(bNow[1])}까지'`, lab === `☕ 쉬는 시간 · ${mm(bNow[1])}까지`, lab)
+    // ✏️ 정기 개선 2026-12-24 04:35: 막대 아래 왼쪽 휴게 글은 뺌 (위 '오늘 챙길 것'과 같은 말이라서) — 예전: '☕ 쉬는 시간 · HH:MM까지' 글 확인
+    ok('근무자 W1: 막대 아래 휴게 글 없음 (같은 말 두 번 안 나옴)', (await card.locator('[data-clock-break-label]').count()) === 0)
     const endTxt = one(await card.locator('p', { hasText: '종료(' }).first().textContent().catch(() => ''))
     ok(`근무자 W1 오른쪽 '종료(${mm(en)})까지 …' 그대로`, endTxt.startsWith(`종료(${mm(en)})까지`), endTxt)
     const wg = await card.locator('[data-clock-break]').evaluate((el) => {
@@ -221,8 +221,8 @@ const one = (s) => (s ?? '').replace(/\s+/g, ' ').trim()
       const c2 = w2.locator(`#today-${appW2}`)
       await c2.locator('[data-clock-break]').first().waitFor({ timeout: 8000 }).catch(() => {})
       ok('근무자 W2: 칸 \'쉬기 전\'', (await c2.locator('[data-clock-break="soon"]').count()) === 1)
-      const lab2 = one(await c2.locator('[data-clock-break-label]').textContent().catch(() => ''))
-      ok(`근무자 W2 왼쪽 글: '☕ 휴게 ${mm(bSoon[0])}~${mm(bSoon[1])}'`, lab2 === `☕ 휴게 ${mm(bSoon[0])}~${mm(bSoon[1])}`, lab2)
+      // ✏️ 정기 개선 2026-12-24 04:35: 왼쪽 휴게 글은 뺌 — 예전: '☕ 휴게 HH:MM~HH:MM' 글 확인
+      ok('근무자 W2: 막대 아래 휴게 글 없음', (await c2.locator('[data-clock-break-label]').count()) === 0)
       await shot(w2, 'worker-break-soon', `#today-${appW2} [data-clock-break]`)
     }
 
