@@ -6,6 +6,8 @@ import { haptic } from './ui'
 /** 준비물·복장을 하나씩 눌러 체크 (이 휴대폰에만 저장, 그날 그 근무 기준). 다 챙기면 '준비 끝!' */
 export default function PrepChecklist({ storageKey, items }: { storageKey: string; items: string[] }) {
   const [done, setDone] = useState<string[]>([])
+  // ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: 방금 눌러서 다 챙겼는지 (그때만 '준비 끝!'이 톡 · 화면을 다시 열었을 때는 톡 없이 초록만)
+  const [justDone, setJustDone] = useState(false)
   useEffect(() => {
     try {
       const v = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
@@ -13,7 +15,10 @@ export default function PrepChecklist({ storageKey, items }: { storageKey: strin
     } catch {}
   }, [storageKey, items])
   const toggle = (it: string) => {
-    haptic(8)
+    // ✏️ 정기 개선 2026-12-24 17:35: 마지막 하나를 체크하면 짧게 두 번 떨림 + justDone (예전: 늘 haptic(8))
+    const finishing = !done.includes(it) && done.length + 1 === items.length
+    haptic(finishing ? [8, 40, 8] : 8)
+    setJustDone(finishing)
     setDone((d) => {
       const next = d.includes(it) ? d.filter((x) => x !== it) : [...d, it]
       try {
@@ -24,9 +29,17 @@ export default function PrepChecklist({ storageKey, items }: { storageKey: strin
   }
   const all = done.length === items.length
   return (
-    <div className="mt-2 rounded-xl bg-bg px-3 py-2.5" data-prep-checklist>
+    // ✏️ 정기 개선 2026-12-24 17:35: 다 챙기면 칸이 연한 초록으로 0.2초 바뀜 (data-prep-all) — 예전: className="mt-2 rounded-xl bg-bg px-3 py-2.5" (늘 회색)
+    <div className={`mt-2 rounded-xl px-3 py-2.5 transition-colors duration-200 motion-reduce:transition-none ${all ? 'bg-emerald-50' : 'bg-bg'}`} data-prep-checklist data-prep-all={all ? '' : undefined}>
       <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold">
-        <span className={all ? 'text-emerald-700' : 'text-sub'}>{all ? '✅ 준비 끝!' : '🎒 챙길 것 체크'}</span>
+        {/* ✏️ 정기 개선 2026-12-24 17:35: 방금 다 챙겼으면 '✅ 준비 끝!'이 0.25초 톡 (움직임 줄이기면 없음) — 예전: <span className={all ? 'text-emerald-700' : 'text-sub'}>…</span> (글자만 바뀜) */}
+        <span
+          key={all ? 'all' : 'some'}
+          className={`${all ? 'text-emerald-700' : 'text-sub'} ${all && justDone ? 'inline-block animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+          data-prep-done-pop={all && justDone ? '' : undefined}
+        >
+          {all ? '✅ 준비 끝!' : '🎒 챙길 것 체크'}
+        </span>
         <span className="tabular-nums text-mute" data-prep-count>
           {done.length}/{items.length}
         </span>

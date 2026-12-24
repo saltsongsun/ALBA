@@ -514,6 +514,46 @@ export default async function MePage(props: PageProps<'/me'>) {
       )}
     </>
   )
+  // ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: 복장·준비물을 체크 칩으로 나눌 수 있는지 (쉼표·가운뎃점 등으로 나눔 · 20자 넘는 말이 있으면 칩 대신 적힌 그대로 한 줄씩 — 빠지는 말이 없게)
+  const prepSplit = (job: AppWithJob['job']) => {
+    const parts = `${job.dress_code ?? ''},${job.supplies ?? ''}`.split(/[,·、/\n]+/).map((x) => x.trim()).filter((x) => x.length > 0)
+    const uniq = [...new Set(parts)]
+    return uniq.length >= 2 && uniq.length <= 8 && uniq.every((x) => x.length <= 20) ? uniq : null
+  }
+  // 복장·준비물을 적힌 그대로 한 줄씩 (칩으로 못 나눌 때)
+  const prepRows = (job: AppWithJob['job'], tag: string) => (
+    <>
+      {job.dress_code && (
+        <p className="text-sm text-sub" {...{ [`data-${tag}-dress`]: '' }}>
+          <Icon name="shirt" className="text-mute" /> <b className="font-semibold text-sub">복장</b> {job.dress_code}
+        </p>
+      )}
+      {job.supplies && (
+        <p className="text-sm text-sub" {...{ [`data-${tag}-supplies`]: '' }}>
+          <Icon name="bag" className="text-mute" /> <b className="font-semibold text-sub">준비물</b> {job.supplies}
+        </p>
+      )}
+    </>
+  )
+  // ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: '예정된 근무' 목록의 내일 근무 카드에 '내일 챙길 것' (집결 · 복장·준비물 체크)
+  //   · 오늘 근무가 있어 위 '다음 근무' 큰 카드가 안 나올 때, 또는 내일 근무가 두 건 이상일 때 목록 카드에서도 전날 밤 미리 챙기게
+  //   · 체크는 큰 카드·오늘 근무 카드와 같은 저장 칸 (prep-공고-그날) → 내일 아침 오늘 근무 카드에 그대로 이어짐
+  //   · 내일 근무만 (모레부터는 목록을 짧게) · 취소된 공고 뺌 · 0.25초 올라오며 나타남 (움직임 줄이기면 그대로)
+  const tomorrowPrep = (a: AppWithJob) => {
+    const j = a.job
+    if (firstDay(a) !== tomorrow || j.status === 'cancelled' || !(j.meeting_point || j.dress_code || j.supplies)) return null
+    const chips = prepSplit(j)
+    return (
+      <div className="mt-2 animate-rise space-y-1 [animation-duration:250ms] motion-reduce:animate-none" data-tomorrow-prep={a.job_id}>
+        {j.meeting_point && (
+          <p className="text-sm text-sub" data-tomorrow-meet>
+            <Icon name="flag" className="text-mute" /> <b className="font-semibold text-sub">집결</b> {j.meeting_point}
+          </p>
+        )}
+        {chips ? <PrepChecklist storageKey={`prep-${a.job_id}-${firstDay(a)}`} items={chips} /> : prepRows(j, 'tomorrow')}
+      </div>
+    )
+  }
   // 확정 뒤 담당자가 시간·장소를 바꿨으면 눈에 띄게 — 무엇이 어떻게 바뀌었는지 바로 (공고까지 안 들어가도) · 안 읽었으면 '새'
   // (카드 전체 너비 — 목록 카드의 좁은 왼쪽 칸에 넣으면 두 줄로 꺾이고 새 값이 잘림)
   const changeNote = (a: AppWithJob) => {
@@ -1827,6 +1867,11 @@ export default async function MePage(props: PageProps<'/me'>) {
                 const items = [...new Set(`${nextApp.job.dress_code ?? ''},${nextApp.job.supplies ?? ''}`.split(/[,·、/\n]+/).map((x) => x.trim()).filter((x) => x.length > 0 && x.length <= 20))].slice(0, 8)
                 return items.length >= 2 ? <PrepChecklist storageKey={`prep-${nextApp.job_id}-${firstDay(nextApp)}`} items={items} /> : null
               })()}
+              {/* ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: 위 체크 칩이 안 나올 때(복장·준비물이 하나뿐이거나 길게 적힘) 적힌 그대로 한 줄씩 — 예전엔 이때 복장·준비물이 이 카드에 안 보였음 (칩이 나오면 아무것도 안 그림) */}
+              {(() => {
+                const items = [...new Set(`${nextApp.job.dress_code ?? ''},${nextApp.job.supplies ?? ''}`.split(/[,·、/\n]+/).map((x) => x.trim()).filter((x) => x.length > 0 && x.length <= 20))].slice(0, 8)
+                return items.length < 2 ? prepRows(nextApp.job, 'next') : null
+              })()}
               {/* 360px에서 한 줄 (두 줄로 넘어가 '출퇴근을 눌러요.'만 떨어지던 것) */}
               <p className="text-xs text-mute" data-next-hint>오늘은 쉬는 날 · 근무 날 여기서 출퇴근해요</p>
               {/* 전날 미리: 휴대폰 달력에 넣기(.ics) · 가는 길 보기 (좌표가 있으면 길찾기, 주소만 있으면 지도) */}
@@ -2634,6 +2679,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               </div>
               {changeNote(a)}
               {latestAnnounce.has(a.job_id) && noticeBox(latestAnnounce.get(a.job_id)!, a.job.company_id, '📢 담당자 공지', 'line-clamp-2')}
+              {/* ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: 내일 근무면 '집결 · 챙길 것 체크' (위 tomorrowPrep · 모레부터는 아무것도 안 그림) */}
+              {tomorrowPrep(a)}
               {comingRow(a)}
               </div>
             ))}
