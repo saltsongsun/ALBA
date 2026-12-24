@@ -41,9 +41,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
   // ── 1. 다른 화면에서도 안내 ──
   const w = await pg(W)
-  await w.goto(`${D}/`)
+  // ✏️ 정기 개선 2026-12-24 12:35: 홈은 오늘 근무 카드가 같은 안내를 보여 주면 맨 위 안내를 숨겨서 (batch634) 커뮤니티 화면에서 확인 — 예전: `${D}/` · '홈에서도'
+  await w.goto(`${D}/community`)
   await prompt(w).waitFor({ timeout: 10000 }).catch(() => {})
-  ok("홈에서도 '⏰ 종료 시각(00:01)이 지났어요'", (await prompt(w).innerText().catch(() => '')).includes('종료 시각(00:01)이 지났어요'))
+  ok("다른 화면(커뮤니티)에서도 '⏰ 종료 시각(00:01)이 지났어요'", (await prompt(w).innerText().catch(() => '')).includes('종료 시각(00:01)이 지났어요'))
   ok('제목 한 줄 · 360px 옆으로 안 밀림', (await prompt(w).locator('p').first().evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 26)) && (await w.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1)))
   await w.goto(`${D}/me/chat`)
   await prompt(w).waitFor({ timeout: 10000 }).catch(() => {})

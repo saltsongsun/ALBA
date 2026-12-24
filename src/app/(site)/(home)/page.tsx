@@ -465,6 +465,20 @@ export default async function HomePage(props: PageProps<'/'>) {
   const outNudged =
     outLate && todayAsk && todayJob && user ? await overdueShiftFor(user.id).then((o) => !!o && o.jobId === todayJob.id && !!o.askedAt, () => false) : false
   const heroAsk = todayAsk && todayState !== 'done' && !outNudged ? todayAsk : undefined
+  // ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 오늘 근무 카드가 '근무 종료를 아직 안 눌렀어요'를 보여 주는데, 맨 위 빨간 안내(ClockOutPrompt)도 같은 근무를 가리키면
+  //   홈에서는 맨 위 안내를 숨기고 이 카드 하나로 (같은 말이 두 번 안 보이게 · 다른 화면의 맨 위 안내는 그대로 · '나중에' 규칙도 그대로)
+  //   담당자가 근무 종료 버튼을 보냈으면 그 시각을 카드에 한 줄로 옮겨 보여 줌 (맨 위 안내에만 있던 말이 사라지지 않게)
+  //   같은 요청 안에서 한 번만 읽음 (overdueShiftFor는 cache) · 못 읽으면 예전처럼 둘 다 보임
+  const outCover =
+    todayJob && user && todayState === 'working' && outLate
+      ? await overdueShiftFor(user.id).then((o) => (o && o.jobId === todayJob.id ? { askedAt: o.askedAt ?? null } : null), () => null)
+      : null
+  // ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 확정된 근무가 회사 두 곳 이상이면 오늘 근무 카드 제목 앞에 회사 짧은 이름 ('둘째 · 공고 제목')
+  //   어느 회사 근무인지 바로 알게 (한 회사만이면 그대로) · 내 지원만 셈 (이 회사 공고 모음이면 이 회사 것만이라 늘 한 곳)
+  const heroCo =
+    todayJob?.company?.company_name && new Set(myLive.filter((r) => r.status === 'approved').map((r) => r.job!.company_id)).size >= 2
+      ? companyParts(todayJob.company.company_name).core
+      : null
   // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 카드 시간 줄 뒤에 붙일 바뀌는 시간 ('22:30까지' · 시작도 바뀌면 '10:00~22:30')
   //   지금 시간과 다를 때만 (출근 전이면 이미 공고의 바뀐 시간이 보여서 같을 수 있음) · 서명이 먼저면 없음
   const timeAsk =
@@ -532,6 +546,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   return (
     <>
       <Flash m={sp.m} />
+      {/* ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 오늘 근무 카드가 같은 근무 종료 안내를 보여 주면 맨 위 안내 상자를 홈에서만 숨김 (홈을 떠나면 이 줄도 사라져 다시 보임) */}
+      {outCover && todayJob && /^[\w-]+$/.test(todayJob.id) && <style>{`[data-clockout-job="${todayJob.id}"]{display:none}`}</style>}
       {/* 회사 공고 모음 링크로 가입한 직후: 가입은 끝났고 지원은 아직이라고 분명히 + 바로 다음 할 일 하나 */}
       {/* ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사에 지원한 사람도 '지원은 아직'이 아니라서 뺌 (예전: hereApproved + hereWaiting === 0) */}
       {company && user && sp.joined === '1' && hereApproved + hereWaiting + hereLapsed === 0 && (
@@ -603,7 +619,15 @@ export default async function HomePage(props: PageProps<'/'>) {
                 )}
                 {todayStart && !inLate && !todaySignId && !heroAsk ? <StartCountdown at={todayStart.toISOString()} serverNow={Date.now()} /> : todayLabel}
               </span>
-              <span className="block truncate font-bold" data-lg-wrap>{todayJob.title}</span>
+              {/* ✏️ 정기 개선 2026-12-24 12:35: 확정 근무가 회사 두 곳 이상이면 제목 앞에 회사 짧은 이름 (조금 옅게) — 예전: {todayJob.title}만 */}
+              <span className="block truncate font-bold" data-lg-wrap>
+                {heroCo && (
+                  <span className="font-semibold text-white/80" data-today-co>
+                    {heroCo} ·{' '}
+                  </span>
+                )}
+                {todayJob.title}
+              </span>
               {/* ✏️ 정기 개선 2026-12-13 01:35: 공고 시간이 아니라 나에게 적용되는 시간 (내 근무 오늘 카드와 같게) + 답을 기다리는 변경이면 '→ 22:30까지' (굵게)
                   예전: {scheduleText(todayJob)} — 담당자가 시간을 바꿔 답을 기다리는 동안 바뀐 공고 시간이 보였음 */}
               {/* 바뀌는 시간이 붙으면 360px에서 '→ 02:2…'처럼 잘려서, 그때만 두 줄까지 ('→ 바뀌는 시간'은 통째로 다음 줄로) — 아니면 예전처럼 한 줄 */}
@@ -619,6 +643,12 @@ export default async function HomePage(props: PageProps<'/'>) {
                 )}
                 {todayJob.location_name && ` · ${todayJob.location_name}`}
               </span>
+              {/* ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 맨 위 안내를 숨겼을 때 담당자가 근무 종료 버튼을 보냈으면 그 시각 (맨 위 안내의 '담당자가 근무 종료를 기다려요'를 짧게 · 360px 한 줄 · 0.25초 톡 · 움직임 줄이기면 그대로) */}
+              {outCover?.askedAt && (
+                <span className="mt-0.5 block animate-pop truncate text-xs font-bold text-white [animation-duration:250ms] motion-reduce:animate-none" data-today-out-asked data-lg-wrap>
+                  담당자가 기다려요 · {outCover.askedAt}
+                </span>
+              )}
             </span>
             {/* 서명이 먼저면 버튼이 한 번 톡 튀어 눈에 띄게 (움직임 줄이기면 그대로) */}
             {/* ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 변경이면 '답하기 →' (주황 글씨 · 톡) — 예전: 서명 → 종료 → 시작 → 확인 → 출퇴근 → (글씨는 늘 청록) */}

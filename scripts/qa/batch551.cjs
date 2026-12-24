@@ -97,7 +97,8 @@ const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 6
 
   // ── ⑤ 다른 화면 맨 위 안내: 주황 '변경 동의를 기다려요' + '변경 답하러 가기'
   const prompt = p.locator('[data-clockout-prompt]')
-  const promptText = async () => { await p.goto(`${D}/`); await prompt.waitFor({ timeout: 20000 }).catch(() => {}); return one(await prompt.innerText().catch(() => '')) }
+  // ✏️ 정기 개선 2026-12-24 12:35: 홈은 오늘 근무 카드가 같은 안내를 보여 주면 맨 위 안내를 숨겨서 (batch634) 지난 근무 화면에서 확인 — 예전: `${D}/`
+  const promptText = async () => { await p.goto(`${D}/me/history`); await prompt.waitFor({ timeout: 20000 }).catch(() => {}); return one(await prompt.innerText().catch(() => '')) }
   const pt = await promptText()
   ok("맨 위 안내: '원래 종료 시각(00:01)이 지났어요 · 변경 동의를 기다려요'", (await prompt.getAttribute('data-clockout-change').catch(() => null)) !== null && pt.includes('원래 종료 시각(00:01)이 지났어요') && pt.includes(`변경 동의를 기다려요 · ${endNew}까지로 바꿀지 답해 주세요`) && !pt.includes('근무 종료를 눌러'), pt)
   ok("맨 위 안내 버튼 '변경 답하러 가기' → /me#shift-ask", (await prompt.getByRole('link', { name: '변경 답하러 가기' }).getAttribute('href').catch(() => '')) === '/me#shift-ask')
