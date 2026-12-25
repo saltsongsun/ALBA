@@ -31,6 +31,7 @@ import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import MoreJobs from '@/components/MoreJobs'
 import KeepChipInView from '@/components/KeepChipInView'
 import { AREAS, areaOf, isArea, type Area } from '@/lib/area' // ✏️ 정기 개선 2026-12-20 21:35 (새로 추가): 공고 주소 → 지역(서울·경기 …) 칩
+import { isTraitKey, TRAITS, traitKeysOf, type TraitKey } from '@/lib/traits' // ✏️ 정기 개선 2026-12-25 16:35 (새로 추가): '일 특징'(💪 힘쓰는 일 · 🙂 처음도 OK …)으로 거르기
 import { otWaitCount } from '@/lib/otWait' // ✏️ 정기 개선 2026-12-14 22:35: 담당자가 인정한 연장 근무 '확인' 기다림 수 (새로 추가)
 import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 카드 '같은 행사 다른 역할'
 import { roleOfferWaitCount } from '@/lib/roleOfferWait' // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 아직 답 안 한 역할 제안 수 (인사 줄)
@@ -204,6 +205,14 @@ export default async function HomePage(props: PageProps<'/'>) {
   const area: Area | null = isArea(sp.area) ? sp.area : null
   // ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 정렬 (?sort=pay → 하루 금액이 큰 순 · 다른 값은 무시하고 예전처럼 날짜순)
   const sort: 'pay' | null = sp.sort === 'pay' ? 'pay' : null
+  // ✏️ 정기 개선 2026-12-25 16:35 (새로 추가): '일 특징'으로 거르기 (?trait=easy · 목록에 있는 특징 키만 받음, 다른 값은 무시)
+  const trait: TraitKey | null = isTraitKey(sp.trait) ? sp.trait : null
+  const traitCache = new Map<string, Set<TraitKey>>()
+  const traitsOfJob = (j: JobWithAppStatus) => {
+    let t = traitCache.get(j.id)
+    if (!t) traitCache.set(j.id, (t = traitKeysOf(j.conditions)))
+    return t
+  }
   // 칩 줄에서 가장 오른쪽에 켜진 거르기 (줄 밖에 숨어 있으면 보이게 밀어 줌)
   const lastOn = known ? 'known' : good ? 'good' : avail ? 'avail' : when
   const plus = (n: number) => kstDate(new Date(Date.parse(`${today}T12:00:00+09:00`) + n * 86_400_000))
@@ -213,7 +222,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   const overlaps = (j: JobWithAppStatus, from: string, to: string) => j.start_date <= to && j.end_date >= from
   // ✏️ 정기 개선 2026-12-11 00:35: c(겹침 빼기, 기본 켬) 추가 — 끄면 '겹쳐서 뺀 공고'만 셀 때 씀 (예전: (j, w, a, g, k = known))
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 고른 지역) 추가 — null이면 지역 칩 수를 셀 때 씀 (예전: (j, w, a, g, k = known, c = true))
-  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known, c = true, r: Area | null = area) => {
+  // ✏️ 정기 개선 2026-12-25 16:35: t(일 특징, 기본은 고른 특징) 추가 — null이면 특징 칩 수를 셀 때 씀 (예전: (j, w, a, g, k = known, c = true, r = area))
+  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known, c = true, r: Area | null = area, t: TraitKey | null = trait) => {
     if (w === 'soon' && !overlaps(j, today, plus(1))) return false
     if (w === 'weekend' && !overlaps(j, dow === 0 ? today : sat, sun)) return false
     if (w === 'week' && !overlaps(j, today, plus(7))) return false
@@ -223,6 +233,7 @@ export default async function HomePage(props: PageProps<'/'>) {
     if (g && !((ratings[j.company_id]?.avg ?? 0) >= 4)) return false
     if (k && !workedCos.has(j.company_id)) return false
     if (r && areaOf(j.address) !== r) return false // ✏️ 정기 개선 2026-12-20 21:35: 고른 지역의 공고만 (주소를 모르는 공고는 뺌)
+    if (t && !traitsOfJob(j).has(t)) return false // ✏️ 정기 개선 2026-12-25 16:35: 고른 '일 특징'이 있는 공고만
     return true
   }
   const listed = jobs.filter((j) => matches(j, when, avail, good))
@@ -241,6 +252,23 @@ export default async function HomePage(props: PageProps<'/'>) {
     return [...n].sort((x, y) => y[1] - x[1] || AREAS.indexOf(x[0]) - AREAS.indexOf(y[0]))
   })()
   const showAreas = (areaRows.length >= 2 && areaBase >= 6) || !!area
+  // ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: '일 특징' 칩 (다른 거르기·지역은 그대로 두고 특징만 뺀 공고를 특징별로 셈 · 많은 순, 같으면 특징 목록 순)
+  //   지역 칩과 같은 기준: 공고가 6개 이상이고 고를 특징이 2개 이상일 때만 줄이 보임
+  //   모든 공고에 다 있는 특징은 칩으로 안 둠 (눌러도 그대로라 고를 게 없음) · 고른 특징은 0개여도 칩이 남아 풀 수 있음
+  let traitBase = 0
+  const traitRows = (() => {
+    const n = new Map<TraitKey, number>()
+    for (const j of jobs) {
+      if (!matches(j, when, avail, good, known, true, area, null)) continue
+      traitBase++
+      for (const k of traitsOfJob(j)) n.set(k, (n.get(k) ?? 0) + 1)
+    }
+    const order = (k: TraitKey) => TRAITS.findIndex((t) => t.key === k)
+    const rows = [...n].filter(([k, c]) => c < traitBase || k === trait)
+    if (trait && !rows.some(([k]) => k === trait)) rows.push([trait, 0])
+    return rows.sort((x, y) => y[1] - x[1] || order(x[0]) - order(y[0]))
+  })()
+  const showTraits = (traitRows.length >= 2 && traitBase >= 6) || !!trait
   // ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: '지원 가능만'에서 내 확정 근무와 겹쳐서 뺀 공고 수 (다른 조건은 다 맞는 것만)
   const clashOut = avail ? jobs.filter((j) => fullClash(j) && matches(j, when, true, good, known, false)).length : 0
   // 지원할 수 있는 공고를 위에, 오늘 근무가 끝난 공고는 맨 아래 따로 (제목의 숫자는 위쪽만)
@@ -290,11 +318,13 @@ export default async function HomePage(props: PageProps<'/'>) {
       anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : undefined}
       payFirst={sort === 'pay' && !doneToday(j) /* ✏️ 정기 개선 2026-12-21 01:35: 일당순일 때 '하루 약' 칸 (새로 추가) */}
       roleMates={roleMatesOf(j) /* ✏️ 정기 개선 2026-12-22 19:35: 같은 행사 다른 역할 (새로 추가) */}
+      traitOn={trait /* ✏️ 정기 개선 2026-12-25 16:35: 홈에서 고른 '일 특징' → 카드 칩 맨 앞에 진하게 (새로 추가) */}
     />
   )
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 지금 고른 지역) 추가 — 다른 칩을 눌러도 지역은 그대로 (예전: (w, a, g, k = known))
   // ✏️ 정기 개선 2026-12-21 01:35: o(정렬, 기본은 지금 정렬) 추가 — 거르기 칩·더 보기·조건 풀기를 눌러도 일당순 그대로 (예전: (w, a, g, k = known, r = area))
-  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort) => {
+  // ✏️ 정기 개선 2026-12-25 16:35: t(일 특징, 기본은 지금 고른 특징) 추가 — 다른 칩·정렬·더 보기를 눌러도 특징은 그대로 (예전: (w, a, g, k = known, r = area, o = sort))
+  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort, t: TraitKey | null = trait) => {
     const q = new URLSearchParams()
     if (company) q.set('co', company.id)
     if (w) q.set('when', w)
@@ -303,12 +333,14 @@ export default async function HomePage(props: PageProps<'/'>) {
     if (k) q.set('known', '1')
     if (r) q.set('area', r) // ✏️ 정기 개선 2026-12-20 21:35
     if (o) q.set('sort', o) // ✏️ 정기 개선 2026-12-21 01:35
+    if (t) q.set('trait', t) // ✏️ 정기 개선 2026-12-25 16:35
     return q
   }
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역) 추가 (예전: (w, a, g = good, k = known) · filterQuery(w, a, g, k))
   // ✏️ 정기 개선 2026-12-21 01:35: o(정렬) 추가 (예전: (w, a, g = good, k = known, r = area) · filterQuery(w, a, g, k, r))
-  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort) => {
-    const s = filterQuery(w, a, g, k, r, o).toString()
+  // ✏️ 정기 개선 2026-12-25 16:35: t(일 특징) 추가 (예전: (w, a, g = good, k = known, r = area, o = sort) · filterQuery(w, a, g, k, r, o))
+  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort, t: TraitKey | null = trait) => {
+    const s = filterQuery(w, a, g, k, r, o, t).toString()
     return s ? `/?${s}#jobs` : '/#jobs'
   }
   // 같은 거르기 그대로 50개 더 · 새로 붙은 첫 공고로 내려감
@@ -338,6 +370,9 @@ export default async function HomePage(props: PageProps<'/'>) {
     // ✏️ 정기 개선 2026-12-20 21:35 — 새로 추가: 고른 지역에 없으면 지역을 풀면 몇 개인지 (가장 먼저 권함)
     const allAreas = area ? jobs.filter((j) => matches(j, when, avail, good, known, true, null)).length : 0
     if (allAreas > 0) loosen.unshift({ label: '지역 전체', n: allAreas, href: filterHref(when, avail, good, known, null) })
+    // ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: 고른 '일 특징' 공고가 없으면 특징을 풀면 몇 개인지 (가장 먼저 권함 · 지역은 그대로)
+    const allTraits = trait ? jobs.filter((j) => matches(j, when, avail, good, known, true, area, null)).length : 0
+    if (allTraits > 0) loosen.unshift({ label: '특징 전체', n: allTraits, href: filterHref(when, avail, good, known, area, sort, null) })
     loosen.splice(2)
   }
   // 오늘 확정된 근무가 있으면 맨 위에서 바로 출퇴근 화면으로 (카톡 링크로 들어와도 한 번에)
@@ -939,17 +974,50 @@ export default async function HomePage(props: PageProps<'/'>) {
           })}
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: '일 특징' 칩 줄 (🙂 처음도 OK 4 · 💪 힘쓰는 일 2 …) — 공고에 적힌 특징으로 거르기
+          지역 칩과 같은 모양·규칙: 다른 거르기·지역은 그대로 두고 셈 · 고른 칩을 다시 누르면 풀림 · 고른 칩만 톡 0.25초 (움직임 줄이기면 끔)
+          작은 칩 한 줄 (360px에서 넘치면 옆으로 넘김 · 고른 칩이 밖에 숨으면 가운데로) · 고르면 카드에서도 그 특징 칩이 맨 앞에 진하게 */}
+      {jobs.length > 0 && showTraits && (
+        <div className="fade-x -mt-2 mb-3 flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label="일 특징으로 거르기" data-trait-row>
+          {trait && <KeepChipInView on={trait} />}
+          {traitRows.map(([k, n]) => {
+            const t = TRAITS.find((x) => x.key === k)!
+            const on = trait === k
+            return (
+              <Link
+                key={k}
+                href={filterHref(when, avail, good, known, area, sort, on ? null : k)}
+                scroll={false}
+                aria-pressed={on}
+                aria-label={`${t.label} 공고 ${n}개${on ? ' · 고름 (다시 누르면 풀림)' : ''}`}
+                title={t.hint}
+                data-trait-chip={k}
+                data-chip-on={on ? '' : undefined}
+                data-track={`홈 거르기: 특징 ${t.label}`}
+                className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                  on ? 'animate-pop bg-brand-50 text-brand-700 ring-1 ring-brand-300 [animation-duration:250ms] motion-reduce:animate-none' : 'bg-white text-sub ring-1 ring-line'
+                }`}
+              >
+                <span aria-hidden>{on ? '✓' : t.emoji}</span>
+                {t.label} <span className={`tabular-nums ${on ? 'text-brand-600' : n === 0 ? 'text-mute/60' : 'text-mute'}`}>{n}</span>
+              </Link>
+            )
+          })}
+        </div>
+      )}
       {/* 거르기를 켜면 몇 개가 남았는지 바로 */}
       {/* ✏️ 정기 개선 2026-12-20 21:35: 지역(area)도 거르기로 셈 (예전: (when || avail || good || known) · key에 area 없음) */}
-      {jobs.length > 0 && (when || avail || good || known || area) && listed.length > 0 && (
-        <p key={`${when}-${avail}-${good}-${known}-${area}`} className="-mt-1 mb-2 flex animate-pop items-center justify-between gap-2 text-sm text-sub" data-filter-count>
+      {/* ✏️ 정기 개선 2026-12-25 16:35: 일 특징(trait)도 거르기로 셈 (예전: (when || avail || good || known || area) · key 끝에 trait 없음) */}
+      {jobs.length > 0 && (when || avail || good || known || area || trait) && listed.length > 0 && (
+        <p key={`${when}-${avail}-${good}-${known}-${area}-${trait}`} className="-mt-1 mb-2 flex animate-pop items-center justify-between gap-2 text-sm text-sub" data-filter-count>
           <span>
             조건에 맞는 공고 <b className="text-brand-700 tabular-nums">{listed.length}{hasMore && '+'}</b>개
           </span>
           {/* 거르기를 여러 개 켰을 때 한 번에 처음으로 (칩을 하나씩 다시 누르지 않게) */}
           {/* ✏️ 정기 개선 2026-12-20 21:35: 지역도 세고, 모두 풀기면 지역도 풂 (예전: [when, avail, good, known] · filterHref(null, false, false, false)) */}
-          {[when, avail, good, known, area].filter(Boolean).length > 1 && (
-            <Link href={filterHref(null, false, false, false, null)} scroll={false} className="tap shrink-0 text-xs font-semibold text-mute" data-filter-clear data-track="홈 거르기: 모두 풀기">
+          {/* ✏️ 정기 개선 2026-12-25 16:35: 특징도 세고, 모두 풀기면 특징도 풂 (예전: [when, avail, good, known, area] · filterHref(null, false, false, false, null)) */}
+          {[when, avail, good, known, area, trait].filter(Boolean).length > 1 && (
+            <Link href={filterHref(null, false, false, false, null, sort, null)} scroll={false} className="tap shrink-0 text-xs font-semibold text-mute" data-filter-clear data-track="홈 거르기: 모두 풀기">
               모두 풀기 ✕
             </Link>
           )}

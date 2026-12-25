@@ -63,3 +63,9 @@ export function splitTraits(conditions: JobCondition[] | null | undefined): { tr
 
 /** 칩 한 개 글자: '🔧 기술 필요 · 음향' */
 export const traitText = (t: PickedTrait) => `${t.emoji} ${t.label}${t.detail ? ` · ${t.detail}` : ''}`
+
+// ✏️ 정기 개선 2026-12-25 16:35 (새로 추가): 홈 공고 목록 '일 특징'으로 거르기 (?trait=easy)
+/** 주소창 값이 목록에 있는 특징 키인지 (꾸민 값·여러 개는 무시) */
+export const isTraitKey = (v: unknown): v is TraitKey => typeof v === 'string' && TRAITS.some((t) => t.key === v)
+/** 공고에 고른 '일 특징' 키 모음 (홈 거르기·칩 수 세기 · 공고 화면과 같은 읽기) */
+export const traitKeysOf = (conditions: JobCondition[] | null | undefined): Set<TraitKey> => new Set(splitTraits(conditions).traits.map((t) => t.key))

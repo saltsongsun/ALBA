@@ -48,6 +48,7 @@ export default function JobCard({
   seat,
   payFirst = false,
   roleMates = [], // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가)
+  traitOn = null, // ✏️ 정기 개선 2026-12-25 16:35 (새로 추가)
 }: {
   /** company: 공고를 낸 회사 (여러 회사가 함께 쓰므로 카드에 표시) */
   job: Job & { company?: { company_name: string; verified?: boolean | null } | null }
@@ -79,6 +80,8 @@ export default function JobCard({
   payFirst?: boolean
   /** ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 같은 행사(같은 회사)에서 함께 모집 중인 다른 역할 이름 (홈 공고 목록 · 이 목록 안에서만 찾음) */
   roleMates?: string[]
+  /** ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: 홈에서 '일 특징' 칩으로 거르는 중이면 그 특징 키 (카드 칩 줄 맨 앞에 진하게 · 3개 밖에 있어도 보이게) */
+  traitOn?: string | null
 }) {
   const full = approved >= job.headcount
   const when = dday(job, kstDate())
@@ -89,7 +92,10 @@ export default function JobCard({
   // 인원 미정 공고: 남은 자리·칸 대신 '인원 미정' 한마디
   const tbd = headcountTbd(job)
   const showCount = shows(job, 'headcount') && !tbd
-  const traits = splitTraits(job.conditions).traits // ✏️ 사용자 요청 2026-12-22: '일 특징' 칩 (없으면 빈 줄 없음)
+  const traitsAll = splitTraits(job.conditions).traits // ✏️ 사용자 요청 2026-12-22: '일 특징' 칩 (없으면 빈 줄 없음)
+  // ✏️ 정기 개선 2026-12-25 16:35: 홈에서 고른 특징(traitOn)이 있으면 그 칩을 맨 앞으로 (나머지 순서는 그대로 · 고른 게 없으면 예전과 똑같음)
+  //   예전: const traits = splitTraits(job.conditions).traits
+  const traits = traitOn ? [...traitsAll.filter((t) => t.key === traitOn), ...traitsAll.filter((t) => t.key !== traitOn)] : traitsAll
   const role = roleOf(job) // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 역할 공고면 '설치' 같은 칩 (예전 공고는 없음 → 카드 그대로)
   const dayEst = job.pay_type !== 'daily' && job.hourly_wage > 0 && shows(job, 'estimate') ? estimateDay(job).gross : null
   // ✏️ 정기 개선 2026-12-14 07:35 — 새로 추가: 다 찬 공고라도 자리 남은 날이 있으면 '정원 마감' 대신 그날을 보여 줌 (지원은 원래도 받고 있음)
@@ -232,7 +238,11 @@ export default function JobCard({
             <span
               key={t.key}
               title={t.hint}
-              className="inline-flex animate-pop items-center gap-0.5 rounded-full bg-bg px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-sub ring-1 ring-line [animation-duration:250ms] motion-reduce:animate-none"
+              // ✏️ 정기 개선 2026-12-25 16:35: 고른 특징 칩은 연한 파랑 + 테두리 (data-trait-on) — 예전 className은 그대로, 고른 칩만 색이 바뀜
+              data-trait-on={t.key === traitOn ? '' : undefined}
+              className={`inline-flex animate-pop items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ring-1 [animation-duration:250ms] motion-reduce:animate-none ${
+                t.key === traitOn ? 'bg-brand-50 text-brand-700 ring-brand-300' : 'bg-bg text-sub ring-line'
+              }`}
               style={{ animationDelay: `${i * 40}ms` }}
             >
               <span aria-hidden>{t.emoji}</span>
