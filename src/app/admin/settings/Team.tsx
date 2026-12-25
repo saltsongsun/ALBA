@@ -7,6 +7,7 @@ import { phoneFmt } from '@/lib/format'
 import { fmtJoinCode, joinCodeOf } from '@/lib/joinCode'
 import type { AdminUser } from '@/lib/session'
 import { fmtDate, kstDate, kstTime, waitedText } from '@/lib/time'
+import SibInvite, { type SibAdmin } from './SibInvite' // ✏️ 정기 개선 2026-12-25 10:35: 새로 추가
 
 type Person = { id: string; name: string; phone: string }
 
@@ -79,6 +80,47 @@ export default async function Team({ admin }: { admin: AdminUser }) {
         ? `오늘 ${kstTime(renewedAt)} 바꿈`
         : `${fmtDate(kstDate(renewedAt)).replace(/\(.\)$/, '')} 바꿈`
       : null
+  // ✏️ 정기 개선 2026-12-25 10:35 (새로 추가): '내 다른 회사 관리자 · 문자로 초대' — 대표만 · 최고 관리자(둘러보는 회사) 제외
+  // 내가 소속된 다른 회사(admin.companies)의 관리자 중 이 회사 관리자·가입 신청자·나를 뺀 사람 (다른 사람 회사는 읽지 않음)
+  // 한 사람이 여러 회사에 있으면 회사 목록 순서로 첫 회사 · 대표 먼저 · 5명까지 + '외 n명' · 못 읽으면 안 보임
+  const SIB_MAX = 5
+  const sibCos = owner && code && !admin.isSuper ? admin.companies.filter((c) => c.id !== admin.companyId) : []
+  const sibAll: SibAdmin[] = []
+  if (sibCos.length) {
+    const skip = new Set([admin.id, ...members.map((m) => m.user_id), ...reqs.map((r) => r.user_id)])
+    const rows = await db()
+      .from('company_members')
+      .select('user_id, company_id, role')
+      .in(
+        'company_id',
+        sibCos.map((c) => c.id),
+      )
+      .then(
+        (r) => ((r.data ?? []) as { user_id: string; company_id: string; role: 'owner' | 'admin' }[]).filter((m) => !skip.has(m.user_id)),
+        () => [],
+      )
+    const order = new Map(sibCos.map((c, i) => [c.id, i]))
+    const pick = new Map<string, { company_id: string; role: 'owner' | 'admin' }>()
+    for (const m of [...rows].sort((a, b) => (order.get(a.company_id) ?? 0) - (order.get(b.company_id) ?? 0) || (a.role === b.role ? 0 : a.role === 'owner' ? -1 : 1)))
+      if (!pick.has(m.user_id)) pick.set(m.user_id, m)
+    const users = pick.size
+      ? await db()
+          .from('users')
+          .select('id, name, phone, active')
+          .in('id', [...pick.keys()])
+          .then(
+            (r) => ((r.data ?? []) as (Person & { active: boolean | null })[]).filter((u) => u.active !== false),
+            () => [],
+          )
+      : []
+    const byId = new Map(users.map((u) => [u.id, u]))
+    for (const [uid, m] of pick) {
+      const u = byId.get(uid)
+      const digits = (u?.phone ?? '').replace(/\D/g, '')
+      if (!u || digits.length < 9) continue
+      sibAll.push({ id: uid, name: u.name || '관리자', phone: digits, company: sibCos.find((c) => c.id === m.company_id)?.name ?? '', owner: m.role === 'owner' })
+    }
+  }
 
   return (
     // 관리자 홈 '○○ 관리자가 됐어요 ›'·처음 시작 단계에서 #admins로 오면 테두리가 한 번 퍼짐 (어디인지 보이게 · 움직임 줄이기면 없음)
@@ -197,6 +239,24 @@ export default async function Team({ admin }: { admin: AdminUser }) {
         <p className="text-balance rounded-2xl bg-bg p-3 text-sm text-sub" data-team-owner-note>
           관리자 초대·승인은 대표 관리자{ownerNames.length ? `(${ownerNames.join(', ')})` : ''}가 할 수 있어요.
         </p>
+      )}
+
+      {/* ✏️ 정기 개선 2026-12-25 10:35 (새로 추가): 내 다른 회사 관리자 중 이 회사엔 아직 없는 사람 → '문자로 초대' (초대 코드 글 + 합류 주소) */}
+      {code && sibAll.length > 0 && (
+        <div className="space-y-1 rounded-2xl p-4 ring-1 ring-line" data-sib-invites={sibAll.length}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="truncate text-sm font-semibold text-sub">내 다른 회사 관리자</p>
+            <span className="shrink-0 text-xs text-mute tabular-nums">{sibAll.length}명</span>
+          </div>
+          <p className="text-xs text-mute">이 회사엔 아직 없어요. 문자로 초대 코드를 보내요.</p>
+          <SibInvite
+            companyId={admin.companyId}
+            list={sibAll.slice(0, SIB_MAX)}
+            more={Math.max(0, sibAll.length - SIB_MAX)}
+            text={`해피워크에서 ${admin.companyName} 관리자로 가입해 주세요.\n회사 코드: ${fmtJoinCode(code)}`}
+            path={`/start?tab=join&code=${code}`}
+          />
+        </div>
       )}
 
       <ul className="divide-y divide-line">

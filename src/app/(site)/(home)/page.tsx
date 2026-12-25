@@ -1017,7 +1017,15 @@ export default async function HomePage(props: PageProps<'/'>) {
           {/* 지원할 수 있는 공고가 없고 끝난 공고만 남음 (회사 공고 모음은 위 카드가 이미 '모집 중인 공고가 없어요'라고 말함) */}
           {live.length === 0 && !company && (
             <div className="space-y-2">
-              <p className="rounded-2xl bg-white px-4 py-3 text-sm text-sub ring-1 ring-line" data-no-live>
+              {/* ✏️ 정기 개선 2026-12-25 10:35: 앞에 달력 아이콘 동그라미 + 0.25초 올라옴 (움직임 줄이기면 없음) — 글은 그대로
+                  예전: <p className="rounded-2xl bg-white px-4 py-3 text-sm text-sub ring-1 ring-line" data-no-live>지금 지원할 수 있는 공고가 없어요</p> */}
+              <p
+                className="flex animate-[rise_0.25s_ease-out_both] items-center gap-2.5 rounded-2xl bg-white px-4 py-3 text-sm text-sub ring-1 ring-line motion-reduce:animate-none"
+                data-no-live
+              >
+                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-bg text-mute" data-no-live-icon>
+                  <Icon name="calendar" />
+                </span>
                 지금 지원할 수 있는 공고가 없어요
               </p>
               {/* 오늘 공고가 모두 끝났을 때도 (공고가 아예 없을 때처럼) 알림을 안 켠 회원에게 바로 켜는 카드 — 그냥 나가지 않게 (켰으면 안 보임) */}
