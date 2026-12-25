@@ -4,6 +4,7 @@ import SlotBar from '@/components/SlotBar'
 import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
 import Link from 'next/link'
+import NowNeedle from '@/components/NowNeedle' // ✏️ 정기 개선 2026-12-25 02:35: 하루 시간 띠 '지금' 바늘 (새로 추가)
 import HashFocus from '@/components/HashFocus'
 import { WorkerIdentityForm } from '@/components/AuthForms'
 import { notFound } from 'next/navigation'
@@ -171,7 +172,8 @@ function changeMarks(n: Notice, job: Job): Record<string, ChangeMark> {
 // ✏️ 정기 개선 2026-12-09 21:35: 일정 칸 아래 '하루 시간 띠' (새로 더함 · 예전엔 글자 '09:00 ~ 18:00'만)
 //   · 0~24시 띠에 근무 시간을 파랑으로 · 밤 시간(22~06시)은 띠 바탕을 살짝 어둡게, 그 시간에 걸친 근무는 남색으로
 //   · 밤 시간에 걸치면 아래에 '🌙 밤 시간(22~06시) n시간 포함' · 막대는 0.25초 늘어남 (움직임 줄이기면 바로) · 다음날 끝나는 근무는 두 토막
-function DayBar({ start, end }: { start: string; end: string }) {
+// ✏️ 정기 개선 2026-12-25 02:35: from·to 더함 — 행사가 오늘 열리면 띠 위에 '지금' 바늘(NowNeedle) (예전: function DayBar({ start, end }: { start: string; end: string }) · 띠 모양은 그대로)
+function DayBar({ start, end, from, to }: { start: string; end: string; from?: string; to?: string }) {
   const min = (t: string) => {
     const [h, m] = t.split(':').map(Number)
     return (h || 0) * 60 + (m || 0)
@@ -188,6 +190,8 @@ function DayBar({ start, end }: { start: string; end: string }) {
   const pct = (v: number) => `${(v / 1440) * 100}%`
   return (
     <span className="mt-2 block max-w-60" data-day-bar>
+      {/* ✏️ 정기 개선 2026-12-25 02:35: 띠를 바깥 칸(relative)으로 한 번 감쌈 — 바늘이 띠 위아래로 조금 나와도 잘리지 않게 (예전: 바로 아래 띠만 · 띠 자체는 그대로) */}
+      <span className="relative block">
       <span className="relative block h-2 overflow-hidden rounded-full bg-line/70" aria-hidden>
         {nights.map(([a, b]) => (
           <span key={a} className="absolute inset-y-0 bg-ink/10" style={{ left: pct(a), width: pct(b - a) }} />
@@ -208,6 +212,8 @@ function DayBar({ start, end }: { start: string; end: string }) {
             data-day-night-seg
           />
         ))}
+      </span>
+      {from && to && <NowNeedle from={from} to={to} />}
       </span>
       <span className="mt-0.5 flex justify-between text-[10px] leading-none text-mute tabular-nums" aria-hidden>
         <span>0시</span>
@@ -779,7 +785,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             {'\n'}
             {scheduleText(job)}
             {/* ✏️ 정기 개선 2026-12-09 21:35: 하루 시간 띠 (위 DayBar) */}
-            <DayBar start={job.start_time} end={job.end_time} />
+            {/* ✏️ 정기 개선 2026-12-25 02:35: from·to 더함 (오늘 열리는 행사면 '지금' 바늘 · 예전: <DayBar start={job.start_time} end={job.end_time} />) */}
+            <DayBar start={job.start_time} end={job.end_time} from={job.start_date} to={job.end_date} />
           </Row>
           {(job.location_name || job.address) && (
             <Row k="장소" mark={marks['장소']}>
