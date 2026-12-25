@@ -2312,7 +2312,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             </Link>
           </Empty>
         ) : (
-          <div className="stagger grid gap-3 md:grid-cols-2">
+          // ✏️ 정기 개선 2026-12-24 21:35: grid-cols-1 더함 — 320px 폰에서 근무 시간 막대 글자(☕ 휴게 · 종료까지)가 칸을 333px로 넓혀 화면이 옆으로 밀리던 것 막기 (예전: className="stagger grid gap-3 md:grid-cols-2")
+          <div className="stagger grid grid-cols-1 gap-3 md:grid-cols-2">
             {todayJobs.map((j) => (
               <div key={j.id} id={`today-${j.id}`} className="card scroll-mt-24 space-y-3" data-today-job data-target-ring>
                 <Link href={`/admin/jobs/${j.id}?tab=att&date=${today}`} className="block transition active:scale-[0.99]">
@@ -2676,7 +2677,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             </Empty>
           </div>
         )}
-        <div className="stagger grid gap-3 md:grid-cols-2" data-dash-active>
+        {/* ✏️ 정기 개선 2026-12-24 21:35: grid-cols-1 더함 — 좁은 폰에서 긴 글자가 칸을 넓히지 않게 (예전: className="stagger grid gap-3 md:grid-cols-2") */}
+        <div className="stagger grid grid-cols-1 gap-3 md:grid-cols-2" data-dash-active>
           {activeJobs.map((j) => {
             // 남은 날이 모두 확정으로 다 참 → 막대 초록 · 모집 중인데 대기자가 남으면 '✓ 다 참 · 대기 n명' (공고 목록과 같은 기준 · 정기 개선 2026-11-25 17:35)
             const full = fullAhead(j, today)

@@ -32,6 +32,7 @@ import CompanyMark from '@/components/CompanyMark'
 import type { MemberType } from '@/lib/types'
 import { accountAskers, askersText, unpaidCompanies } from '@/lib/accountAsk' // ✏️ 정기 개선 2026-12-04 22:36: unpaidCompanies 추가
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-04 22:36: 계좌 변경 한 줄에 부르는 이름만
+import ProfileJump from '@/components/ProfileJump' // ✏️ 정기 개선 2026-12-24 21:35: '바로 가기' 칩 (새로 추가)
 
 export const metadata: Metadata = { title: '내 정보' }
 
@@ -176,6 +177,17 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
         { key: 'careers', label: type === 'expert' ? '참여한 행사' : '행사 경력', done: Array.isArray(me.careers) && me.careers.length > 0, href: '#careers', why: careerWhy }, // ✏️ 정기 개선 2026-12-18 10:35: why (예전: '확정될 때 참고해요')
       ]
   const doneN = checks.filter((c) => c.done).length
+  // ✏️ 정기 개선 2026-12-24 21:35: '바로 가기' 칩 (새로 추가) — 맨 아래 설정 칸(알림·글자·화면·비밀번호)과 이미 채운 칸(계좌·전문 정보·경력).
+  //   아직 빈 칸은 위 '정보 채우기'가 그 칸으로 데려가서 칩에서 뺌 (같은 길을 두 번 안 보이게)
+  const filled = (k: string) => checks.find((c) => c.key === k)?.done !== false
+  const jump = [
+    ...(filled('account') ? [{ id: 'account', label: '계좌·연락처', icon: '💳' }] : []),
+    ...(type !== 'worker' && filled('specialty') && filled('intro') ? [{ id: 'pro', label: vendor ? '업체 정보' : '전문 정보', icon: '🎛️' }] : []),
+    ...(!vendor && filled('careers') ? [{ id: 'careers', label: type === 'expert' ? '참여한 행사' : '경력', icon: '📝' }] : []),
+    { id: 'push', label: '알림', icon: '🔔' },
+    { id: 'display', label: '글자·화면', icon: '가' },
+    { id: 'pin', label: '비밀번호', icon: '🔒' },
+  ]
   // ✏️ 정기 개선 2026-12-07 08:35: 방금 채운 항목 알림에 넘길 값 (항목 이름만 · 값은 넘기지 않음)
   const donePop = {
     userId: user.id,
@@ -202,6 +214,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
         {/* 아래 탭 이름과 같게 (전문가는 '내 일') */}
         {vendor ? '← 홈' : type === 'expert' ? '← 내 일' : '← 내 근무'}
       </Link>
+      {/* ✏️ 정기 개선 2026-12-24 21:35: '바로 가기' 칩 줄 (새로 추가) — 누르면 그 칸으로 내려가 테두리가 짧게 한 번 */}
+      <ProfileJump items={jump} />
       {doneN < checks.length && (
         <section className="card space-y-3 ring-brand-100">
           <div className="flex items-center justify-between gap-2">
@@ -256,7 +270,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
           </p>
         </div>
       ) : (
-        <div id="photo" className="card scroll-mt-20 space-y-3 bg-[radial-gradient(120%_90%_at_0%_0%,color-mix(in_oklab,var(--color-brand-500)_12%,white),white_65%)]" data-profile-hero>
+        // ✏️ 정기 개선 2026-12-24 21:35: data-target-land 추가 ('정보 채우기'의 '얼굴 사진'으로 내려오면 테두리가 짧게 한 번 · 예전: 없음)
+        <div id="photo" className="card scroll-mt-20 space-y-3 bg-[radial-gradient(120%_90%_at_0%_0%,color-mix(in_oklab,var(--color-brand-500)_12%,white),white_65%)]" data-profile-hero data-target-land>
           <PhotoUpload userId={user.id} name={me.name} photoAt={me.photo_at}>
             <h1 className="text-xl font-extrabold">{me.name}</h1>
             {/* 번호 두 줄 (한 줄에 이어 쓰면 휴대폰에서 '·'만 줄 끝에 남아 꺾임) */}
@@ -325,7 +340,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
         </section>
       )}
       {type !== 'worker' && (
-        <div id="pro" className="scroll-mt-20">
+        // ✏️ 정기 개선 2026-12-24 21:35: rounded-[22px] · data-target-land 추가 (바로 가기로 내려오면 카드 모양대로 테두리 한 번 · 예전: className="scroll-mt-20")
+        <div id="pro" className="scroll-mt-20 rounded-[22px]" data-target-land>
           <ProInfoForm
             vendor={vendor}
             initial={{
@@ -338,7 +354,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
           />
         </div>
       )}
-      <div id="account" className="scroll-mt-20">
+      {/* ✏️ 정기 개선 2026-12-24 21:35: rounded-[22px] · data-target-land 추가 (예전: className="scroll-mt-20") */}
+      <div id="account" className="scroll-mt-20 rounded-[22px]" data-target-land>
       <ProfileForm
         initial={{
           address: me.address ?? '',
@@ -360,20 +377,26 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
       />
       </div>
       {!vendor && (
-        <div id="careers" className="scroll-mt-20">
+        // ✏️ 정기 개선 2026-12-24 21:35: rounded-[22px] · data-target-land 추가 (예전: className="scroll-mt-20")
+        <div id="careers" className="scroll-mt-20 rounded-[22px]" data-target-land>
           {/* ✏️ 정기 개선 2026-12-18 10:35: suggest 넘김 (예전: <CareerForm initial={(me.careers as Career[] | null) ?? []} />) */}
           <CareerForm initial={(me.careers as Career[] | null) ?? []} suggest={worked} />
         </div>
       )}
-      <div id="push" className="card scroll-mt-20 space-y-3 p-4" data-push-settings>
+      {/* ✏️ 정기 개선 2026-12-24 21:35: data-target-land 추가 (예전: 없음) */}
+      <div id="push" className="card scroll-mt-20 space-y-3 p-4" data-push-settings data-target-land>
         <PushToggle publicKey={pushPublicKey()} />
         <PushLevel initial={await myPushLevel()} />
       </div>
-      <div className="card divide-y divide-line p-0 [&>*]:p-4">
+      {/* ✏️ 정기 개선 2026-12-24 21:35: id="display" · scroll-mt-20 · data-target-land 추가 (바로 가기 '글자·화면' · 예전: <div className="card divide-y divide-line p-0 [&>*]:p-4">) */}
+      <div id="display" className="card scroll-mt-20 divide-y divide-line p-0 [&>*]:p-4" data-target-land>
         <TextSizeToggle />
         <ThemeToggle />
       </div>
-      <PinForm />
+      {/* ✏️ 정기 개선 2026-12-24 21:35: 바로 가기 '비밀번호'가 내려올 자리로 감쌈 (예전: <PinForm /> 그대로 · 접힌 칸은 OpenOnHash가 펼침) */}
+      <div id="pin" className="scroll-mt-20 rounded-[22px]" data-target-land>
+        <PinForm />
+      </div>
       <WithdrawForm />
     </div>
   )
