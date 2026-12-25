@@ -7,17 +7,32 @@
 import { useState } from 'react'
 import { TRAIT_MAX, TRAIT_SKILL_MAX, TRAITS, type PickedTrait, type TraitKey } from '@/lib/traits'
 
-export default function TraitPicker({ initial }: { initial: PickedTrait[] }) {
+// ✏️ 정기 개선 2026-12-25 20:35: recent — 이 회사 지난 공고의 '일 특징' 묶음 (새 공고에서만 넘어옴 · 없으면 줄 자체가 없음) · 예전: ({ initial }: { initial: PickedTrait[] })
+export default function TraitPicker({ initial, recent = [] }: { initial: PickedTrait[]; recent?: { keys: TraitKey[]; detail: string; title: string }[] }) {
   const [picked, setPicked] = useState<TraitKey[]>(() => initial.map((t) => t.key))
   const [skill, setSkill] = useState(() => initial.find((t) => t.key === 'skill')?.detail ?? '')
+  // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): '최근' 묶음을 누른 횟수 (누를 때마다 'n/5'가 0.25초 톡 · 처음 열 때는 안 움직임)
+  const [applied, setApplied] = useState(0)
   const full = picked.length >= TRAIT_MAX
   const toggle = (k: TraitKey) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : p.length >= TRAIT_MAX ? p : [...p, k]))
+  // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): 묶음 한 번에 켜기 (고른 것은 그 묶음으로 바뀜 · 목록에 있는 키만 · 5개까지 · 기술 분야도 같이)
+  const sameSet = (keys: TraitKey[]) => keys.length === picked.length && keys.every((k) => picked.includes(k))
+  const applySet = (r: { keys: TraitKey[]; detail: string }) => {
+    setPicked(TRAITS.filter((t) => r.keys.includes(t.key)).slice(0, TRAIT_MAX).map((t) => t.key))
+    if (r.keys.includes('skill')) setSkill(r.detail.slice(0, TRAIT_SKILL_MAX))
+    setApplied((n) => n + 1)
+  }
 
   return (
     <div data-traits={picked.join(' ')}>
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
         <span className="text-sm font-semibold text-sub">일 특징</span>
-        <span className={`text-xs tabular-nums ${full ? 'font-semibold text-brand-700' : 'text-mute'}`} data-traits-count>
+        {/* ✏️ 정기 개선 2026-12-25 20:35: '최근' 묶음을 누르면 0.25초 톡 (key로 다시 그림 · 움직임 줄이기면 없음) · 예전: className={`text-xs tabular-nums …`} */}
+        <span
+          key={applied}
+          className={`inline-block text-xs tabular-nums ${full ? 'font-semibold text-brand-700' : 'text-mute'} ${applied ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+          data-traits-count
+        >
           {picked.length}/{TRAIT_MAX}
         </span>
       </div>
@@ -49,6 +64,42 @@ export default function TraitPicker({ initial }: { initial: PickedTrait[] }) {
           )
         })}
       </div>
+      {/* ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): '최근' — 이 회사 지난 공고에 고른 특징 묶음 (눌러서 한 번에 · 지금 고른 것과 같으면 ✓ · 2개까지 보이면 3개째부터 '외 n') */}
+      {recent.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" data-recent="traits">
+          <span className="shrink-0 text-xs font-semibold text-mute">최근</span>
+          {recent.map((r) => {
+            const list = TRAITS.filter((t) => r.keys.includes(t.key))
+            const on = sameSet(list.map((t) => t.key))
+            return (
+              <button
+                key={`${r.keys.join(',')}|${r.detail}`}
+                type="button"
+                aria-pressed={on}
+                title={r.title ? `‘${r.title}’ 공고에 고른 특징` : '지난 공고에 고른 특징'}
+                data-recent-traits={list.map((t) => t.key).join(' ')}
+                onClick={() => applySet(r)}
+                className={`max-w-full truncate rounded-full border px-3 py-1.5 text-[13px] font-semibold transition active:scale-95 motion-reduce:transition-none ${
+                  on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line text-sub hover:border-brand-500 hover:text-brand-700'
+                }`}
+              >
+                {on && (
+                  <>
+                    <span className="inline-block animate-pop [animation-duration:200ms] motion-reduce:animate-none" data-recent-check>
+                      ✓
+                    </span>{' '}
+                  </>
+                )}
+                {list
+                  .slice(0, 2)
+                  .map((t) => `${t.emoji} ${t.label}`)
+                  .join(' · ')}
+                {list.length > 2 && <span className="font-medium text-mute"> 외 {list.length - 2}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
       {picked.includes('skill') && (
         <label className="mt-2 flex animate-slide-down items-center gap-2 [animation-duration:250ms] motion-reduce:animate-none" data-trait-skill-box>
           <span className="shrink-0 text-xs font-semibold text-sub">🔧 어떤 기술?</span>

@@ -807,7 +807,8 @@ export default function JobForm({
           </datalist>
         </Field>
         {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): '일 특징' 칩 — 업무내용 바로 아래 (지원자가 어떤 일인지 한눈에) */}
-        <TraitPicker initial={splitTraits(job?.conditions).traits} />
+        {/* ✏️ 정기 개선 2026-12-25 20:35: 새 공고에서만 '최근' 특징 묶음 (이 회사 지난 공고 · 수정 화면은 그대로) · 예전: <TraitPicker initial={…} /> */}
+        <TraitPicker initial={splitTraits(job?.conditions).traits} recent={job ? [] : (recent?.traitSets ?? [])} />
         <Field label="상세 설명">
           <textarea name="description" rows={4} className="input" defaultValue={job?.description ?? ''} placeholder="근무자에게 알릴 내용 (식사 제공, 우천 시 안내 등)" />
         </Field>

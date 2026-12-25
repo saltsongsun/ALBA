@@ -54,6 +54,8 @@ import { AckButton, AckMark, ChangeRows, payShort, type Notice } from '@/compone
 import { parseChanges, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-10 18:35: parseChanges 추가 (예전: signalOf, WAIT_HEAD)
 import WaitNoteLine from '@/components/WaitNoteLine'
 import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩
+import { traitKeysOf, type TraitKey } from '@/lib/traits' // ✏️ 정기 개선 2026-12-25 20:35: 같은 특징의 다른 공고 수 (새로 추가)
+import type { JobCondition } from '@/lib/types' // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가)
 import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187): 한 행사 역할별 공고
 import { eventRoles } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { ApplyRoleExtras, RolePicker } from '@/components/RolePicker' // ✏️ 사용자 요청 2026-12-22 (#187)
@@ -237,6 +239,24 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const [job, user] = await Promise.all([load(id), getUser()])
   if (!job || job.status === 'draft') notFound()
 
+  // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): '일 특징'마다 같은 특징의 다른 공고 수 — 홈 목록과 같은 기준 (근무자 공고 · 모집 중/마감 · 안 끝난 것 · 이 공고 빼고)
+  //   공고 글은 안 넘기고 특징 수만 셈 · 못 읽으면 줄이 없음
+  const traitKeysHere = job.audience === 'worker' ? splitTraits(job.conditions).traits.map((t) => t.key) : []
+  const traitMoreP: Promise<Partial<Record<TraitKey, number>>> = traitKeysHere.length
+    ? Promise.resolve(
+        db().from('jobs').select('id, conditions').eq('audience', 'worker').in('status', ['open', 'closed']).gte('end_date', kstDate()).neq('id', job.id).limit(500),
+      ).then(
+        (r) => {
+          const n: Partial<Record<TraitKey, number>> = {}
+          for (const j of (r.data ?? []) as { conditions: JobCondition[] | null }[]) {
+            const ks = traitKeysOf(j.conditions)
+            for (const k of traitKeysHere) if (ks.has(k)) n[k] = (n[k] ?? 0) + 1
+          }
+          return n
+        },
+        () => ({}),
+      )
+    : Promise.resolve({})
   // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 같은 행사의 다른 역할 공고 (같은 회사 · 모집 중/마감만 · 임시·취소 안 보임)
   const rolesP = siblingJobs(job).then((sibs) => eventRoles(job, sibs.filter((r) => ['open', 'closed'].includes(r.status))))
   // 날짜가 가까운 다른 모집 공고 3개 (공고 종류만 알면 되니 아래와 함께 읽음)
@@ -386,6 +406,7 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
       : null,
   ])
   const eventRoleJobs = await rolesP // ✏️ 사용자 요청 2026-12-22 (#187 · 새 줄)
+  const traitMore = await traitMoreP // ✏️ 정기 개선 2026-12-25 20:35 (새 줄): 같은 특징의 다른 공고 수
   const lastChange = jobNotes.change
   // ✏️ 정기 개선 2026-12-10 18:35: 맨 위 '일정이 바뀌었어요' 알림과 같은 조건일 때만 아래 칸에 '바뀜' 표시 (새 줄 · 예전: 없음)
   const marks =
@@ -879,6 +900,30 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                     </li>
                   ))}
                 </ul>
+                {/* ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): 같은 특징의 다른 공고 → 홈에서 그 특징으로 거른 목록 (/?trait=…#jobs)
+                    다른 공고가 있는 특징만 · 펼칠 때 칩이 차례로 톡 (0.2초 · 움직임 줄이기면 없음) */}
+                {jobTraits.some((t) => (traitMore[t.key] ?? 0) > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5" data-job-traits-similar>
+                    <span className="text-xs font-semibold text-mute">같은 특징의 다른 공고</span>
+                    {jobTraits
+                      .filter((t) => (traitMore[t.key] ?? 0) > 0)
+                      .map((t, i) => (
+                        <Link
+                          key={t.key}
+                          href={`/?trait=${t.key}#jobs`}
+                          data-trait-similar={t.key}
+                          className="tap inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-brand-700 ring-1 ring-brand-100 transition-colors duration-150 hover:bg-brand-50 motion-safe:group-open/tr:animate-pop motion-safe:group-open/tr:[animation-duration:200ms]"
+                          style={{ animationDelay: `${i * 40}ms` }}
+                        >
+                          <span aria-hidden>{t.emoji}</span>
+                          {t.label} <span className="tabular-nums">{traitMore[t.key]}개</span>
+                          <span aria-hidden className="text-brand-500">
+                            ›
+                          </span>
+                        </Link>
+                      ))}
+                  </div>
+                )}
               </details>
             </Row>
           )}

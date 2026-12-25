@@ -1,5 +1,6 @@
 import type { Job, JobCondition } from './types'
 import { TRAIT_LABEL } from './traits' // ✏️ 사용자 요청 2026-12-22
+import { splitTraits, type TraitKey } from './traits' // ✏️ 정기 개선 2026-12-25 20:35: 지난 공고 '일 특징' 묶음 (새로 추가)
 
 /** 새 공고 등록에서 한 번에 넣을 수 있는 '최근 값' (이 회사의 지난 공고에서 — 장소·지급일 안내·현장 담당자) */
 export type RecentJobValues = {
@@ -17,6 +18,9 @@ export type RecentJobValues = {
   meetings?: string[]
   dresses?: string[]
   supplyList?: string[]
+  /** ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): 이 회사 지난 공고의 '일 특징' 묶음 (겹치지 않게 최근 2개 · 새 공고에서 눌러서 한 번에 켬)
+   *  keys: 특징 키(목록 순서) · detail: '기술 필요' 분야 · title: 그 공고 제목 (칩 설명용) */
+  traitSets?: { keys: TraitKey[]; detail: string; title: string }[]
 }
 
 type Row = Pick<Job, 'location_name' | 'address' | 'lat' | 'lng' | 'gps_radius_m' | 'pay_day' | 'manager_name' | 'manager_phone'> & {
@@ -31,6 +35,8 @@ type Row = Pick<Job, 'location_name' | 'address' | 'lat' | 'lng' | 'gps_radius_m
   meeting_point?: string | null
   dress_code?: string | null
   supplies?: string | null
+  /** ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): '일 특징' 칩 설명에 쓰는 공고 제목 */
+  title?: string | null
 }
 
 function uniq<T>(list: T[], key: (t: T) => string, max: number): T[] {
@@ -77,5 +83,16 @@ export function recentJobValues(rows: Row[]): RecentJobValues {
     meetings: uniq(jobs.map((j) => t(j.meeting_point)), (s) => s, 2),
     dresses: uniq(jobs.map((j) => t(j.dress_code)), (s) => s, 2),
     supplyList: uniq(jobs.map((j) => t(j.supplies)), (s) => s, 2),
+    // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): 최근 공고부터 '일 특징' 묶음이 다른 것 2개 (특징이 없는 공고는 건너뜀 · 같은 키·분야면 한 번만)
+    traitSets: uniq(
+      jobs
+        .map((j) => {
+          const picked = splitTraits(Array.isArray(j.conditions) ? j.conditions : []).traits
+          return { keys: picked.map((p) => p.key), detail: picked.find((p) => p.key === 'skill')?.detail ?? '', title: t(j.title) }
+        })
+        .filter((x) => x.keys.length > 0),
+      (x) => `${x.keys.join(',')}|${x.detail}`,
+      2,
+    ),
   }
 }
