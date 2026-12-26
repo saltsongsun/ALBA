@@ -18,7 +18,8 @@ const VIOLET = 'rgb(106, 63, 232)', BLUE = 'rgb(37, 87, 232)'
 let fails = 0
 const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${x ? '  ' + x : ''}`) }
 const rest = (path, method = 'GET', body) => fetch(`${MD}/rest/v1/${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json())
-const see = (p, t, ms = 8000) => p.getByText(t).first().waitFor({ timeout: ms }).then(() => true, () => false)
+// ✏️ 정기 개선 2026-12-25 06:35: 보이는 글만 찾기 — 공고 종료 시각(18시)이 지나면 홈에 숨겨 둔 '근무 종료' 줄이 먼저 잡혀서 실패했음 (예전: p.getByText(t).first())
+const see = (p, t, ms = 8000) => p.getByText(t).filter({ visible: true }).first().waitFor({ timeout: ms }).then(() => true, () => false)
 const brandOf = (loc) => loc.first().evaluate((el) => getComputedStyle(el).backgroundColor).catch(() => '')
 const errs = []
 ;(async () => {

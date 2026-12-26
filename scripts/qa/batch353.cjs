@@ -111,7 +111,7 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const bulk = sa.locator('[data-bulk-adjust] > summary')
   ok("'여러 명 시간 한 번에 고치기' 연필 선 아이콘", (await bulk.count()) === 0 || (one(await bulk.innerText()) === '여러 명 시간 한 번에 고치기' && (await bulk.locator('svg').count()) === 1))
   const dismiss = sa.locator('[data-att-dismiss]').first()
-  ok("'귀가 조치 (불성실 근무)' 집 선 아이콘", (await dismiss.count()) === 0 || (one(await dismiss.innerText()) === '귀가 조치 (불성실 근무)' && (await dismiss.locator('svg').count()) === 1))
+  ok("'귀가 조치' 버튼 집 선 아이콘", (await dismiss.count()) === 0 || (one(await dismiss.innerText()) === '귀가 조치' && (await dismiss.locator('svg').count()) === 1)) // ✏️ 사용자 요청 2026-12-22 (관리자 버튼 위주): 버튼 글자는 짧게 '귀가 조치' (긴 이름은 펼친 칸 제목·title) — 예전: '귀가 조치 (불성실 근무)'
   const attText = await sa.locator('main').innerText()
   ok('출퇴근 탭에 🕒·✍️·📝·🏠·✏️ 없음', !/[🕒✍📝🏠✏]/u.test(attText))
   ok('출퇴근 탭 360px 옆으로 안 밀림', await noSide(sa))

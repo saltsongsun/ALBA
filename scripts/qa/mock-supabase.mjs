@@ -150,7 +150,8 @@ function filter(rows, params) {
       if (['select', 'order', 'limit', 'offset', 'or', 'columns'].includes(k) || k.includes('.')) continue
       // ilike: 대소문자 구분 없이 (%·*는 아무 글자). 값이 없으면 안 맞음 (별명 중복 확인)
       if (v.startsWith('ilike.')) {
-        const re = new RegExp('^' + v.slice(6).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[%*]/g, '.*') + '$', 'i')
+        // ✏️ 정기 개선 2026-12-23 11:35: 's' 더함 — 진짜 DB(ILIKE)처럼 %가 줄바꿈도 건넘 (예: '✅ 역할 바꿈%'로 두 줄 글 찾기) · 예전: 'i'만
+        const re = new RegExp('^' + v.slice(6).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[%*]/g, '.*') + '$', 'is')
         if (!re.test(String(r[k] ?? ''))) return false
         continue
       }

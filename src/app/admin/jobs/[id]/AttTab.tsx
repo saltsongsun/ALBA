@@ -19,6 +19,7 @@ import RollCall from '@/components/RollCall'
 import ShiftChange from '@/components/ShiftChange'
 import { ConfirmSubmit, CopyButton, SubmitButton } from '@/components/ui'
 import { allPages, db, must } from '@/lib/db'
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-23 20:35: 다른 회사 짧은 이름 (예전: 없음)
 import { phoneFmt, smsHead, won } from '@/lib/format'
 // ✏️ 정기 개선 2026-12-10 00:35: estimateDay 더함 (이날 근무 시간의 밤 시간·7시간 넘는지 · 만 18세 미만 안내) · 예전: calcDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver만
 import { calcDay, estimateDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver } from '@/lib/pay'
@@ -40,11 +41,24 @@ import { raiseOvertime } from '@/app/actions/admin' // ✏️ 사용자 요청 2
 import { approveArrivalAll } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-15 09:35: 출근 요청 n명 모두 처리 (새로 추가)
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 06:35: 출근 확인 요청 때 잡힌 거리 판단 (새로 추가)
 import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
+import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 00:35: 서명 요청 보낸 때 (새로 추가)
+import { remindSignOne } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-26 00:35: '서명 안 함' 한 명 알림 (새로 추가)
 import { fixTime } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 12:35: 정정·시간 인정 요청대로 고치면 근무가 얼마나 바뀌는지 (새로 추가)
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
 // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 관리자 사유 칸 이름 (새로 추가 · 예전: 아파서·다쳐서 둘만 안에 적혀 있었음)
 const reasonLabel = (r: SickReason) => (r === '다쳐서' ? '🩹 다쳐서' : r === '개인 사정으로' ? '🙏 개인 사정' : '🤒 아파서')
+// ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식 · 상황별로 버튼을 잘 정리" (새로 추가): 사람 카드 아래 '상황별 버튼' 줄의 모양
+//   ACT_BTN = 접기 제목(summary)을 한 줄 버튼으로 (칸 위쪽 줄에 나란히 · 누른 버튼은 진하게 채움 · 0.15초 색 바뀜 · 움직임 줄이기면 끔)
+//   ACT_PANEL = 펼친 칸은 버튼 색과 같은 옅은 상자 · ACT_TONE = 버튼별 색 (기록 = 검정 · 아파서 = 하늘 · 귀가 조치 = 빨강)
+const ACT_BTN =
+  'absolute top-3 flex h-10 cursor-pointer items-center justify-center gap-1 rounded-xl px-1 text-[13px] font-bold whitespace-nowrap ring-1 transition-[background-color,color,box-shadow,transform] duration-150 select-none before:hidden active:scale-[0.97] motion-reduce:transition-none'
+const ACT_PANEL = 'group/act open:rounded-xl open:p-3 open:ring-1'
+const ACT_TONE = {
+  ink: ['bg-white text-ink ring-line group-open/act:bg-ink group-open/act:text-white group-open/act:ring-ink', 'open:bg-white open:ring-line'],
+  sky: ['bg-sky-50 text-sky-800 ring-sky-200 group-open/act:bg-sky-600 group-open/act:text-white group-open/act:ring-sky-600', 'open:bg-sky-50/70 open:ring-sky-100'],
+  rose: ['bg-rose-50 text-rose-700 ring-rose-200 group-open/act:bg-rose-600 group-open/act:text-white group-open/act:ring-rose-600', 'open:bg-rose-50/70 open:ring-rose-100'],
+} as const
 
 export default async function AttTab({
   job,
@@ -66,6 +80,7 @@ export default async function AttTab({
   bulkIn = null,
   company = '',
   reopened = null,
+  sibCos = [], // ✏️ 정기 개선 2026-12-23 20:35: 내가 함께 맡은 다른 회사 (예전: 없음)
 }: {
   job: Job
   apps: AppRow[]
@@ -97,6 +112,8 @@ export default async function AttTab({
   company?: string
   /** ✏️ 사용자 요청 2026-12-12: 방금 '다시 근무 중으로' 되돌린 사람 (그 줄이 잠깐 초록 테두리 · 접힌 줄이면 펼침) */
   reopened?: string | null
+  /** ✏️ 정기 개선 2026-12-23 20:35 (새로 추가): 내가 소속된 다른 회사 (최고 관리자로 둘러보는 회사·지금 회사 빼고) — 오늘 미출근자가 거기서 근무 중인지 */
+  sibCos?: { id: string; name: string }[]
 }) {
   // 근무시간 변경 요청 · 그날 주고받은 메시지(현장 알림·기록 정정)를 한 번에 읽음 (예전: 세 번을 차례로)
   const [changeRows, dayMsgs, unsignedRows] = await Promise.all([
@@ -188,6 +205,36 @@ export default async function AttTab({
   for (const m of dayMsgs) {
     const [head, second = ''] = m.body.split('\n')
     if (m.from_admin && head === OT_REMIND_HEAD && second.startsWith(`${fmtDate(date)} `) && !otRemindAt.has(m.thread_user_id)) otRemindAt.set(m.thread_user_id, m.created_at)
+  }
+  // ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 사람마다 이날부터 받은 마지막 서명 요청 (한 명 '알림' · 서류 탭 '앱 알림' 모두 · 첫 줄 SIGN_NUDGE)
+  //   dayMsgs는 이 회사 · 이 공고 · 최신순 → 처음 만난 것이 마지막
+  const signAskAt = new Map<string, string>()
+  for (const m of dayMsgs) if (m.from_admin && m.body.split('\n')[0] === SIGN_NUDGE && !signAskAt.has(m.thread_user_id)) signAskAt.set(m.thread_user_id, m.created_at)
+  // 서명 안 한 사람 줄의 '알림' 버튼 · 보낸 때 (10분 안에는 버튼 대신 '✓ 방금/n분 전 알림' — 서버도 10분에 한 번만 보냄 · 방금이면 톡 0.25초 · 움직임 줄이기면 없음)
+  const signAsk = (uid: string, cls = '') => {
+    if (!unsigned.has(uid)) return null
+    const at = signAskAt.get(uid)
+    const min = at ? Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60_000)) : null
+    if (at && min !== null && min < 10)
+      return (
+        <span
+          className={`badge bg-emerald-50 text-emerald-700 ${min < 1 ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''} ${cls}`}
+          data-att-sign-asked={min < 1 ? 'now' : 'recent'}
+        >
+          ✓ {min < 1 ? '방금' : `${min}분 전`} 알림
+        </span>
+      )
+    return (
+      <form action={remindSignOne.bind(null, job.id, uid, date)} className={`inline-block ${cls}`} data-att-sign-ask>
+        <SubmitButton
+          className="badge cursor-pointer bg-white text-rose-600 ring-1 ring-rose-200 transition duration-150 active:scale-95"
+          pendingText="보내는 중…"
+          track="서명 한 명 알림"
+        >
+          <Icon name="bell" /> {at ? `다시 알림 · ${kstDate(at) === kstDate() ? kstTime(at) : fmtDate(kstDate(at))}` : '알림'}
+        </SubmitButton>
+      </form>
+    )
   }
   const dayAtts = atts.filter((a) => a.work_date === date)
   // 이날 '시간 인정 요청' (일찍 끝났지만 근로조건대로): 둘 이상이면 위에 '모두 인정' 한 줄 (한 사람씩 누르지 않게 · 지급 전 · 종료 기록 있는 것만)
@@ -300,6 +347,42 @@ export default async function AttTab({
   // ✏️ 사용자 요청 2026-12-12 "확정이 되어있는 근무가 있을때 다른 근무에 투입안되도록":
   // overlapOf — 이날 기록이 이 회사 다른 공고 기록과 시간이 겹치는 사람 (줄에 빨간 '⚠ 겹침 · 공고' → 그 공고 출퇴근 탭 · 지울 기록 고르기 쉽게)
   // busyNow — 출석 체크(오늘)에서 미출근인데 지금 이 회사 다른 공고에서 근무 중인 사람 (카드를 못 고름 · 서버 bulkClockIn도 건너뜀)
+  // ✏️ 정기 개선 2026-12-23 20:35 (새로 추가): 오늘 목록 — 아직 이 공고에 출근 기록이 없는데, 지금 다른 곳에서 근무 중인 사람
+  //   다른 곳 = 이 회사의 다른 공고 · 또는 내가 함께 맡은 다른 회사(소속된 곳만 · 최고 관리자로 둘러보는 회사는 아님)
+  //   보여 주기만 함 (출근 처리·겹침 막기 규칙은 그대로) · 출석 체크 화면의 busyNow(이 회사만 · 카드 막기)와는 따로
+  //   종료를 안 누른 채 남은 옛 기록이 '지금 근무 중'으로 보이지 않게 시작한 지 16시간 안만
+  type LiveElse = { jobId: string; day: string; title: string; at: number; co: { id: string; name: string } | null }
+  const sibMine = sibCos.filter((c) => c.id !== job.company_id)
+  const liveElseP: Promise<Map<string, LiveElse>> =
+    view === 'list' && date === today && absent.length
+      ? Promise.resolve(
+          db()
+            .from('attendance')
+            .select('user_id, job_id, company_id, clock_in, adj_in, clock_out, work_date, job:jobs(title)')
+            .in('user_id', absent)
+            .in('company_id', [job.company_id, ...sibMine.map((c) => c.id)])
+            .is('clock_out', null)
+            .gte('work_date', yesterday)
+            .limit(500),
+        ).then(
+          ({ data }) => {
+            const out = new Map<string, LiveElse>()
+            const now = Date.now()
+            for (const r of (data ?? []) as unknown as { user_id: string; job_id: string; company_id: string; clock_in: string | null; adj_in: string | null; clock_out: string | null; work_date: string; job: { title: string } | null }[]) {
+              const from = r.adj_in ?? r.clock_in
+              if (!from || r.clock_out || r.job_id === job.id || !absent.includes(r.user_id) || r.work_date < yesterday) continue
+              const at = Date.parse(from)
+              if (!(at <= now + 60_000 && now - at <= 16 * 3_600_000)) continue
+              const co = r.company_id === job.company_id ? null : (sibMine.find((c) => c.id === r.company_id) ?? undefined)
+              if (co === undefined) continue // 이 회사도, 내가 맡은 다른 회사도 아니면 안 보여 줌
+              const prev = out.get(r.user_id)
+              if (!prev || at > prev.at) out.set(r.user_id, { jobId: r.job_id, day: r.work_date, title: r.job?.title ?? '다른 공고', at, co })
+            }
+            return out
+          },
+          () => new Map<string, LiveElse>(),
+        )
+      : Promise.resolve(new Map<string, LiveElse>())
   const [overlapOf, busyNow] = await Promise.all([
     attendanceClashes(
       job.id,
@@ -310,6 +393,9 @@ export default async function AttTab({
       ? attendanceClashes(job.id, absent.map((u) => ({ userId: u, from: new Date(), to: null })), job.company_id).catch(() => new Map<string, AttClash>())
       : Promise.resolve(new Map<string, AttClash>()),
   ])
+  const liveElse = await liveElseP // ✏️ 정기 개선 2026-12-23 20:35: 위 두 조회와 함께 이미 출발해 있음 (예전: 없음)
+  // 줄에 붙는 짧은 글 ('어제'는 밤샘 근무일 때만)
+  const liveWhen = (l: LiveElse) => `${kstDate(new Date(l.at)) === today ? '' : '어제 '}${kstTime(new Date(l.at).toISOString())}~`
   // ✏️ 정기 개선 2026-12-10 00:35: 이날 명단 중 만 18세 미만 (그날 생년월일 기준 · 이 공고 명단에 있는 사람만)
   //   이날 실제 근무 시간(동의받은 변경·퇴근 연장 포함 = dayShift)으로 밤 10시~아침 6시가 들어가는지 · 하루 7시간 넘는지 (근로기준법 제69·70조 · 지원자 탭 '연소자' 칩과 같은 기준)
   //   오늘(밤샘이면 어제 날짜) 밤 9시 30분~아침 6시에 아직 근무 중인 사람이 있으면 빨간 줄로 한 번 더
@@ -899,8 +985,27 @@ export default async function AttTab({
           const shortEnd = a?.clock_out ? scheduledEnd(shiftOf(job, a), a.work_date).getTime() : 0
           const shortMin = a?.clock_out && !sickOf(a.note) && !a.note?.startsWith(DISMISS_NOTE) ? Math.round((shortEnd - Date.parse(a.adj_out ?? a.clock_out)) / 60_000) : 0
           const shortFix = !!a && shortMin > 60 && !a.adj_out && !a.paid
+          // ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 예정 시작보다 1시간 넘게 늦게 누른 근무 시작 — 정산 탭 '늦게 시작한 근무'와 같은 기준 (그 기록의 예정 시작 · 동의한 변경)
+          //   lateMin = 근무 시작을 누른 시각 − 예정 시작 (아래 '지각 n' 배지와 같은 계산) · lateFix = 60분 넘게 · 출근을 아직 안 고침 · 지급 전 · 긴급 QR 합류가 아님
+          //   → '지각 n' 배지를 누르면 기록 칸이 열리고 안내 한 줄 · 금액 계산은 그대로 (시작 뒤만 들어감)
+          const lateStart = a ? kstAt(a.work_date, shiftOf(job, a).start_time).getTime() : 0
+          const lateMin = a ? Math.round((Date.parse(a.clock_in) - lateStart) / 60_000) : 0
+          const lateFix = !!a && lateMin > 60 && !a.adj_in && !a.paid && appOf.get(uid)?.admin_memo !== EMERGENCY_MEMO
           const late = !a ? lateOf.get(uid) : undefined
           const ask = !a ? arriveOf.get(uid) : undefined
+          // ✏️ 사용자 요청 2026-12-22 (새로 추가): 이 사람 카드에 보일 '상황별 버튼' — 아래 칸들이 나오는 조건과 똑같이 고름 (보이는 칸·조건은 그대로)
+          //   근무 중: 기록 수정 · 먼저 귀가 · 귀가 조치 / 끝남: 기록 보기 · 수정 / 출근 전: 출퇴근 등록(그날부터) · 못 와요
+          //   actAt = 버튼 줄에서 몇 번째 칸인지 (칸 너비를 똑같이 나눔 · 사이 6px)
+          const actKeys = [
+            a ? 'rec' : date > today ? '' : 'add',
+            a && !a.clock_out ? 'sick' : '',
+            a && !a.clock_out ? 'dismiss' : '',
+            !a && appOf.get(uid) && job.status !== 'cancelled' && job.status !== 'draft' ? 'sickday' : '',
+          ].filter(Boolean)
+          const actAt = (k: string) => ({
+            left: `calc((100% + 6px) * ${actKeys.indexOf(k)} / ${actKeys.length})`,
+            width: `calc((100% - ${6 * (actKeys.length - 1)}px) / ${actKeys.length})`,
+          })
           const status = !a
             ? ask
               ? { label: '출근 요청', cls: 'bg-brand-600 text-white' }
@@ -957,6 +1062,8 @@ export default async function AttTab({
                           <Icon name="pen" /> 서명 안 함
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): '서명 안 함' 옆 '알림' — 이 사람에게만 서명 요청 (10분 안에 보냈으면 '✓ 방금 알림') */}
+                      {signAsk(uid, 'mt-1 ml-1')}
                       {/* ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 배지 (이날 근무에 제한이 걸리면 빨강, 아니면 노랑 · 위 '만 18세 미만' 칸과 같은 기준) — 예전: 없음 */}
                       {minorAge(uid) !== null && (
                         <span className={`badge mt-1 ml-1 ${minorLimits.length ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`} data-att-minor-badge>
@@ -969,6 +1076,30 @@ export default async function AttTab({
                 )
                 const rest = (
                   <>
+                  {/* ✏️ 정기 개선 2026-12-23 20:35 (새로 추가): 오늘 아직 출근 기록이 없는데 지금 다른 곳에서 근무 중인 사람 — 카드 폭 전체 한 칸
+                      (첫 줄 = 공고·회사 이름 크게, 둘째 줄 = 이 회사 다른 공고/다른 회사 · 지금 근무 중 · 시작 시각)
+                      이 회사 다른 공고면 눌러서 그 공고 출퇴근 줄로, 내 다른 회사면 보여 주기만 · 0.25초 톡 · 움직임 줄이기면 없음 */}
+                  {!a && liveElse.has(uid) && (() => {
+                    const l = liveElse.get(uid)!
+                    const cls = 'mt-2.5 flex items-center gap-2.5 rounded-xl bg-sky-50 px-3 py-2 text-sky-900 animate-pop [animation-duration:250ms] motion-reduce:animate-none'
+                    const body = (
+                      <>
+                        <span aria-hidden className="shrink-0 text-base">🏃</span>
+                        <span className="min-w-0 flex-1 leading-tight">
+                          <b className="block truncate text-sm" data-live-name>{l.co ? companyParts(l.co.name).core : `‘${l.title}’`}</b>
+                          <span className="block truncate text-xs text-sky-700 tabular-nums" data-live-sub>{l.co ? '다른 회사' : '이 회사 다른 공고'} · 지금 근무 중 · {liveWhen(l)}</span>
+                        </span>
+                        {!l.co && <span className="shrink-0 text-xs font-semibold text-sky-700">보기 ›</span>}
+                      </>
+                    )
+                    return l.co ? (
+                      <div className={cls} title={`지금 ${l.co.name}에서 근무 중 · ${liveWhen(l)}`} data-att-live-else="sib">{body}</div>
+                    ) : (
+                      <Link href={`/admin/jobs/${l.jobId}?tab=att&date=${l.day}#att-${uid}`} className={`${cls} transition active:scale-[0.98]`} title={`지금 ‘${l.title}’에서 근무 중 · ${liveWhen(l)}`} data-att-live-else="same">
+                        {body}
+                      </Link>
+                    )
+                  })()}
                   {/* 근무시간 변경 동의 */}
                   {(() => {
                     const c = changeOf.get(uid)
@@ -1106,6 +1237,18 @@ export default async function AttTab({
                       )}
                       {(() => {
                         const diff = (new Date(a.clock_in).getTime() - kstAt(a.work_date, shiftOf(job, a).start_time).getTime()) / 60_000
+                        // ✏️ 정기 개선 2026-12-22 00:35: 1시간 넘게 늦고 아직 안 고친 지급 전 기록(긴급 QR 합류 제외)이면 배지를 눌러 이 사람 기록 칸을 엶 ('· 보기 ›' · 이미 열려 있으면 그냥 배지)
+                        //   예전: if (diff > 5) return <span className="badge bg-rose-50 text-rose-600">지각 {minutesText(Math.round(diff))}</span> (색·글자·조건은 그대로)
+                        if (diff > 5 && lateFix && fix !== uid)
+                          return (
+                            <Link
+                              href={`/admin/jobs/${job.id}?tab=att&date=${date}&fix=${uid}#att-${uid}`}
+                              className="badge bg-rose-50 text-rose-600 transition active:scale-95"
+                              data-att-late={lateMin}
+                            >
+                              지각 {minutesText(Math.round(diff))} · 보기 ›
+                            </Link>
+                          )
                         if (diff > 5) return <span className="badge bg-rose-50 text-rose-600">지각 {minutesText(Math.round(diff))}</span>
                         // ✏️ 정기 개선 2026-11-27 09:36: 시작 전 근무를 급여에 넣는 공고에서 1시간 넘게 일찍 찍힌 출근(아직 안 고침 · 지급 전)은
                         // 배지를 누르면 이 사람 기록 고치기 칸이 열림 ('출근을 HH:MM로 맞추기' 버튼이 있는 곳 · 정산 탭 '일찍 찍힌 출근'과 같은 기준)
@@ -1402,12 +1545,22 @@ export default async function AttTab({
                   {/* ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어" (새로 추가 · 예전: 없음 — 귀가 조치(불성실)만 있었음):
                       근무자가 아파서 앱을 누르기 어렵거나 이미 집에 갔을 때 담당자가 대신 '근무 종료' 기록 (지금 · n분 전 · 직접 고른 시각)
                       · 그 시각까지 일한 시간 급여는 그대로 · 신뢰도에 안 들어감 · 근무자에게 '몸조리 잘 하세요' 안내 · 다쳐서를 고르면 산재 안내 (0.25초 톡 · 움직임 줄이기면 없음) */}
+                  {/* ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식 · 상황별로 버튼을 잘 정리" (새로 추가):
+                      아래 칸들(기록 보기·수정 / 출퇴근 등록 / 먼저 귀가 / 귀가 조치 / 못 와요)의 제목을 위쪽 한 줄 버튼으로 모음 (상황에 맞는 버튼만 · 같은 너비)
+                      누르면 그 칸만 버튼 아래에 펼침 (한 사람 안에서 하나만 열림 · 다시 누르면 닫힘) · 칸 안의 글·버튼·동작은 그대로
+                      예전: 칸마다 위에 줄을 긋고 글자 제목이 세로로 쌓여 있었음 (mt-3 border-t border-line pt-2.5 · 글자만 · 눈에 잘 안 띔) */}
+                  <div className={`relative mt-3 border-t border-line ${actKeys.length ? 'pt-[3.75rem]' : 'pt-2.5'}`} data-att-acts={actKeys.join(' ')}>
                   {a && !a.clock_out && (
-                    <details className="mt-3 border-t border-line pt-2.5" data-att-sick-fold>
-                      <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sick>
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '🤒 먼저 귀가' 버튼 (하늘색) · 펼치면 하늘색 상자 · 맨 위에 예전 제목 한 줄
+                    //   예전: <details className="mt-3 border-t border-line pt-2.5"> · <summary className="tap cursor-pointer text-sm font-semibold text-sky-700">🤒 아프거나 사정이 있어 먼저 귀가</summary>
+                    <details name={`act-${uid}`} className={`${ACT_PANEL} ${ACT_TONE.sky[1]}`} data-att-sick-fold>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.sky[0]}`} style={actAt('sick')} title="아프거나 사정이 있어 먼저 귀가" data-att-sick>
                         {/* ✏️ (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 먼저 귀가 */}
-                        🤒 아프거나 사정이 있어 먼저 귀가
+                        🤒 먼저 귀가
                       </summary>
+                      <p className="text-[13px] font-bold text-sky-900" data-att-act-title>
+                        🤒 아프거나 사정이 있어 먼저 귀가
+                      </p>
                       <form action={sickLeaveByAdmin.bind(null, a.id)} className="group/sick mt-2 space-y-2.5">
                         <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="먼저 귀가한 사유">
                           {SICK_REASONS.map((r, i) => (
@@ -1460,10 +1613,15 @@ export default async function AttTab({
 
                   {/* 불성실 근무자 귀가 조치: 지금 시각으로 종료하고 사유를 남겨 알림 (일한 시간 급여는 지급) */}
                   {a && !a.clock_out && (
-                    <details className="mt-3 border-t border-line pt-2.5">
-                      <summary className="tap cursor-pointer text-sm font-semibold text-rose-600" data-att-dismiss>
-                        <Icon name="home" /> 귀가 조치 (불성실 근무)
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '귀가 조치' 버튼 (빨강 · 집 그림 그대로) · 펼치면 빨간 상자 · 맨 위에 예전 제목 한 줄
+                    //   예전: <details className="mt-3 border-t border-line pt-2.5"> · <summary className="tap cursor-pointer text-sm font-semibold text-rose-600"><Icon name="home" /> 귀가 조치 (불성실 근무)</summary>
+                    <details name={`act-${uid}`} className={`${ACT_PANEL} ${ACT_TONE.rose[1]}`} data-att-dismiss-fold>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.rose[0]}`} style={actAt('dismiss')} title="귀가 조치 (불성실 근무)" data-att-dismiss>
+                        <Icon name="home" /> 귀가 조치
                       </summary>
+                      <p className="text-[13px] font-bold text-rose-800" data-att-act-title>
+                        귀가 조치 (불성실 근무)
+                      </p>
                       <form action={dismissWorker.bind(null, a.id)} className="mt-2 space-y-2.5">
                         <div className="flex flex-wrap gap-1.5">
                           {DISMISS_REASONS.map((r, i) => (
@@ -1497,11 +1655,16 @@ export default async function AttTab({
                     const app = appOf.get(uid)!
                     const later = (app.available_dates?.length ? app.available_dates : dates).filter((d) => d > date).sort()
                     return (
-                      <details className="mt-3 border-t border-line pt-2.5" data-att-sickday-fold={uid}>
-                        <summary className="tap cursor-pointer text-sm font-semibold text-sky-700" data-att-sickday>
+                      // ✏️ 사용자 요청 2026-12-22: 칸 → '🤒 못 와요' 버튼 (하늘색) · 펼치면 하늘색 상자 · 맨 위에 예전 제목 한 줄
+                      //   예전: <details className="mt-3 border-t border-line pt-2.5"> · <summary className="tap cursor-pointer text-sm font-semibold text-sky-700">🤒 아프거나 사정이 있어 못 와요</summary>
+                      <details name={`act-${uid}`} className={`${ACT_PANEL} ${ACT_TONE.sky[1]}`} data-att-sickday-fold={uid}>
+                        <summary className={`${ACT_BTN} ${ACT_TONE.sky[0]}`} style={actAt('sickday')} title="아프거나 사정이 있어 못 와요" data-att-sickday>
                           {/* ✏️ (3): 개인 사정도 — 예전: 🤒 아파서·다쳐서 못 와요 */}
-                          🤒 아프거나 사정이 있어 못 와요
+                          🤒 못 와요
                         </summary>
+                        <p className="text-[13px] font-bold text-sky-900" data-att-act-title>
+                          🤒 아프거나 사정이 있어 못 와요
+                        </p>
                         <form action={sickDayByAdmin.bind(null, app.id, date)} className="group/sickday mt-2 space-y-2.5">
                           <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="못 오는 사유">
                             {SICK_REASONS.map((r, i) => (
@@ -1543,8 +1706,12 @@ export default async function AttTab({
 
                   {a ? (
                     // 정산 탭의 '✏️ 시간 수정'으로 왔으면 펼친 채로
-                    <details open={fix === uid ? true : undefined} className="mt-3 border-t border-line pt-2.5">
-                      <summary className="cursor-pointer text-sm font-semibold text-sub">기록 보기 · 수정</summary>
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '기록 수정' 버튼 (흰 바탕 검정 글 · 연필 그림 · 버튼이 하나뿐이면 '기록 보기 · 수정' 그대로) · 펼치면 흰 상자 · 펼친 채로 오는 조건 그대로
+                    //   예전: <details open={…} className="mt-3 border-t border-line pt-2.5"> · <summary className="cursor-pointer text-sm font-semibold text-sub">기록 보기 · 수정</summary>
+                    <details name={`act-${uid}`} open={fix === uid ? true : undefined} className={`${ACT_PANEL} ${ACT_TONE.ink[1]}`} data-att-rec-fold>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.ink[0]}`} style={actAt('rec')} title="기록 보기 · 수정" data-att-rec>
+                        <Icon name="pen" /> {actKeys.length >= 3 ? '기록 수정' : '기록 보기 · 수정'}
+                      </summary>
                       <div className="mt-2 rounded-xl bg-bg px-3 py-2 text-xs text-sub">
                         앱 기록: 출근 {kstTime(a.clock_in)}
                         {/* ✏️ 정기 개선 2026-12-16 10:35: 거리는 1km부터 'n.nkm'로 짧게 · 많이 먼 쪽은 빨간 굵은 글자 — 예전: ' (현장에서 1234m)' · ' (1234m)' 그대로 회색 */}
@@ -1615,6 +1782,41 @@ export default async function AttTab({
                             </div>
                           )
                         })()}
+                      {/* ✏️ 정기 개선 2026-12-22 00:35 (새로 추가): 예정보다 1시간 넘게 늦게 시작했고 아직 그대로인 기록 (지급 전 · 긴급 QR 합류 제외) — 위 '일찍 끝남' 안내의 짝
+                          막대 = 그날 예정 시간(시작 → 예정 종료) 중 시작을 누른 뒤 몫 (정산 탭 막대와 같은 계산 · 오른쪽에 붙어 0.25초 차오름 · 움직임 줄이기면 없음)
+                          근무자가 출근 시각 정정이나 '시간 인정 요청'을 보냈으면 위 요청 칸이 같은 일을 하니 안 보임 · 출근을 고치거나(보정) 지급하면 사라짐 · 금액 계산은 그대로
+                          정산 탭 '늦게 시작한 근무'에서 왔으면 톡 튀어나옴 (0.25초) */}
+                      {lateFix &&
+                        !fixOf.get(uid)?.full &&
+                        fixOf.get(uid)?.field !== 'in' &&
+                        (() => {
+                          const sh = shiftOf(job, a)
+                          const endAt = scheduledEnd(sh, a.work_date).getTime()
+                          const pct = endAt > lateStart ? Math.max(0, Math.min(100, Math.round(((endAt - Date.parse(a.clock_in)) / (endAt - lateStart)) * 100))) : 0
+                          return (
+                            <div
+                              className={`mt-2 rounded-xl bg-orange-50 px-3 py-2 text-xs text-orange-900 ${fix === uid && fromPay ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                              data-att-late-note={lateMin}
+                            >
+                              <p className="flex items-start gap-1.5">
+                                <Icon name="clock" className="mt-0.5 shrink-0 text-orange-600" />
+                                <span className="min-w-0 break-keep text-pretty">
+                                  <b className="block">예정보다 {minutesText(lateMin)} 늦게 시작했어요</b>
+                                  지금은 시작 뒤만 계산돼요 · 실제와 다르면 아래 출근 칸을 고쳐 주세요
+                                </span>
+                              </p>
+                              <div className="mt-1.5 flex items-center gap-2 tabular-nums" data-att-late-bar={pct}>
+                                <span className="shrink-0" data-att-late-starts>
+                                  예정 {sh.start_time.slice(0, 5)} · {kstTime(a.clock_in)} 시작
+                                </span>
+                                <span aria-hidden="true" className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white ring-1 ring-orange-100">
+                                  <span className="absolute inset-y-0 right-0 origin-right animate-[grow_0.25s_ease-out_both] rounded-full bg-orange-400 motion-reduce:animate-none" style={{ width: `${pct}%` }} />
+                                </span>
+                                <span className="shrink-0">{sh.end_time.slice(0, 5)}</span>
+                              </div>
+                            </div>
+                          )
+                        })()}
                       <form action={saveAttendance.bind(null, a.id)} className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-6" data-att-edit={fix === uid ? 'open' : undefined}>
                         {fromPay && fix === uid && <input type="hidden" name="back" value="pay" />}
                         <label className="col-span-2 sm:col-span-2">
@@ -1678,13 +1880,21 @@ export default async function AttTab({
                     </details>
                   ) : date > today ? (
                     // 아직 오지 않은 날은 수기 등록이 안 됨 (서버도 막음 · 보안 점검 2026-11-25)
-                    <p className="mt-3 border-t border-line pt-2.5 text-xs text-mute" data-att-add-later>
+                    // ✏️ 사용자 요청 2026-12-22: 위 버튼 줄 상자 안으로 들어가서 줄·여백은 상자가 맡음 (글은 그대로) — 예전: className="mt-3 border-t border-line pt-2.5 text-xs text-mute"
+                    <p className="text-xs text-mute" data-att-add-later>
                       수기 등록은 그날부터 할 수 있어요
                     </p>
                   ) : (
                     // 문의 화면 '기록 넣기'로 왔으면 펼친 채로
-                    <details open={fix === uid ? true : undefined} className="mt-3 border-t border-line pt-2.5" data-att-add={fix === uid ? 'open' : undefined}>
-                      <summary className="cursor-pointer text-sm font-semibold text-sub">수기로 출퇴근 등록</summary>
+                    // ✏️ 사용자 요청 2026-12-22: 칸 → '출퇴근 등록' 버튼 (흰 바탕 · 연필 그림) · 펼치면 흰 상자 · 맨 위에 예전 제목 한 줄 · 펼친 채로 오는 조건 그대로
+                    //   예전: <details open={…} className="mt-3 border-t border-line pt-2.5" data-att-add={…}> · <summary className="cursor-pointer text-sm font-semibold text-sub">수기로 출퇴근 등록</summary>
+                    <details name={`act-${uid}`} open={fix === uid ? true : undefined} className={`${ACT_PANEL} ${ACT_TONE.ink[1]}`} data-att-add={fix === uid ? 'open' : undefined}>
+                      <summary className={`${ACT_BTN} ${ACT_TONE.ink[0]}`} style={actAt('add')} title="수기로 출퇴근 등록" data-att-add-btn>
+                        <Icon name="pen" /> 출퇴근 등록
+                      </summary>
+                      <p className="text-[13px] font-bold text-ink" data-att-act-title>
+                        수기로 출퇴근 등록
+                      </p>
                       <form action={addAttendance.bind(null, job.id)} className="mt-2 flex flex-wrap items-end gap-2">
                         <input type="hidden" name="user_id" value={uid} />
                         <input type="hidden" name="work_date" value={date} />
@@ -1708,6 +1918,8 @@ export default async function AttTab({
                       </form>
                     </details>
                   )}
+                  {/* ✏️ 사용자 요청 2026-12-22: 위 '상황별 버튼' 상자 끝 (새로 추가) */}
+                  </div>
                   </>
                 )
                 if (!compact) return (
@@ -1735,7 +1947,21 @@ export default async function AttTab({
                       <Avatar id={uid} name={u?.name ?? '?'} photoAt={u?.photo_at} size="md" zoom={false} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-bold">{u?.name ?? '알 수 없음'}</span>
-                        <span className="block truncate text-xs text-mute tabular-nums">{[posOf(uid), when].filter(Boolean).join(' · ') || '\u00a0'}</span>
+                        {/* ✏️ 정기 개선 2026-12-23 20:35: 접힌 줄에도 '🏃 다른 곳 근무 중' (위 배지와 같은 기준 · 하늘색 글) — 예전: 배치·시각만 */}
+                        <span className="block truncate text-xs text-mute tabular-nums">
+                          {[posOf(uid), when].filter(Boolean).join(' · ') || (!a && liveElse.has(uid) ? '' : '\u00a0')}
+                          {!a && liveElse.has(uid) && (() => {
+                            const l = liveElse.get(uid)!
+                            return (
+                              // ✏️ 정기 개선 2026-12-24 00:35: 360px 접힌 줄에서 시각이 잘리지 않게 짧게 '🏃 둘째회사 05:12~' (회사 이름 짧은 이름 · 다른 공고면 '다른 공고') + 전체 글은 title·화면 읽기 글로
+                              //   예전: '🏃 다른 회사 둘째회사 근무 중 05:12~' (좁으면 끝의 시각이 '…'로 잘림)
+                              <span className="font-semibold text-sky-700" data-att-live-else-fold={l.co ? 'sib' : 'same'} title={`${l.co ? `다른 회사 ${companyParts(l.co.name).core}` : '다른 공고'} 근무 중 ${liveWhen(l)}`}>
+                                {[posOf(uid), when].some(Boolean) ? ' · ' : ''}🏃 <span aria-hidden>{l.co ? companyParts(l.co.name).core : '다른 공고'} {liveWhen(l)}</span>
+                                <span className="sr-only">{l.co ? `다른 회사 ${companyParts(l.co.name).core}` : '다른 공고'} 근무 중 {liveWhen(l)}</span>
+                              </span>
+                            )
+                          })()}
+                        </span>
                       </span>
                       {minorAge(uid) !== null && (
                         <span className={`badge shrink-0 ${minorLimits.length ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`} data-att-minor-badge>
@@ -1769,6 +1995,8 @@ export default async function AttTab({
                             <Icon name="pen" /> 서명 안 함
                           </Link>
                         )}
+                        {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 접힌 줄을 펼쳐도 같은 '알림' */}
+                        {signAsk(uid)}
                       </div>
                       {rest}
                     </div>

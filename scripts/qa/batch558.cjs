@@ -209,7 +209,7 @@ const INJURY = '근로복지공단 1588-0075'
     // ── 4. 관리자: '먼저 귀가' · 개인 사정 ──
     const ad = await mk(A)
     await ad.goto(ATT, { waitUntil: 'networkidle' })
-    ok("근무 중인 줄 '🤒 아프거나 사정이 있어 먼저 귀가'", one(await ad.locator(`#att-${U3} [data-att-sick]`).textContent()) === '🤒 아프거나 사정이 있어 먼저 귀가')
+    ok("근무 중인 줄 버튼 '🤒 먼저 귀가'", one(await ad.locator(`#att-${U3} [data-att-sick]`).textContent()) === '🤒 먼저 귀가') // ✏️ 사용자 요청 2026-12-22 (관리자 버튼 위주): 버튼 글자 짧게 — 예전: '🤒 아프거나 사정이 있어 먼저 귀가'
     const f3 = await openFold(ad, `#att-${U3} [data-att-sick-fold]`)
     const labs3 = await f3.locator('[role=radiogroup] label').evaluateAll((els) => els.map((e) => e.textContent.trim()))
     ok("세 칸 '🤒 아파서 · 🩹 다쳐서 · 🙏 개인 사정' · 처음엔 아파서", JSON.stringify(labs3) === JSON.stringify(['🤒 아파서', '🩹 다쳐서', '🙏 개인 사정']) && (await f3.locator('input[name=reason][value="아파서"]').isChecked()), JSON.stringify(labs3))
@@ -235,7 +235,7 @@ const INJURY = '근로복지공단 1588-0075'
     ok("근무자 안내 '사유: 개인 사정으로 (집에 급한 일)' · 급여 지급 · 몸조리·산재 없음", !!t3 && t3.from_admin === true && t3.company_id === C1 && t3.body.includes('사유: 개인 사정으로 (집에 급한 일)') && t3.body.includes('일한 시간의 급여는 지급돼요') && t3.body.includes('기록이 다르면 문의함으로 알려 주세요.') && !t3.body.includes(CARE) && !t3.body.includes(INJURY), t3?.body)
 
     // ── 5. 관리자: '못 와요' · 개인 사정 (넷) + 아파서 (다섯, 대조로 나눠 세기) ──
-    ok("출근 기록 없는 줄 '🤒 아프거나 사정이 있어 못 와요'", one(await ad.locator(`#att-${U4} [data-att-sickday]`).textContent().catch(() => '')) === '🤒 아프거나 사정이 있어 못 와요')
+    ok("출근 기록 없는 줄 버튼 '🤒 못 와요'", one(await ad.locator(`#att-${U4} [data-att-sickday]`).textContent().catch(() => '')) === '🤒 못 와요') // ✏️ 사용자 요청 2026-12-22 (관리자 버튼 위주): 버튼 글자 짧게 — 예전: '🤒 아프거나 사정이 있어 못 와요'
     const f4 = await openFold(ad, `#att-${U4} [data-att-sickday-fold]`)
     await f4.locator('label:has(input[value="개인 사정으로"])').click()
     await ad.waitForTimeout(250)

@@ -87,7 +87,10 @@ const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
 
   // ── 3. 공고 수정 화면엔 없음 ──
   await a.goto(`${D}/admin/jobs/${J}/edit`, { waitUntil: 'networkidle' })
-  ok('공고 수정 화면엔 집결·복장·준비물 칩 없음', (await a.locator('#job-form').count()) === 1 && (await a.locator('[data-recent="meeting_point"], [data-recent="dress_code"], [data-recent="supplies"]').count()) === 0)
+  // ✏️ 정기 개선 2026-12-26 08:35: 공고 수정에서도 집결 장소가 비어 있으면 집결 '최근' 칩만 보임 (이번 회차) — 복장·준비물 칩은 그대로 없음 · 집결이 적혀 있으면 집결 칩도 없음
+  //   (예전: ok('공고 수정 화면엔 집결·복장·준비물 칩 없음', … '[data-recent="meeting_point"], [data-recent="dress_code"], [data-recent="supplies"]' … === 0))
+  const jMeet465 = (((await rest(`jobs?id=eq.${J}&select=meeting_point`)) ?? [])[0] ?? {}).meeting_point
+  ok('공고 수정 화면엔 복장·준비물 칩 없음 (집결 칩은 집결 장소가 비었을 때만)', (await a.locator('#job-form').count()) === 1 && (await a.locator('[data-recent="dress_code"], [data-recent="supplies"]').count()) === 0 && (await a.locator('[data-recent="meeting_point"]').count()) === (String(jMeet465 ?? '').trim() ? 0 : 1), String(jMeet465))
 
   // ── 4. 공고 목록 '집결 없음' 배지 ──
   await a.goto(`${D}/admin/jobs`, { waitUntil: 'networkidle' })

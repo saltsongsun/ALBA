@@ -23,6 +23,9 @@ const patchJob = (b) => rest(`jobs?id=eq.${J}`, 'PATCH', b)
   const errs = []
   const pg = async (uid) => {
     const ctx = await b.newContext({ ...devices['Galaxy S9+'], viewport: { width: 360, height: 740 }, locale: 'ko-KR' })
+    // ✏️ 사용자 요청 2026-12-22: 정산 탭 위쪽이 상황 버튼 4개(지급 전 확인 · 계좌 없음 · 예정일 알리기 · 지급 · 파일)로 묶여서 닫힌 상황의 내용은 안 보임 → 이 시험은 그 안 내용을 보므로 상황을 모두 펼친 채로 봄 (묶음·버튼 자체는 batch621이 봄)
+    //   예전: 이 줄 없음 (경고 상자·계좌 없음·예정일 알리기·지급 버튼이 늘 펼쳐져 있었음)
+    await ctx.addInitScript(() => { const all = () => document.querySelectorAll('details[data-pay-sit]').forEach((d) => { if (d.hasAttribute('name')) d.removeAttribute('name'); if (!d.open) d.open = true }); new MutationObserver(all).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'name'] }) })
     await ctx.addInitScript(() => { try { sessionStorage.setItem('photo-prompt-later', '1'); localStorage.setItem('push-nudge-later', String(Date.now())); localStorage.setItem('alba_install_hide_until', String(Date.now() + 864e5)) } catch {} })
     await ctx.addCookies([{ name: 'alba_session', value: cookie(uid), url: D }])
     const p = await ctx.newPage()
@@ -39,7 +42,9 @@ const patchJob = (b) => rest(`jobs?id=eq.${J}`, 'PATCH', b)
   await a.goto(`${D}/admin`)
   const card = a.locator('[data-today-job]').first()
   await card.waitFor({ timeout: 10000 }).catch(() => {})
-  ok("대시보드 오늘 진행 행사: '출석 체크 · 근무 중 1명'", (await card.locator('[data-job-actions=live]').innerText().catch(() => '')).includes('출석 체크 · 근무 중 1명'))
+  // ✏️ 정기 개선 2026-12-24 08:35: 카드 위에 '근무 중 1명'이 이미 있어서 버튼은 '출석 체크'만 (숫자는 카드에 한 번)
+  //   예전: ok("대시보드 오늘 진행 행사: '출석 체크 · 근무 중 1명'", (await card.locator('[data-job-actions=live]').innerText().catch(() => '')).includes('출석 체크 · 근무 중 1명'))
+  ok("대시보드 오늘 진행 행사: 버튼 '출석 체크' · 근무 중 숫자는 카드에 한 번", (await card.locator('[data-job-actions=live]').innerText().catch(() => '')).trim() === '출석 체크' && (await card.innerText().catch(() => '')).split('근무 중 1명').length === 2)
   ok('360px: 옆으로 안 밀림 (대시보드)', await a.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1))
 
   // ── 2. 공고: 당일 근무 시간 → 출석 체크 ──

@@ -1,4 +1,5 @@
 import { headcountTbd } from '@/lib/jobFields'
+import ApplyNote, { type RoleOption } from '@/components/ApplyNote' // ✏️ 사용자 요청 2026-12-22 (#187)
 import Link from 'next/link'
 import PhoneInput from '@/components/PhoneInput'
 import { addWorkerToJob, approveAllApplied, decideApplication, decideSelected, holdApplication, holdSelected, rejectWaiting } from '@/app/actions/admin'
@@ -41,6 +42,8 @@ import SlotBar from '@/components/SlotBar'
 import KeepChipInView from '@/components/KeepChipInView'
 import AvailDays from '@/components/AvailDays' // ✏️ 정기 개선 2026-12-17 06:35: 가능일 날짜 칩
 import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-18 17:35: 내 다른 회사에서 일한 날 배지 (예전: 없음)
+import { OFFER_DAYS, offerStates, parseTake, roleOf, TAKE_HEAD, type OfferState } from '@/lib/roles' // ✏️ 정기 개선 2026-12-23 03:35: 역할 제안 상태 (예전: 없음) · ✏️ 정기 개선 2026-12-23 11:35: parseTake·roleOf·TAKE_HEAD 더함 (역할 바꾼 사람 · 예전: OFFER_DAYS, offerStates, OfferState만)
+import { RoleMoveIn, RoleMoveOut, type MoveIn, type MoveOut } from '@/components/RoleMove' // ✏️ 정기 개선 2026-12-23 11:35: 역할 바꾼 사람 표시 (예전: 없음)
 import { smsHead, won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { WAIT_HEAD } from '@/lib/signals'
@@ -174,6 +177,8 @@ export default async function AppsTab({
   canAddDirect = true,
   company = '',
   sibCos = [],
+  roleOffers = [],
+  roleSibs = [],
 }: {
   job: Job
   apps: AppRow[]
@@ -187,6 +192,10 @@ export default async function AppsTab({
   company?: string
   /** ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사 (소속된 곳만 · 최고 관리자로 둘러보는 회사·지금 회사는 빼고 · 예전: 없음) */
   sibCos?: { id: string; name: string }[]
+  /** ✏️ 사용자 요청 2026-12-22 (#187): 같은 행사의 다른 역할 공고 (제안할 수 있는 것만) */
+  roleOffers?: RoleOption[]
+  /** ✏️ 정기 개선 2026-12-23 11:35: 같은 행사의 다른 역할 공고 모두 (같은 회사 · 취소 뺌 · 끝난 것도) — 역할을 바꿔 옮겨 오고 간 사람을 찾을 때 (예전: 없음) */
+  roleSibs?: { id: string; role: string }[]
 }) {
   const ids = apps.map((a) => a.user_id)
   // ✏️ 정기 개선 2026-12-18 17:35: 지원자가 내가 함께 맡은 다른 회사에서 일한 날 (출근한 날 · 오늘까지 · 회사별 날 수)
@@ -227,6 +236,92 @@ export default async function AppsTab({
           () => new Map<string, SibWork[]>(),
         )
       : Promise.resolve(new Map<string, SibWork[]>())
+  // ✏️ 정기 개선 2026-12-23 03:35 (새로 추가 · 예전: 없음): 대기·확정 지원자에게 보낸 '역할 제안'의 지금 상태
+  //   이 공고 회사 글만 · 같은 행사의 다른 역할 공고(제안할 수 있는 것)만 · 14일 안 → 카드에 '운영 제안 · 답 기다림 / 안 바꿈'
+  const offerIds = roleOffers.map((o) => o.id)
+  const offerUsers = apps.filter((a) => a.status === 'applied' || a.status === 'approved').map((a) => a.user_id)
+  const offerSince = new Date(Date.now() - OFFER_DAYS * 86_400_000).toISOString()
+  type OfferMsg = { thread_user_id: string; company_id: string; job_id: string | null; body: string; from_admin: boolean; created_at: string }
+  const offerP: Promise<Map<string, OfferState[]>> =
+    offerIds.length && offerUsers.length
+      ? allByIds<OfferMsg>(offerUsers, (part, a, b) =>
+          db()
+            .from('messages')
+            .select('id, thread_user_id, company_id, job_id, body, from_admin, created_at')
+            .eq('company_id', job.company_id)
+            .in('job_id', offerIds)
+            .in('thread_user_id', part)
+            .gte('created_at', offerSince)
+            .order('id')
+            .range(a, b),
+        ).then(
+          (rows) => {
+            const by = new Map<string, OfferMsg[]>()
+            // 한 번 더 확인: 이 회사 글 · 제안할 수 있는 역할 공고 글만
+            for (const r of rows) if (r.company_id === job.company_id && r.job_id && offerIds.includes(r.job_id)) by.set(r.thread_user_id, [...(by.get(r.thread_user_id) ?? []), r])
+            return new Map([...by].map(([uid, ms]) => [uid, offerStates(ms, offerIds)]).filter(([, s]) => (s as OfferState[]).length) as [string, OfferState[]][])
+          },
+          () => new Map<string, OfferState[]>(),
+        )
+      : Promise.resolve(new Map<string, OfferState[]>())
+  // ✏️ 정기 개선 2026-12-23 11:35 (새로 추가 · 예전: 없음): 역할 제안을 받아 역할을 바꾼 사람 ('✅ 역할 바꿈' 글 — 근무자가 문의로 직접 못 보내는 머리말)
+  //   이 공고 회사 글만 · 이 공고와 같은 행사 역할 공고 글만 · 사람마다 가장 최근 것
+  //   옮겨 옴: 이 공고로 바꾼 사람 → 카드에 '🔁 ‘설치’에서 옮겨 옴 · 오늘 14:20'
+  //   옮겨 감: 이 역할에서 다른 역할로 바꾼 사람 → 지금 그 역할 공고에 대기·확정으로 있는 사람만 (같은 회사 공고에서 한 번 더 확인) → 위쪽 한 줄
+  const myRole = roleOf(job)
+  const sibRoleIds = roleSibs.map((r) => r.id)
+  const moveIds = myRole && sibRoleIds.length ? [job.id, ...sibRoleIds] : []
+  type MoveMsg = { thread_user_id: string; company_id: string; job_id: string | null; body: string; created_at: string }
+  const noMove = { inOf: new Map<string, MoveIn>(), out: [] as MoveOut[] }
+  const moveP: Promise<typeof noMove> = moveIds.length
+    ? Promise.resolve(
+        db()
+        .from('messages')
+        .select('thread_user_id, company_id, job_id, body, created_at')
+        .eq('company_id', job.company_id)
+        .eq('from_admin', false)
+        .in('job_id', moveIds)
+        .ilike('body', `${TAKE_HEAD}%`)
+        .order('created_at', { ascending: false })
+        .limit(300)
+        .then(async ({ data }) => {
+          // 한 번 더 확인: 이 회사 글 · 같은 행사 역할 공고 글 · 글 모양이 맞는 것만 · 사람마다 가장 최근 것
+          const last = new Map<string, MoveMsg & { from: string; to: string }>()
+          for (const r of (data ?? []) as MoveMsg[]) {
+            const t = parseTake(r.body)
+            if (!t || r.company_id !== job.company_id || !r.job_id || !moveIds.includes(r.job_id)) continue
+            const prev = last.get(r.thread_user_id)
+            if (!prev || r.created_at > prev.created_at) last.set(r.thread_user_id, { ...r, ...t })
+          }
+          const inOf = new Map<string, MoveIn>()
+          const outMsg: (MoveMsg & { from: string; to: string })[] = []
+          const here = new Set(apps.filter((a) => a.status === 'applied' || a.status === 'approved').map((a) => a.user_id))
+          for (const [uid, m] of last) {
+            if (m.job_id === job.id) inOf.set(uid, { from: m.from, fromId: roleSibs.find((s) => s.role === m.from)?.id ?? null, at: m.created_at })
+            else if (m.from === myRole && !here.has(uid)) outMsg.push(m)
+          }
+          if (!outMsg.length) return { inOf, out: [] }
+          const uids = outMsg.map((m) => m.thread_user_id)
+          const [nowApps, names] = await Promise.all([
+            db().from('applications').select('id, user_id, job_id, status').in('job_id', sibRoleIds).in('user_id', uids).in('status', ['applied', 'approved']).limit(500),
+            db().from('users').select('id, name').in('id', uids).limit(500),
+          ])
+          const nameOf = new Map(((names.data ?? []) as { id: string; name: string }[]).map((u) => [u.id, u.name]))
+          const appOf = new Map(
+            ((nowApps.data ?? []) as { id: string; user_id: string; job_id: string; status: string }[])
+              .filter((x) => sibRoleIds.includes(x.job_id) && ['applied', 'approved'].includes(x.status))
+              .map((x) => [x.user_id, x]),
+          )
+          const out: MoveOut[] = []
+          for (const m of outMsg) {
+            const now = appOf.get(m.thread_user_id)
+            if (!now) continue
+            out.push({ name: nameOf.get(m.thread_user_id) ?? '근무자', to: roleSibs.find((s) => s.id === now.job_id)?.role ?? m.to, toId: now.job_id, appId: now.id, at: m.created_at })
+          }
+          return { inOf, out: out.sort((x, y) => y.at.localeCompare(x.at)) }
+        }),
+      ).catch(() => noMove)
+    : Promise.resolve(noMove)
   // 모집 중인 공고면 예전 근무자에게 모집을 알릴 수 있게
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전에는 하나씩 차례로 기다려 지원자 탭이 늦게 떴음)
   const pastP = job.status === 'open' && job.end_date >= kstDate() ? pastWorkers(job, apps) : Promise.resolve([] as PastWorker[])
@@ -291,6 +386,8 @@ export default async function AppsTab({
   )
   const [past, levels, [rel, ratings, others, notes], impact, noted] = await Promise.all([pastP, levelsP, relP, impactP, notedP])
   const sib = await sibP // ✏️ 정기 개선 2026-12-18 17:35: 위 조회들과 함께 이미 출발해 있음 (예전: 없음)
+  const offerOf = await offerP // ✏️ 정기 개선 2026-12-23 03:35: 역할 제안 상태 (위 조회들과 함께 이미 출발 · 예전: 없음)
+  const moves = await moveP // ✏️ 정기 개선 2026-12-23 11:35: 역할 바꾼 사람 (위 조회들과 함께 이미 출발 · 예전: 없음)
   const today = kstDate()
   const clashOf = new Map<string, { id: string; title: string; at: string }>()
   for (const a of apps) {
@@ -552,6 +649,8 @@ export default async function AppsTab({
           </span>
           {/* ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사에서 일한 날 '다른 회사 둘째 3일' (예전: 없음) */}
           <SibWorkBadge rows={sib.get(a.user_id)} />
+          {/* ✏️ 정기 개선 2026-12-23 11:35: 역할 제안을 받아 이 역할로 옮겨 온 사람 '🔁 ‘설치’에서 옮겨 옴 · 오늘 14:20' (대기·확정만 · 예전: 없음) */}
+          {(a.status === 'applied' || a.status === 'approved') && <RoleMoveIn m={moves.inOf.get(a.user_id)} />}
           {/* 결과가 늦어 '조금만 기다려 주세요' 안내가 자동으로 간 사람 (누르면 그 대화) */}
           {a.status === 'applied' && noted.has(a.user_id) && (
             <Link href={`/admin/chat/${a.user_id}`} className="badge bg-bg text-mute" title="결과가 늦어 '조금만 기다려 주세요' 안내가 자동으로 갔어요 · 누르면 대화" data-app-noted>
@@ -596,7 +695,11 @@ export default async function AppsTab({
               href={(d) => `/admin/jobs/${job.id}?tab=apps${sort === 'time' ? '' : `&sort=${sort}`}${shownDay === d ? '' : `&day=${d}`}`}
             />
           )}
-          {a.message && <p className="text-ink">“{a.message}”</p>}
+          {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + '🙋 다른 역할 가능' · '💡 제안' 칩 + '🔁 다른 역할 제안' (대기·확정만)
+              예전: {a.message && <p className="text-ink">“{a.message}”</p>} */}
+          {/* ✏️ 정기 개선 2026-12-23 03:35: offers 더함 (보낸 역할 제안 상태 칩 · 답 기다림인 역할은 고르는 칸에서 뺌)
+              예전: <ApplyNote msg={a.message} appId={…} options={roleOffers} /> */}
+          <ApplyNote msg={a.message} appId={a.status === 'applied' || a.status === 'approved' ? a.id : undefined} options={roleOffers} offers={a.status === 'applied' || a.status === 'approved' ? offerOf.get(a.user_id) : undefined} />
           {!!a.user.careers?.length && (
             <p className="mt-0.5 text-xs">
               🎪 {careerText(a.user.careers[0])}
@@ -673,6 +776,8 @@ export default async function AppsTab({
             </span>
           )}
         </p>
+        {/* ✏️ 정기 개선 2026-12-23 11:35 (새로 추가 · 예전: 없음): 이 역할에서 다른 역할로 옮긴 사람 (지금 그 역할에 대기·확정으로 있는 사람만 · 이름 → 그 공고의 그 사람 카드) */}
+        <RoleMoveOut rows={moves.out} />
         {/* 마감 직후(#settle)면 '미선발 알림' 버튼으로 — 공고 상태가 바뀌면(모집 중 → 마감) 다시 살펴봄 */}
         {canRejectWaiting && <HashFlash key={job.status} id="settle" />}
         {(waiting > 0 || canCloseNotify) && (
@@ -941,7 +1046,9 @@ export default async function AppsTab({
                               {planOf(a.available_dates).days}일 · 약 {won(planOf(a.available_dates).gross)}
                             </div>
                           )}
-                          {a.message && <div className="mt-0.5 text-ink">“{a.message}”</div>}
+                          {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + 다른 역할 가능 · 제안 칩 · 예전: {a.message && <div className="mt-0.5 text-ink">“{a.message}”</div>} */}
+                          {/* ✏️ 정기 개선 2026-12-23 07:35: 넓은 화면 표에도 보낸 역할 제안 상태 칩 (보기만 · 제안 보내기는 카드에서) · 예전: <ApplyNote msg={a.message} block /> */}
+                          <ApplyNote msg={a.message} block options={roleOffers} offers={a.status === 'applied' || a.status === 'approved' ? offerOf.get(a.user_id) : undefined} />
                           {!!a.user.careers?.length && (
                             <div className="mt-0.5">
                               🎪 {careerText(a.user.careers[0])}
@@ -955,6 +1062,12 @@ export default async function AppsTab({
                           {sib.has(a.user_id) && (
                             <div className="mt-0.5">
                               <SibWorkBadge rows={sib.get(a.user_id)} />
+                            </div>
+                          )}
+                          {/* ✏️ 정기 개선 2026-12-23 11:35: 옮겨 온 사람 (넓은 화면 표 · 대기·확정만 · 예전: 없음) */}
+                          {(a.status === 'applied' || a.status === 'approved') && moves.inOf.has(a.user_id) && (
+                            <div className="mt-0.5 whitespace-normal">
+                              <RoleMoveIn m={moves.inOf.get(a.user_id)} />
                             </div>
                           )}
                           <div>

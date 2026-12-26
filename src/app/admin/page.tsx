@@ -12,6 +12,7 @@ import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 오늘 진행 행사 카드 근무 시간 막대 (그날 끝 시각은 밤샘이면 다음 날 · 계산 규칙 그대로)
 import { scheduledEnd } from '@/lib/pay'
 import DayTrack from '@/components/DayTrack'
+import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
 import JobActions from '@/components/JobActions'
 import { InstallBanner } from '@/components/InstallGuide'
 import { decideApplication, decideSelected, holdApplication, holdSelected, issueDocsNow, nudgeWorkers, rejectWaiting, setJobStatus } from '@/app/actions/admin'
@@ -65,6 +66,9 @@ import { minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-15 02:3
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import type { DayTimes } from '@/lib/types' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
+import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 공고 이름 옆에 역할 칩 (새로 추가)
+import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가
+import { liveElseOf } from '@/lib/liveElse' // ✏️ 정기 개선 2026-12-24 08:35: 미출근 전화 칩 '다른 곳 근무 중' — 새로 추가
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -82,6 +86,41 @@ const TODO_BADGE = {
   amber: 'bg-amber-100 text-amber-800',
   calm: 'bg-brand-600 text-white',
 } as const
+
+/** ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식으로 … 상황별로 버튼을 잘 정리해줘" — 새로 추가
+ *  '확인할 일' 줄을 상황 4개로 묶어 버튼으로 (출근 전 · 근무 중 · 끝난 뒤·정산 · 문의·서류) · 누르면 그 상황의 줄만 펼침 (한 번에 하나)
+ *  줄 자체(문구·숫자·링크·버튼)는 그대로 — 어느 버튼 아래에 놓이는지만 정함 */
+const TODO_SITS = [
+  { key: 'before', label: '출근 전', icon: 'calendar' },
+  { key: 'now', label: '근무 중', icon: 'clock' },
+  { key: 'after', label: '끝난 뒤 · 정산', icon: 'card' },
+  { key: 'desk', label: '문의 · 서류', icon: 'chat' },
+] as const
+type TodoSit = (typeof TODO_SITS)[number]['key']
+/** 줄 key 앞부분으로 상황 정하기 — 근무 중: 미출근·종료 안 누름(오늘)·출근 확인·근무시간 변경 / 출근 전: 집결·일정 변경·공지·견적 마감
+ *  끝난 뒤·정산: 기록 정정·연장 확인·종료 안 누름(지난 날)·급여 지급 전·결과 안 알림·외주 대금 / 나머지(문의·가입 신청·서명·서류·서식)는 문의·서류 */
+function todoSit(key: string): TodoSit {
+  if (/^(absent|over|arrive|shift)-/.test(key)) return 'now'
+  if (/^(meeting|change|notice)-/.test(key) || key === 'quote-due') return 'before'
+  if (/^(fix|ot|open|unpaid|lapsed)-/.test(key) || key.startsWith('vpay-')) return 'after'
+  return 'desk'
+}
+/** 급한 정도 (빨강 3 · 주황 2 · 그 밖 1) — 버튼 색과 처음 펼칠 상황을 고를 때 */
+const todoRank = (tone: string) => (tone === 'text-rose-600' ? 3 : tone === 'text-amber-700' ? 2 : 1)
+/** 상황 버튼 색: [닫힘, 펼침(채움)] · 숫자 동그라미 [닫힘, 펼침] */
+const SIT_TONE = {
+  rose: ['bg-white text-ink ring-rose-200 group-open/sit:bg-rose-600 group-open/sit:text-white group-open/sit:ring-rose-600', 'bg-rose-500 text-white group-open/sit:bg-white group-open/sit:text-rose-600'],
+  amber: ['bg-white text-ink ring-amber-200 group-open/sit:bg-amber-500 group-open/sit:text-white group-open/sit:ring-amber-500', 'bg-amber-100 text-amber-800 group-open/sit:bg-white group-open/sit:text-amber-700'],
+  calm: ['bg-white text-ink ring-line group-open/sit:bg-brand-600 group-open/sit:text-white group-open/sit:ring-brand-600', 'bg-brand-600 text-white group-open/sit:bg-white group-open/sit:text-brand-700'],
+} as const
+/** 버튼 자리: 휴대폰 2×2 · 넓은 화면 한 줄 4개 (버튼 높이 4rem · 사이 8px) */
+const sitAt = (i: number) =>
+  ({
+    '--sl': i % 2 ? 'calc(50% + 4px)' : '0px',
+    '--st': i >= 2 ? 'calc(4rem + 8px)' : '0px',
+    '--ml': `calc((100% + 8px) * ${i} / 4)`,
+  }) as React.CSSProperties
+const SIT_POS = 'absolute left-[var(--sl)] top-[var(--st)] h-16 w-[calc(50%-4px)] md:left-[var(--ml)] md:top-0 md:w-[calc((100%-24px)/4)]'
 
 const ICONS = {
   working: <path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" />,
@@ -454,6 +493,11 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // ✏️ 정기 개선 2026-12-14 04:35: '|| dayShort.some(…)' 추가 (이날만 모자란 공고도 모집 글 복사 · 예전: short.some((j) => j.status === 'open') ? …)
   const shortOrigin = short.some((j) => j.status === 'open') || dayShort.some((x) => x.j.status === 'open') ? await siteOrigin() : ''
   const todayJobs = activeJobs.filter((j) => j.start_date <= today && j.end_date >= today)
+  // ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 칩 설명 ('이 행사 역할 n개' · 이 회사 진행·예정 공고 안에서만 셈 · 공고 목록 칩과 같은 말)
+  const roleTip = (j: JobWithAppStatus) => {
+    const n = 1 + activeJobs.filter((o) => isSibling(j, o)).length
+    return n >= 2 ? `이 행사 역할 ${n}개 · 역할마다 시간·급여·인원이 따로예요` : '역할마다 시간·급여·인원이 따로예요'
+  }
   const workingBy: Record<string, number> = {}
   for (const w of working) workingBy[w.job_id] = (workingBy[w.job_id] ?? 0) + 1
   // 오늘 행사의 미출근: 오늘 근무하기로 한 확정자 중 출근 기록이 없는 사람 (시작 시각이 지난 행사만 표시)
@@ -767,6 +811,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const waitEnd = (jobId: string) => (waitEnds[jobId]?.size === 1 ? [...waitEnds[jobId]][0] : null)
   // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리는 사람 이름·번호도 함께 읽음 · 예전: [...absent 3명, ...over 3명]
   const callIds = [...new Set([...callJobs.flatMap((j) => absentIds[j.id].slice(0, 3)), ...overJobs.flatMap((j) => overIds[j.id].slice(0, 3)), ...waitJobs.flatMap((j) => waitIds[j.id].slice(0, 3))])]
+  // ✏️ 정기 개선 2026-12-24 08:35 — 새로 추가: 미출근 전화 칩에 '다른 곳 근무 중' (출퇴근 탭 '🏃 지금 다른 곳에서 근무 중'과 같은 기준)
+  //   칩에 보이는 사람(공고마다 앞 3명)만 · 지금 이 회사 다른 공고, 또는 내가 소속된 다른 회사(최고 관리자로 둘러보는 회사는 아님)에서 근무 종료를 안 누른 채 근무 중
+  //   종료를 안 누른 채 남은 옛 기록이 '지금 근무 중'으로 보이지 않게 시작한 지 16시간 안만 · 보여 주기만 함 ('근무 시작 버튼' 받을 사람·출근 처리 규칙은 그대로)
+  const liveElseP = liveElseOf(
+    callJobs.map((j) => ({ jobId: j.id, ids: absentIds[j.id].slice(0, 3) })),
+    admin.companyId,
+    admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => ({ id: c.id, name: c.name })),
+    today,
+  ).catch(() => new Map<string, { co: string | null; title: string; at: number }>())
   // 이름·번호 + 오늘 '근무 시작 버튼'을 마지막으로 보낸 때 (이 회사 · 그 공고 문의함에서만 · 정기 개선 2026-11-26 09:35)
   const [callRows, nudgedRows, overNudgedRows] = await Promise.all([
     callIds.length
@@ -782,6 +835,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     Promise.all(overJobs.map((j) => lastNudge(admin.companyId, j.id, OUT_ASK_HEAD).then((x) => [j.id, x?.at ?? null, x?.to ?? []] as const).catch(() => [j.id, null, []] as const))),
   ])
   const callUsers = new Map(callRows.map((u) => [u.id, u]))
+  const liveElse = await liveElseP // ✏️ 정기 개선 2026-12-24 08:35: 위 이름·번호 조회와 함께 이미 출발해 있음 (예전: 없음)
   // ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 행사 카드의 '오늘 쉼 · 먼저 귀가' 줄 (쉬는 날로 바꾼 뒤 다시 오늘을 근무일로 넣은 사람은 빼서 출퇴근 탭과 같은 기준)
   const sickBy = await sickP
   const onRoster = new Set(todayApps.filter((a) => !a.available_dates || a.available_dates.includes(today)).map((a) => `${a.job_id}|${a.user_id}`))
@@ -840,7 +894,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       // ✏️ 정기 개선 2026-12-15 02:35: ot: 0 추가 (예전: … changeToday: 0, sick: 0, joined: true)
       // ✏️ 정기 개선 2026-12-15 06:35: arrive: 0 추가 (예전: … sick: 0, ot: 0, joined: true)
       // ✏️ 정기 개선 2026-12-20 00:35: vpay: 0, vpaySum: 0 추가 (예전: … ot: 0, arrive: 0, joined: true)
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, joined: true })),
+      // ✏️ 정기 개선 2026-12-26 08:35: meet: 0, meetToday: 0 추가 (예전: … vpay: 0, vpaySum: 0, joined: true)
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, meet: 0, meetToday: 0, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -964,17 +1019,23 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     }),
     // ✏️ 정기 개선 2026-12-02 15:36: 오늘·내일 근무에 확정된 사람이 있는데 집결 장소가 비어 있는 공고 — 누르면 공고 고치기의 집결 칸으로
     //   (전날·당일 '어디로 가요?' 문의·전화 줄이기 · 공고 화면 '집결 장소가 아직 없어요'·목록 '집결 없음'과 같은 기준 · 숫자는 확정 인원 · 근무가 다 끝났으면 없음)
+    // ✏️ 정기 개선 2026-12-26 08:35: 오늘 근무는 시작 시각 전까지만 — 이미 시작했으면(사람들이 모였거나 '미출근'으로 따로 보임) 급한 '오늘 근무'로 안 남김
+    //   · 내일도 근무가 이어지면 '내일 근무'(주황)로 · 오늘로 끝나는 공고면 줄 없음 (공고 화면 '집결 장소가 아직 없어요'·목록 '집결 없음' 배지는 그대로)
+    //   예전: .filter((j) => (covers(j, today) || covers(j, tomorrow)) && …) · text: `… ${covers(j, today) ? '오늘' : '내일'} 근무` · tone: covers(j, today) ? 'text-rose-600' : 'text-amber-700'
     ...activeJobs
-      .filter((j) => (covers(j, today) || covers(j, tomorrow)) && (counts[j.id] ?? 0) > 0 && !j.meeting_point?.trim() && !workOver(j, j.end_date))
-      .map((j) => ({
-        key: `meeting-${j.id}`,
-        icon: 'pin' as const,
-        text: `집결 장소 없음 · ${covers(j, today) ? '오늘' : '내일'} 근무`,
-        n: counts[j.id],
-        href: `/admin/jobs/${j.id}/edit#meeting_point`,
-        tone: covers(j, today) ? 'text-rose-600' : 'text-amber-700',
-        sub: j.title,
-      })),
+      .filter((j) => ((covers(j, today) && !started(j)) || covers(j, tomorrow)) && (counts[j.id] ?? 0) > 0 && !j.meeting_point?.trim() && !workOver(j, j.end_date))
+      .map((j) => {
+        const todayAhead = covers(j, today) && !started(j)
+        return {
+          key: `meeting-${j.id}`,
+          icon: 'pin' as const,
+          text: `집결 장소 없음 · ${todayAhead ? '오늘' : '내일'} 근무`,
+          n: counts[j.id],
+          href: `/admin/jobs/${j.id}/edit#meeting_point`,
+          tone: todayAhead ? 'text-rose-600' : 'text-amber-700',
+          sub: j.title,
+        }
+      }),
     // ✏️ 정기 개선 2026-12-10 21:35: 공고를 고친 뒤 보낸 '🔔 일정 변경'을 안 읽은 확정자 — 누르면 공고 화면 '일정 변경 확인' 칸 (전화·문자) — 새로 추가
     ...changeUnread.map((j) => ({
       key: `change-${j.id}`,
@@ -1129,6 +1190,18 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const todoTplRows = todos.filter((t) => t.unit === '칸').length
   const todoTotal = todos.reduce((t, x) => t + (x.unit === '칸' ? 1 : x.n), 0)
   const todoTone: keyof typeof TODO_BADGE = todos.some((t) => t.tone === 'text-rose-600') ? 'rose' : todos.some((t) => t.tone === 'text-amber-700') ? 'amber' : 'calm'
+  // ✏️ 사용자 요청 2026-12-22 '상황별 버튼' — 새로 추가: 줄을 상황 4개로 나눔 (줄 순서는 위 목록 그대로)
+  //   n = 그 상황 합계 (위 합계와 같은 방식 · 서식 칸 줄은 1) · top = 가장 급한 줄 (버튼 아래 작은 줄) · 처음 펼칠 상황 = 가장 급한 줄이 있는 곳 (같으면 근무 중 → 출근 전 → 끝난 뒤 → 문의·서류)
+  const sits = TODO_SITS.map((s) => {
+    const items = todos.filter((t) => todoSit(t.key) === s.key)
+    const top = items.reduce<Todo | undefined>((b, t) => (!b || todoRank(t.tone) > todoRank(b.tone) ? t : b), undefined)
+    const rank = top ? todoRank(top.tone) : 0
+    return { ...s, items, top, rank, n: items.reduce((x, t) => x + (t.unit === '칸' ? 1 : t.n), 0), tone: (rank === 3 ? 'rose' : rank === 2 ? 'amber' : 'calm') as keyof typeof SIT_TONE }
+  })
+  const SIT_FIRST: TodoSit[] = ['now', 'before', 'after', 'desk']
+  const sitOpen = sits
+    .filter((s) => s.items.length > 0)
+    .sort((a, b) => b.rank - a.rank || SIT_FIRST.indexOf(a.key) - SIT_FIRST.indexOf(b.key))[0]?.key
   const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm } = await pendingExtrasP
   // '보통 3시간 내 답변 · 가장 오래 기다린 지원 2일째' (한 시간 넘게 기다린 지원자가 있을 때만 뒤쪽)
   const oldestMin = pendingApps.length ? (Date.now() - Math.min(...pendingApps.map((p) => Date.parse(p.created_at)))) / 60_000 : 0
@@ -1616,7 +1689,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             {/* ✏️ 정기 개선 2026-12-15 02:35: '|| c.ot > 0' 추가 (연장 확인 요청도 확인할 일 · 예전: … || c.sick > 0 || c.waiting > 0 …) */}
             {/* ✏️ 정기 개선 2026-12-15 06:35: '|| c.arrive > 0' 추가 (출근 확인 요청도 확인할 일 · 예전: … || c.ot > 0 || c.waiting > 0 …) */}
             {/* ✏️ 정기 개선 2026-12-20 00:35: '|| c.vpay > 0' 추가 (외주 대금 지급일 지남도 확인할 일 · 예전: … || c.nodoc > 0) */}
-            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.vpay > 0)
+            {/* ✏️ 정기 개선 2026-12-26 08:35: '|| c.meet > 0' 추가 (집결 장소 없음도 확인할 일 · 예전: … || c.vpay > 0) */}
+            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.vpay > 0 || c.meet > 0)
               ? '다른 회사에 확인할 일'
               : otherUnread.some((c) => c.n > 0)
                 ? '다른 회사에 새 문의'
@@ -1679,6 +1753,20 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     data-other-change-today={c.changeToday > 0 ? '' : undefined}
                   >
                     변경 안 읽음 <b className={c.changeToday > 0 ? 'text-rose-600' : 'text-amber-600'}>{c.change}</b>
+                  </span>
+                )}
+                {/* ✏️ 정기 개선 2026-12-26 08:35 — 새로 추가: 그 회사 오늘(시작 전)·내일 근무에 확정된 사람이 있는데 집결 장소가 빈 공고 수
+                    (회사를 바꾸면 '집결 장소 없음 · 오늘/내일 근무' 할 일 → 공고 고치기의 집결 칸 · 전날·당일 '어디로 가요?' 전화 줄이기)
+                    오늘 시작 전이면 빨강 · 내일만이면 주황 · 오늘 근무가 이미 시작했으면 오늘 것은 안 셈 (그 회사 할 일과 같은 기준)
+                    '변경 안 읽음'과 같은 꼴로 짧게 · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻 */}
+                {c.meet > 0 && (
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap motion-reduce:animate-none"
+                    title={`${c.meetToday > 0 ? '오늘' : '내일'} 근무 확정자가 있는데 집결 장소가 비어 있는 공고 ${c.meet}개`}
+                    data-other-meet={c.meet}
+                    data-other-meet-today={c.meetToday > 0 ? '' : undefined}
+                  >
+                    집결 없음 <b className={c.meetToday > 0 ? 'text-rose-600' : 'text-amber-600'}>{c.meet}</b>
                   </span>
                 )}
                 {/* ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가: 그 회사 오늘 행사에서 아파서·다쳐서·개인 사정으로 쉬거나 먼저 귀가한 사람 (같은 사람은 한 번 · 회사를 바꾸면 '오늘 진행 행사' 카드의 '오늘 쉼 · 먼저 귀가' 줄)
@@ -1773,13 +1861,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     ✏️ 정기 개선 2026-12-11 00:35: 오늘 근무 '변경 안 읽음'(빨강)이 보이면 '오늘 행사'도 줄임 · 내일 근무 '변경 안 읽음'만 있으면 '내일 행사'도 줄임 (같은 뜻이 겹침)
                     예전: {c.absent > 0 || c.overEnd > 0 ? null : c.today > 0 ? (…) : (c.tomorrow > 0 && (…))} */}
                 {/* ✏️ 정기 개선 2026-12-14 04:35: '|| c.sick > 0' 추가 (오늘 '쉼'이 보이면 오늘 행사가 있다는 뜻이라 '오늘 행사'를 줄임 · 예전: c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 ? null : …) */}
-                {c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 || c.sick > 0 ? null : c.today > 0 ? (
+                {/* ✏️ 정기 개선 2026-12-26 08:35: '|| c.meetToday > 0' 추가 (오늘 '집결 없음'(빨강)이 보이면 오늘 행사가 있다는 뜻이라 줄임) · 내일 '집결 없음'만 있으면 '내일 행사'도 줄임 ('c.meet === 0 &&') */}
+                {c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 || c.sick > 0 || c.meetToday > 0 ? null : c.today > 0 ? (
                   <span className="shrink-0 whitespace-nowrap" data-other-today>
                     오늘 행사 <b className="text-emerald-600">{c.today}</b>
                   </span>
                 ) : (
                   c.tomorrow > 0 &&
-                  c.change === 0 && ( // ✏️ 정기 개선 2026-12-11 00:35: 'c.change === 0 &&' 추가
+                  c.change === 0 &&
+                  c.meet === 0 && ( // ✏️ 정기 개선 2026-12-11 00:35: 'c.change === 0 &&' 추가 · ✏️ 정기 개선 2026-12-26 08:35: 'c.meet === 0 &&' 추가
                     <span className="shrink-0 whitespace-nowrap" data-other-tomorrow>
                       내일 행사 <b className="text-brand-600">{c.tomorrow}</b>
                     </span>
@@ -1809,8 +1899,49 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               {todoTotal}
             </span>
           </h2>
-          <ul className="divide-y divide-line">
-            {todos.map((t, i) => (
+          {/* ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 누르면 나오는 식으로 … 상황별로 버튼을 잘 정리해줘" — 예전: 모든 줄을 한 목록(<ul>)으로 길게 · todos.map
+              상황 버튼 4개 (출근 전 · 근무 중 · 끝난 뒤·정산 · 문의·서류 / 휴대폰 2×2 · 넓은 화면 한 줄) · 버튼에 상황 합계 + 가장 급한 줄 한 줄
+              누르면 그 상황의 줄만 버튼 아래에 펼침 (한 번에 하나 · details name) · 처음엔 가장 급한 상황 하나만 펼쳐 둠 · 할 일 없는 상황은 흐린 '✓ 할 일 없음' 칸
+              버튼 색 = 그 상황에서 가장 급한 줄 (빨강·주황·파랑) · 펼친 버튼은 그 색으로 채움 (0.15초) · 누르는 동안 0.97배 · 숫자가 바뀌면 톡 (0.25초) · 움직임 줄이기면 끔
+              줄 하나하나(문구·숫자·링크·버튼)는 예전 그대로 */}
+          <div className="relative pt-[9.25rem] md:pt-[4.75rem]" data-todo-sits={sitOpen ?? ''}>
+            {sits.map((s, si) =>
+              s.items.length === 0 ? (
+                <div key={s.key} className={`${SIT_POS} flex flex-col justify-center gap-0.5 rounded-xl bg-bg px-3 text-mute`} style={sitAt(si)} data-todo-sit-empty={s.key}>
+                  <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold">
+                    <Icon name={s.icon} />
+                    <span className="min-w-0 truncate">{s.label}</span>
+                  </span>
+                  <span className="text-[11px]">✓ 할 일 없음</span>
+                </div>
+              ) : (
+                <details key={s.key} name="todo-sit" open={s.key === sitOpen} className="group/sit" data-todo-sit={s.key} data-todo-sit-n={s.n}>
+                  <summary
+                    className={`${SIT_POS} flex cursor-pointer flex-col justify-center gap-0.5 rounded-xl px-3 ring-1 transition-[background-color,color,box-shadow,transform] duration-150 select-none before:hidden active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${SIT_TONE[s.tone][0]}`}
+                    style={sitAt(si)}
+                    data-todo-sit-btn={s.key}
+                    data-todo-sit-tone={s.tone}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-bold">
+                      <Icon name={s.icon} />
+                      <span className="min-w-0 truncate">{s.label}</span>
+                      <b
+                        key={s.n}
+                        className={`ml-auto shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full px-1.5 py-px text-[11px] transition-colors duration-150 motion-reduce:animate-none motion-reduce:transition-none ${SIT_TONE[s.tone][1]}`}
+                        data-todo-sit-count
+                      >
+                        {s.n}
+                      </b>
+                    </span>
+                    {s.top && (
+                      <span className="flex min-w-0 text-[11px] opacity-80" data-todo-sit-top>
+                        <span className="min-w-0 truncate">{s.top.key.startsWith('lapsed-') ? `결과 안 알림 · ${s.top.text}` : s.top.text}</span>
+                        {s.items.length > 1 && <span className="shrink-0 whitespace-nowrap">&nbsp;외 {s.items.length - 1}</span>}
+                      </span>
+                    )}
+                  </summary>
+          <ul className="divide-y divide-line" data-todo-panel={s.key}>
+            {s.items.map((t, i) => (
               // 줄이 위에서부터 차례로 살짝 올라옴 (0.25초 · 새로 생긴 일만 다시 올라옴 · 움직임 줄이기면 바로)
               <li
                 key={t.key}
@@ -1928,6 +2059,10 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               </li>
             ))}
           </ul>
+                </details>
+              ),
+            )}
+          </div>
         </section>
       )}
       {/* 인원이 모자란 공고: 흰 카드 + 작은 빨간 점 · 공고마다 한 줄 (사용자 요청 '디자인 더 깔끔하게') */}
@@ -1950,6 +2085,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     <Link href={`/admin/jobs/${j.id}?tab=apps`} className="min-w-0 flex-1 truncate font-semibold">
                       {j.title}
                     </Link>
+                    {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 이름 뒤에 역할 칩 (이름이 길어 줄어도 칩은 그대로 · 역할 없는 공고는 아무것도 안 그림) */}
+                    {roleOf(j) && <RoleChip job={j} title={roleTip(j)} className="shrink-0" />}
                     {/* 인원 미정 공고는 아무도 확정 안 됐을 때만 여기 나옴 → '10명 부족' 대신 '확정 0명' */}
                     <span className="shrink-0 text-sm font-bold text-rose-600" data-short-gap>
                       {headcountTbd(j) ? '확정 0명' : `${gap}명 부족`}
@@ -2022,6 +2159,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     <Link href={href} className="min-w-0 flex-1 truncate font-semibold">
                       {j.title}
                     </Link>
+                    {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 이름 뒤에 역할 칩 (역할 없는 공고는 아무것도 안 그림) */}
+                    {roleOf(j) && <RoleChip job={j} title={roleTip(j)} className="shrink-0" />}
                     <span className="shrink-0 text-sm font-bold whitespace-nowrap text-rose-600" data-day-short-gap={gap}>
                       <span className="mr-1 inline-block animate-[pop_0.25s_var(--ease-spring)_0.15s_both] rounded-md bg-amber-50 px-1.5 text-xs text-amber-800 ring-1 ring-amber-200 motion-reduce:animate-none" data-day-short-when>
                         {when}
@@ -2203,11 +2342,14 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             </Link>
           </Empty>
         ) : (
-          <div className="stagger grid gap-3 md:grid-cols-2">
+          // ✏️ 정기 개선 2026-12-24 21:35: grid-cols-1 더함 — 320px 폰에서 근무 시간 막대 글자(☕ 휴게 · 종료까지)가 칸을 333px로 넓혀 화면이 옆으로 밀리던 것 막기 (예전: className="stagger grid gap-3 md:grid-cols-2")
+          <div className="stagger grid grid-cols-1 gap-3 md:grid-cols-2">
             {todayJobs.map((j) => (
               <div key={j.id} id={`today-${j.id}`} className="card scroll-mt-24 space-y-3" data-today-job data-target-ring>
                 <Link href={`/admin/jobs/${j.id}?tab=att&date=${today}`} className="block transition active:scale-[0.99]">
-                <p className="font-bold">{j.title}</p>
+                {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 이름 뒤에 역할 칩 (역할 없는 공고는 그대로)
+                    예전: <p className="font-bold">{j.title}</p> */}
+                <p className="font-bold">{j.title}{roleOf(j) && <>{' '}<RoleChip job={j} title={roleTip(j)} /></>}</p>
                 <p className="text-sm text-sub">
                   {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: scheduleText(j)) */}
                   {scheduleText({ ...j, ...jobDay(j, today) })}
@@ -2249,6 +2391,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     end={hhmm(jobDay(j, today).end_time)}
                     serverNow={Date.now()}
                     className="mt-2.5"
+                    // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 칸 + 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지' (공고 글 그대로 · 계산 규칙은 그대로)
+                    brk={breakAt(j.conditions, today, kstAt(today, j.start_time), scheduledEnd(j, today))}
                   />
                 )}
                 </Link>
@@ -2260,19 +2404,30 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                       const u = callUsers.get(id)
                       // 늦는다고 알렸으면 도착 예정 시각 · 현장 위치 확인을 요청했으면 '현장' (이미 연락 온 사람 — 전화할 사람과 구분 · 정기 개선 2026-11-26 15:35)
                       const told = toldOf.get(`${j.id}|${id}`)
+                      // ✏️ 정기 개선 2026-12-24 08:35 (새로 추가): 연락이 없는데 지금 다른 곳(이 회사 다른 공고 · 내가 소속된 다른 회사)에서 근무 중이면 '· 다른 공고 근무 중' / '· ○○ 근무 중'
+                      //   늦어요·현장 연락이 있으면 그 글을 그대로 (예전 표시 그대로) · 0.25초 톡 · 움직임 줄이기면 없음
+                      const live = told ? undefined : liveElse.get(`${j.id}|${id}`)
                       return u?.phone ? (
                         <a
                           key={id}
                           href={`tel:${u.phone}`}
                           className="chip animate-pop gap-1 py-1 text-xs"
                           style={{ animationDelay: `${i * 40}ms` }}
-                          aria-label={`${u.name}에게 전화${told ? (told.kind === 'late' ? ` · ${told.eta ?? ''} 도착 예정` : ' · 현장 도착 확인 요청') : ''}`}
+                          // ✏️ 정기 개선 2026-12-24 08:35: live면 ' · 지금 다른 곳에서 근무 중' 더함 (예전: 늦어요·현장 연락만)
+                          aria-label={`${u.name}에게 전화${told ? (told.kind === 'late' ? ` · ${told.eta ?? ''} 도착 예정` : ' · 현장 도착 확인 요청') : live ? ` · 지금 ${live.co ?? `‘${live.title}’`}에서 근무 중` : ''}`}
                           data-absent-told={told?.kind}
+                          data-absent-live={live ? (live.co ? 'sib' : 'same') : undefined}
+                          title={live ? `지금 ${live.co ?? `‘${live.title}’`}에서 근무 중 · ${kstTime(new Date(live.at).toISOString())}부터` : undefined}
                         >
                           <Icon name="phone" className="text-emerald-600" /> {u.name}
                           {told && (
                             <span className={`font-semibold whitespace-nowrap ${told.kind === 'late' ? 'text-amber-700' : 'text-brand-700'}`}>
                               · {told.kind === 'late' ? (told.eta ? `${told.eta} 도착` : '늦어요') : '현장'}
+                            </span>
+                          )}
+                          {live && (
+                            <span className="inline-flex min-w-0 items-center whitespace-nowrap font-semibold text-sky-700 animate-pop [animation-duration:250ms] motion-reduce:animate-none" data-absent-live-text>
+                              ·&nbsp;<span className="max-w-[6.5em] truncate">{live.co ?? '다른 공고'}</span>&nbsp;근무 중
                             </span>
                           )}
                         </a>
@@ -2556,14 +2711,17 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             </Empty>
           </div>
         )}
-        <div className="stagger grid gap-3 md:grid-cols-2" data-dash-active>
+        {/* ✏️ 정기 개선 2026-12-24 21:35: grid-cols-1 더함 — 좁은 폰에서 긴 글자가 칸을 넓히지 않게 (예전: className="stagger grid gap-3 md:grid-cols-2") */}
+        <div className="stagger grid grid-cols-1 gap-3 md:grid-cols-2" data-dash-active>
           {activeJobs.map((j) => {
             // 남은 날이 모두 확정으로 다 참 → 막대 초록 · 모집 중인데 대기자가 남으면 '✓ 다 참 · 대기 n명' (공고 목록과 같은 기준 · 정기 개선 2026-11-25 17:35)
             const full = fullAhead(j, today)
             const fullWait = full && j.status === 'open' ? (waitingBy[j.id] ?? 0) : 0
             return (
             <Link key={j.id} href={`/admin/jobs/${j.id}`} className="card-link block">
-              <p className="font-bold">{j.title}</p>
+              {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 이름 뒤에 역할 칩 (역할 없는 공고는 그대로)
+                  예전: <p className="font-bold">{j.title}</p> */}
+              <p className="font-bold">{j.title}{roleOf(j) && <>{' '}<RoleChip job={j} title={roleTip(j)} /></>}</p>
               <p className="text-sm text-sub">
                 {fmtDateRange(j.start_date, j.end_date)} {scheduleText(j)}
                 {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}

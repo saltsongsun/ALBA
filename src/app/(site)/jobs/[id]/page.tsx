@@ -4,11 +4,14 @@ import SlotBar from '@/components/SlotBar'
 import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
 import Link from 'next/link'
+import NowNeedle from '@/components/NowNeedle' // ✏️ 정기 개선 2026-12-25 02:35: 하루 시간 띠 '지금' 바늘 (새로 추가)
 import HashFocus from '@/components/HashFocus'
 import { WorkerIdentityForm } from '@/components/AuthForms'
 import { notFound } from 'next/navigation'
 import { applyJob, cancelApplication, changeDates } from '@/app/actions/worker'
 import { ContactButtons } from '@/components/Contact'
+// ✏️ 정기 개선 2026-12-23 20:35: 담당자 번호 누르면 복사 (예전: 없음)
+import CopyPhone from '@/components/CopyPhone'
 import Flash from '@/components/Flash'
 import MessageChips from '@/components/MessageChips'
 import JobCard, { APP_STATUS, wageBadge } from '@/components/JobCard'
@@ -50,6 +53,12 @@ import { coworkersOnJob } from '@/lib/coworkers'
 import { AckButton, AckMark, ChangeRows, payShort, type Notice } from '@/components/NoticeAck' // ✏️ 정기 개선 2026-12-10 18:35: payShort 추가 (예전: AckButton, AckMark, ChangeRows, Notice)
 import { parseChanges, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-10 18:35: parseChanges 추가 (예전: signalOf, WAIT_HEAD)
 import WaitNoteLine from '@/components/WaitNoteLine'
+import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩
+import { traitKeysOf, type TraitKey } from '@/lib/traits' // ✏️ 정기 개선 2026-12-25 20:35: 같은 특징의 다른 공고 수 (새로 추가)
+import type { JobCondition } from '@/lib/types' // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가)
+import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187): 한 행사 역할별 공고
+import { eventRoles } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
+import { ApplyRoleExtras, RolePicker } from '@/components/RolePicker' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { workerInCompany } from '@/lib/company'
 import { dayStart, hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 목록 (새 부품)
@@ -167,7 +176,8 @@ function changeMarks(n: Notice, job: Job): Record<string, ChangeMark> {
 // ✏️ 정기 개선 2026-12-09 21:35: 일정 칸 아래 '하루 시간 띠' (새로 더함 · 예전엔 글자 '09:00 ~ 18:00'만)
 //   · 0~24시 띠에 근무 시간을 파랑으로 · 밤 시간(22~06시)은 띠 바탕을 살짝 어둡게, 그 시간에 걸친 근무는 남색으로
 //   · 밤 시간에 걸치면 아래에 '🌙 밤 시간(22~06시) n시간 포함' · 막대는 0.25초 늘어남 (움직임 줄이기면 바로) · 다음날 끝나는 근무는 두 토막
-function DayBar({ start, end }: { start: string; end: string }) {
+// ✏️ 정기 개선 2026-12-25 02:35: from·to 더함 — 행사가 오늘 열리면 띠 위에 '지금' 바늘(NowNeedle) (예전: function DayBar({ start, end }: { start: string; end: string }) · 띠 모양은 그대로)
+function DayBar({ start, end, from, to }: { start: string; end: string; from?: string; to?: string }) {
   const min = (t: string) => {
     const [h, m] = t.split(':').map(Number)
     return (h || 0) * 60 + (m || 0)
@@ -184,6 +194,8 @@ function DayBar({ start, end }: { start: string; end: string }) {
   const pct = (v: number) => `${(v / 1440) * 100}%`
   return (
     <span className="mt-2 block max-w-60" data-day-bar>
+      {/* ✏️ 정기 개선 2026-12-25 02:35: 띠를 바깥 칸(relative)으로 한 번 감쌈 — 바늘이 띠 위아래로 조금 나와도 잘리지 않게 (예전: 바로 아래 띠만 · 띠 자체는 그대로) */}
+      <span className="relative block">
       <span className="relative block h-2 overflow-hidden rounded-full bg-line/70" aria-hidden>
         {nights.map(([a, b]) => (
           <span key={a} className="absolute inset-y-0 bg-ink/10" style={{ left: pct(a), width: pct(b - a) }} />
@@ -204,6 +216,8 @@ function DayBar({ start, end }: { start: string; end: string }) {
             data-day-night-seg
           />
         ))}
+      </span>
+      {from && to && <NowNeedle from={from} to={to} />}
       </span>
       <span className="mt-0.5 flex justify-between text-[10px] leading-none text-mute tabular-nums" aria-hidden>
         <span>0시</span>
@@ -227,6 +241,26 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const [job, user] = await Promise.all([load(id), getUser()])
   if (!job || job.status === 'draft') notFound()
 
+  // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): '일 특징'마다 같은 특징의 다른 공고 수 — 홈 목록과 같은 기준 (근무자 공고 · 모집 중/마감 · 안 끝난 것 · 이 공고 빼고)
+  //   공고 글은 안 넘기고 특징 수만 셈 · 못 읽으면 줄이 없음
+  const traitKeysHere = job.audience === 'worker' ? splitTraits(job.conditions).traits.map((t) => t.key) : []
+  const traitMoreP: Promise<Partial<Record<TraitKey, number>>> = traitKeysHere.length
+    ? Promise.resolve(
+        db().from('jobs').select('id, conditions').eq('audience', 'worker').in('status', ['open', 'closed']).gte('end_date', kstDate()).neq('id', job.id).limit(500),
+      ).then(
+        (r) => {
+          const n: Partial<Record<TraitKey, number>> = {}
+          for (const j of (r.data ?? []) as { conditions: JobCondition[] | null }[]) {
+            const ks = traitKeysOf(j.conditions)
+            for (const k of traitKeysHere) if (ks.has(k)) n[k] = (n[k] ?? 0) + 1
+          }
+          return n
+        },
+        () => ({}),
+      )
+    : Promise.resolve({})
+  // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 같은 행사의 다른 역할 공고 (같은 회사 · 모집 중/마감만 · 임시·취소 안 보임)
+  const rolesP = siblingJobs(job).then((sibs) => eventRoles(job, sibs.filter((r) => ['open', 'closed'].includes(r.status))))
   // 날짜가 가까운 다른 모집 공고 3개 (공고 종류만 알면 되니 아래와 함께 읽음)
   const othersP = db()
     .from('jobs')
@@ -373,10 +407,14 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           .then((r) => (r.data ?? []) as { status: string; available_dates: string[] | null }[])
       : null,
   ])
+  const eventRoleJobs = await rolesP // ✏️ 사용자 요청 2026-12-22 (#187 · 새 줄)
+  const traitMore = await traitMoreP // ✏️ 정기 개선 2026-12-25 20:35 (새 줄): 같은 특징의 다른 공고 수
   const lastChange = jobNotes.change
   // ✏️ 정기 개선 2026-12-10 18:35: 맨 위 '일정이 바뀌었어요' 알림과 같은 조건일 때만 아래 칸에 '바뀜' 표시 (새 줄 · 예전: 없음)
   const marks =
     lastChange && app && ['approved', 'applied'].includes(app.status) && job.status !== 'cancelled' && job.end_date >= kstDate() ? changeMarks(lastChange, job) : {}
+  // ✏️ 사용자 요청 2026-12-22 (새로 추가): 공고 '일 특징' 칩 (추가 조건 안 '일 특징' 줄에서)
+  const jobTraits = splitTraits(job.conditions).traits
   const otherCounts = countApps(others, 'approved')
   const approved = counts[job.id] ?? 0
   const pendingIds = myDocs.filter((d) => d.status === 'pending').map((d) => d.id)
@@ -656,6 +694,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           {job.event_name && <span className="text-xs font-semibold text-mute">{job.event_name}</span>}
         </div>
         <h1 className="text-[22px] leading-snug font-extrabold">{job.title}</h1>
+        {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 이 행사 역할 고르기 (역할이 2개 이상일 때만 · 다른 역할을 누르면 그 공고로) */}
+        <RolePicker job={job} roles={eventRoleJobs} />
         {/* ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름 (공고 목록 카드와 같게 · 법인 표시는 1px 안쪽 · 길게 누르면 전체 이름)
             첫 글자 표시는 화면이 열릴 때 0.25초 톡 (움직임 줄이기 설정이면 안 움직임)
             예전: <p className="mt-1 text-sm font-semibold text-sub">🏢 {company.company_name}</p> */}
@@ -771,7 +811,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             {'\n'}
             {scheduleText(job)}
             {/* ✏️ 정기 개선 2026-12-09 21:35: 하루 시간 띠 (위 DayBar) */}
-            <DayBar start={job.start_time} end={job.end_time} />
+            {/* ✏️ 정기 개선 2026-12-25 02:35: from·to 더함 (오늘 열리는 행사면 '지금' 바늘 · 예전: <DayBar start={job.start_time} end={job.end_time} />) */}
+            <DayBar start={job.start_time} end={job.end_time} from={job.start_date} to={job.end_date} />
             {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (위 시간·띠는 기본 시간) — 새로 추가 */}
             <DayTimesRows job={job} />
           </Row>
@@ -833,6 +874,66 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             </Row>
           )}
           {job.task && <Row k="업무">{job.task}</Row>}
+          {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): '일 특징' 칩 — 어떤 일인지 한눈에 (칩이 차례로 톡 0.25초 · 움직임 줄이기면 없음)
+              '무슨 일인지 자세히'를 누르면 칩마다 한 줄 설명 · 저장은 추가 조건의 '일 특징' 줄 (아래 조건 목록에서는 뺌) */}
+          {jobTraits.length > 0 && (
+            <Row k="일 특징">
+              <span className="flex flex-wrap gap-1.5 whitespace-normal" data-job-traits={jobTraits.map((t) => t.key).join(' ')}>
+                {jobTraits.map((t, i) => (
+                  <span
+                    key={t.key}
+                    title={t.hint}
+                    data-job-trait={t.key}
+                    className="inline-flex animate-pop items-center gap-1 rounded-full bg-brand-50 px-2.5 py-1 text-[13px] leading-none font-semibold whitespace-nowrap text-brand-800 ring-1 ring-brand-100 [animation-duration:250ms] motion-reduce:animate-none"
+                    style={{ animationDelay: `${i * 40}ms` }}
+                  >
+                    <span aria-hidden>{t.emoji}</span>
+                    {t.label}
+                    {t.detail && <span className="font-medium text-brand-700">· {t.detail}</span>}
+                  </span>
+                ))}
+              </span>
+              <details className="group/tr mt-1.5 whitespace-normal" data-job-traits-more>
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-sub before:hidden">
+                  무슨 일인지 자세히
+                  <span aria-hidden className="transition-transform duration-200 group-open/tr:rotate-90 motion-reduce:transition-none">
+                    ›
+                  </span>
+                </summary>
+                <ul className="mt-1 space-y-0.5 text-[13px] text-sub">
+                  {jobTraits.map((t) => (
+                    <li key={t.key}>
+                      <span aria-hidden>{t.emoji}</span> {t.hint}
+                    </li>
+                  ))}
+                </ul>
+                {/* ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): 같은 특징의 다른 공고 → 홈에서 그 특징으로 거른 목록 (/?trait=…#jobs)
+                    다른 공고가 있는 특징만 · 펼칠 때 칩이 차례로 톡 (0.2초 · 움직임 줄이기면 없음) */}
+                {jobTraits.some((t) => (traitMore[t.key] ?? 0) > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5" data-job-traits-similar>
+                    <span className="text-xs font-semibold text-mute">같은 특징의 다른 공고</span>
+                    {jobTraits
+                      .filter((t) => (traitMore[t.key] ?? 0) > 0)
+                      .map((t, i) => (
+                        <Link
+                          key={t.key}
+                          href={`/?trait=${t.key}#jobs`}
+                          data-trait-similar={t.key}
+                          className="tap inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-brand-700 ring-1 ring-brand-100 transition-colors duration-150 hover:bg-brand-50 motion-safe:group-open/tr:animate-pop motion-safe:group-open/tr:[animation-duration:200ms]"
+                          style={{ animationDelay: `${i * 40}ms` }}
+                        >
+                          <span aria-hidden>{t.emoji}</span>
+                          {t.label} <span className="tabular-nums">{traitMore[t.key]}개</span>
+                          <span aria-hidden className="text-brand-500">
+                            ›
+                          </span>
+                        </Link>
+                      ))}
+                  </div>
+                )}
+              </details>
+            </Row>
+          )}
           {job.dress_code && (
             <Row k="복장" mark={marks['복장']}>
               {job.dress_code}
@@ -843,7 +944,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               {job.supplies}
             </Row>
           )}
-          {job.conditions.map((c, i) => (
+          {/* ✏️ 사용자 요청 2026-12-22: '일 특징' 줄은 위 칩으로 보이므로 여기서는 뺌 · 예전: {job.conditions.map(…)} */}
+          {splitTraits(job.conditions).rest.map((c, i) => (
             <Row key={i} k={c.label}>
               {c.value}
             </Row>
@@ -859,7 +961,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   {mgrName && <span className="block">{mgrName}</span>}
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5" data-manager-contact="company">
                     <span className="whitespace-nowrap">
-                      회사 담당{company.contact_name ? ` ${company.contact_name}` : ''} <span className="text-sub tabular-nums">{phoneFmt(coPhone)}</span>
+                      {/* ✏️ 정기 개선 2026-12-23 20:35: 번호를 누르면 복사 + '✓ 번호를 복사했어요' (CopyPhone · 글자 크기는 둘레 그대로 size="")
+                          예전: <span className="text-sub tabular-nums">{phoneFmt(coPhone)}</span> */}
+                      회사 담당{company.contact_name ? ` ${company.contact_name}` : ''} <CopyPhone digits={coPhone.replace(/\D/g, '')} text={phoneFmt(coPhone)} size="" />
                     </span>
                     <ContactButtons phone={coPhone} name={`${company.company_name} 담당자`} showNumber={false} />
                   </div>
@@ -869,7 +973,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5" data-manager-contact>
                   <span className="whitespace-nowrap">
                     {mgrName && `${mgrName} `}
-                    <span className="text-sub tabular-nums">{phoneFmt(job.manager_phone)}</span>
+                    {/* ✏️ 정기 개선 2026-12-23 20:35: 번호를 누르면 복사 (CopyPhone · 글자 크기는 둘레 그대로 size="")
+                        예전: <span className="text-sub tabular-nums">{phoneFmt(job.manager_phone)}</span> */}
+                    <CopyPhone digits={job.manager_phone.replace(/\D/g, '')} text={phoneFmt(job.manager_phone)} size="" />
                   </span>
                   <ContactButtons phone={job.manager_phone} name={`담당자 ${mgrName}`.trim()} showNumber={false} />
                 </div>
@@ -1471,6 +1577,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 {/* 전문가 의뢰는 회사가 고를 때 궁금한 말(경험·장비·포트폴리오)로 */}
                 <MessageChips target="message" pro={expert} multiDay={dates.length > 1} last={lastMessage} />
               </div>
+              {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): '다른 역할도 할 수 있어요' 칩 + '다른 일 제안' (같은 행사 다른 역할이 있을 때만) */}
+              {!expert && <ApplyRoleExtras job={job} roles={eventRoleJobs} />}
               {firstHere && (
                 <p className="flex items-start gap-2 rounded-xl bg-bg px-3.5 py-2.5 text-sm text-sub" data-first-company>
                   <Icon name="shield" className="mt-0.5 shrink-0 text-brand-600" />

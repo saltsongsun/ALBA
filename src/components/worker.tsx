@@ -32,6 +32,7 @@ import { onAccountPaste } from './accountPaste'
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import Fold from './Fold'
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
+import type { BreakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
 
 type GeoProblem = 'denied' | 'failed'
 
@@ -294,7 +295,14 @@ export function ClockPanel({
   waitHelp = null,
   arriveOk = false,
   routeHref = null,
+  brk = null,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 공고에 적힌 휴게 시간 (서버가 그날 시각으로 바꿔 줌 · 근무 시간 안일 때만)
+   * '종료까지' 초록 막대 위에 주황 칸 (0.25초 차오름) + 막대 아래 왼쪽 '☕ 휴게 12:00~13:00' / 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지' (주황 굵게)
+   * 예전: 휴게 표시 없이 초록 막대와 '종료(18:00)까지 …'만 · 없으면(null) 예전과 똑같음
+   */
+  brk?: BreakAt | null
   /**
    * ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): 행사장 길찾기 링크 (카카오맵) — 현장 위치 확인에 '멀어서' 막혔을 때 거리 막대 옆 '길찾기 ›'
    * 예전: 막혔을 때 길찾기는 위 연락처 줄에만
@@ -638,14 +646,38 @@ export function ClockPanel({
       {/* 계약 종료까지 얼마나 남았는지 */}
       {open && endAt && now < Date.parse(endAt) && (
         <div className="space-y-1">
-          <div className="h-2 overflow-hidden rounded-full bg-bg">
+          {/* ✏️ 정기 개선 2026-12-24 00:35: 막대 상자에 relative (안에 쉬는 시간 칸을 겹쳐 그리려고) — 예전: 'h-2 overflow-hidden rounded-full bg-bg' */}
+          <div className="relative h-2 overflow-hidden rounded-full bg-bg">
             <div
               className="h-full rounded-full bg-emerald-500 transition-[width] duration-700"
               style={{
                 width: `${Math.min(100, Math.max(2, ((now - Date.parse(open.clock_in)) / Math.max(1, Date.parse(endAt) - Date.parse(open.clock_in))) * 100))}%`,
               }}
             />
+            {/* ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 쉬는 시간 칸 — 주황 반투명 (쉬는 중이면 진하게) · 0.25초 왼쪽부터 차오름 · 움직임 줄이기면 없음
+                막대는 출근 시각 ~ 종료 시각 기준 (출근 전에 끝난 휴게는 안 그림) */}
+            {brk && (() => {
+              const s0 = Date.parse(open.clock_in)
+              const span = Math.max(1, Date.parse(endAt) - s0)
+              const bs = Date.parse(brk.startAt)
+              const be = Date.parse(brk.endAt)
+              if (be <= s0) return null
+              const left = Math.min(100, Math.max(0, ((bs - s0) / span) * 100))
+              const width = Math.max(0, Math.min(100, ((be - s0) / span) * 100) - left)
+              if (width <= 0) return null
+              const breakNow = now >= bs && now < be
+              return (
+                <span
+                  aria-hidden
+                  className={`absolute inset-y-0 origin-left animate-[grow_0.25s_ease-out_0.1s_both] rounded-full motion-reduce:animate-none ${breakNow ? 'bg-amber-500' : 'bg-amber-400/70'}`}
+                  style={{ left: `${left}%`, width: `${width}%` }}
+                  data-clock-break={breakNow ? 'now' : now < bs ? 'soon' : 'done'}
+                />
+              )
+            })()}
           </div>
+          {/* ✏️ 정기 개선 2026-12-24 04:35: 00:35에 넣은 왼쪽 '☕ 휴게 …/쉬는 시간 · …까지' 글을 뺌 — 바로 위 '출근 전에 챙길 것' 상자가 이미 '휴게 …'·'지금 휴게 시간 · …까지'를 보여 줘서 같은 말이 두 번 나왔어요
+              막대 안 주황 칸은 그대로 · 아래 줄은 맨 처음 모양 그대로 되돌림 (00:35 예전 = 지금: 오른쪽 '종료(…)까지' 한 줄만) */}
           <p className="text-right text-xs font-semibold text-sub">
             종료({endText})까지 {elapsedText(new Date(now).toISOString(), Date.parse(endAt))}
           </p>

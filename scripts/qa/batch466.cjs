@@ -27,7 +27,11 @@ const day = (n) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOString().s
 ;(async () => {
   await rest(`jobs?id=eq.${J}`, 'PATCH', { meeting_point: null })
   // 오늘 공고를 하루 종일(00:00~23:59)로 — 저녁(18:00 뒤)에 돌려도 '근무가 다 끝났으면 없음'에 걸리지 않게 (시각과 상관없이 같은 결과)
-  await rest(`jobs?id=eq.${J}`, 'PATCH', { start_time: '00:00:00', end_time: '23:59:00' })
+  // ✏️ 정기 개선 2026-12-26 08:35: 오늘 근무는 시작 시각 전까지만 '오늘 근무' 할 일이 되므로 (묶음 644) — 시작을 지금부터 1시간 뒤로 (23:58을 넘지 않게) · 끝은 그대로 23:59
+  //   예전: { start_time: '00:00:00', end_time: '23:59:00' }
+  const kNow = new Date(Date.now() + 9 * 3600e3 + 60 * 60e3)
+  const ahead = kNow.toISOString().slice(0, 10) === day(0) ? kNow.toISOString().slice(11, 16) : '23:58'
+  await rest(`jobs?id=eq.${J}`, 'PATCH', { start_time: `${ahead < '23:58' ? ahead : '23:58'}:00`, end_time: '23:59:00' })
   const [j1] = await rest(`jobs?id=eq.${J}`)
   const { applications: _a, company: _c, ...base } = j1
   const [wa] = await rest(`applications?job_id=eq.${J}&user_id=eq.${W}`)

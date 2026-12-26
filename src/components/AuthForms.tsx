@@ -25,6 +25,7 @@ import { parseRrn, weakPin } from '@/lib/validate'
 import { ageOn, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-10 03:35: 주민번호로 읽은 생년월일이 오늘보다 뒤인지 · 만 나이 (예전: 없음)
 import { onAccountPaste } from './accountPaste'
 import { phoneFmt } from '@/lib/format'
+import FormDraft from './FormDraft' // ✏️ 정기 개선 2026-12-25 06:35: 가입 중 적던 내용 이어 쓰기 (새로 추가)
 import type { MemberType } from '@/lib/types'
 
 const digitsOnly = (e: React.FormEvent<HTMLInputElement>) => {
@@ -721,6 +722,13 @@ function ConsentDetails({ items }: { items: readonly (readonly [string, string])
   )
 }
 
+/** ✏️ 정기 개선 2026-12-25 06:35: 가입 화면에서 잠깐 남겨 두는 칸 (민감 정보는 빼고 · 새로 추가) */
+const SIGNUP_DRAFT_FIELDS = ['name', 'phone', 'address', 'bank_name', 'account_holder', 'biz_name', 'biz_no', 'intro', 'portfolio_url']
+/** ✏️ 정기 개선 2026-12-25 06:35: 회사로 시작하기 화면에서 잠깐 남겨 두는 칸 (비밀번호는 빼고 · 새로 추가) */
+const COMPANY_DRAFT_FIELDS = ['company_name', 'business_no', 'ceo_name', 'name', 'phone']
+/** ✏️ 정기 개선 2026-12-25 06:35: 기존 회사에 합류 화면에서 잠깐 남겨 두는 칸 (비밀번호는 빼고 · 새로 추가) */
+const JOIN_DRAFT_FIELDS = ['code', 'name', 'phone']
+
 export function SignupForm({ next, type }: { next: string; type: MemberType }) {
   const [state, action] = useActionState(signup, null)
   const vendor = type === 'vendor'
@@ -731,6 +739,8 @@ export function SignupForm({ next, type }: { next: string; type: MemberType }) {
     <form action={action} onReset={keepInputs} onSubmit={needPhotoFirst} className="space-y-5">
       <Honeypot />
       <SignupProgress required={vendor ? VENDOR_REQUIRED : PERSON_REQUIRED} />
+      {/* ✏️ 정기 개선 2026-12-25 06:35: 은행 앱 등에 다녀와 화면이 새로 떠도 적던 칸을 이어 쓰기 — 이름·휴대폰·주소·은행·예금주·업체 칸만 (주민번호·비밀번호·계좌번호·사진·동의는 안 남김) · 새로 추가 */}
+      <FormDraft storeKey="signup-draft" fields={SIGNUP_DRAFT_FIELDS} />
       <input type="hidden" name="next" value={next} />
       <input type="hidden" name="member_type" value={type} />
       {vendor ? (
@@ -978,6 +988,8 @@ export function CompanySignupForm({ signedIn, own = [] }: { signedIn: boolean; o
     {own.length > 0 && <OwnSwitchForm />}
     <form action={action} onReset={keepInputs} className="space-y-5">
       <Honeypot />
+      {/* ✏️ 정기 개선 2026-12-25 06:35: 사업자등록증을 보러 다른 앱에 다녀와도 적던 칸 이어 쓰기 (비밀번호는 안 남김 · 새로 추가) */}
+      <FormDraft storeKey="company-draft" fields={COMPANY_DRAFT_FIELDS} />
       <section className="card space-y-4">
         <h2 className="font-bold">
           회사 정보 <span className="text-sm font-medium text-rose-500">필수</span>
@@ -1099,6 +1111,8 @@ export function JoinCompanyForm({ signedIn, name, code, worker }: { signedIn: bo
   return (
     <form action={action} onReset={keepInputs} className="space-y-5">
       <Honeypot />
+      {/* ✏️ 정기 개선 2026-12-25 06:35: 받은 코드를 보러 문자·메신저에 다녀와도 적던 칸 이어 쓰기 (비밀번호는 안 남김 · 초대 링크로 채워진 코드는 그대로 · 새로 추가) */}
+      <FormDraft storeKey="join-draft" fields={JOIN_DRAFT_FIELDS} />
       <section className="card space-y-4">
         <h2 className="font-bold">
           회사 코드 <span className="text-sm font-medium text-rose-500">필수</span>

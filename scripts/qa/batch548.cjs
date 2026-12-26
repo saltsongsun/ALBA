@@ -115,7 +115,7 @@ const call = (p, file, name, args, form) =>
     const ad = await mk(A)
     await ad.goto(`${D}/admin/jobs/${JT.id}?tab=att&date=${today}`, { waitUntil: 'networkidle' })
     const r1 = ad.locator(`[data-att-row="${P1}"]`)
-    await r1.getByText('수기로 출퇴근 등록').click()
+    await r1.locator('[data-att-add-btn]').click() // ✏️ 사용자 요청 2026-12-22 (관리자 버튼 위주): '출퇴근 등록' 버튼 (펼친 칸 제목도 같은 글이라 버튼으로) — 예전: r1.getByText('수기로 출퇴근 등록').click()
     await ad.waitForTimeout(400)
     const out1 = r1.locator('[data-att-add-out]')
     const hint = one(await r1.locator('[data-att-add-hint]').textContent().catch(() => ''))
@@ -157,7 +157,7 @@ const call = (p, file, name, args, form) =>
     // ── 3. 끝난 날: 퇴근 칸은 예전처럼 공고 종료 시각 ──
     await ad.goto(`${D}/admin/jobs/${JY.id}?tab=att&date=${yday}`, { waitUntil: 'networkidle' })
     const r3 = ad.locator(`[data-att-row="${P3}"]`)
-    await r3.getByText('수기로 출퇴근 등록').click()
+    await r3.locator('[data-att-add-btn]').click() // ✏️ 사용자 요청 2026-12-22 (관리자 버튼 위주): 예전: r3.getByText('수기로 출퇴근 등록').click()
     await ad.waitForTimeout(300)
     ok("대조: 끝난 날은 퇴근 칸에 '10:00' (예전 그대로) · 안내 없음", (await r3.locator('[data-att-add-out]').inputValue().catch(() => '')) === '10:00' && (await r3.locator('[data-att-add-hint]').count()) === 0)
 

@@ -24,6 +24,8 @@ import { dayStart, hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 사용자 �
 import { changedDays, dayTimesList, parseDayTimes, spanText } from '@/lib/dayTimes' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
 import { tellWorkers } from '@/lib/notify'
 import { contractNameOf, myWorkTab } from '@/lib/members'
+import { TRAIT_LABEL, traitValue } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징'
+import { withRole } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 역할별 공고
 import { overLimit } from '@/lib/ratelimit'
 import { sendPush } from '@/lib/push'
 import { agreedShiftFor, applyAgreedShift, freezeAttendance, requestShiftChange, span, supersedeLinked } from '@/lib/shift' // ✏️ 2026-12-12: supersedeLinked 추가 // ✏️ 정기 개선 2026-11-27 23:35: span
@@ -113,8 +115,17 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
   // 근무시간 절사: 새 공고 기본은 30분 단위 (사용자 지시 2026-11-09 '분 단위 인정은 기본이 안 되게 · 30분 단위가 기본')
   const round = int(form, 'round_unit', 30)
   const status = (['draft', 'open', 'closed', 'done', 'cancelled'] as const).find((m) => m === str(form, 'status')) ?? 'open'
-  const conditions = parseConditions(str(form, 'conditions', 5000))
+  // ✏️ 사용자 요청 2026-12-22: 'let'으로 바꿈 (아래 '일 특징'을 합치려고) · 예전: const conditions = parseConditions(…)
+  let conditions = parseConditions(str(form, 'conditions', 5000))
   if (!conditions) return { error: '근무 조건을 다시 입력해 주세요.' }
+  // ✏️ 사용자 요청 2026-12-22 (새로 추가): 공고 '일 특징' 칩 — 추가 조건 안 '일 특징' 한 줄로 저장 (새 DB 칸 없음)
+  //   공고 만들기 화면에서 보낸 칸(traits)이 있을 때만 바꿈 · 정해진 목록(lib/traits)에 있는 것만 · 최대 5개 · 없으면 그 줄을 뺌
+  if (form.has('traits')) {
+    const value = traitValue(form.getAll('traits').map(String), str(form, 'trait_skill', 40))
+    conditions = [...conditions.filter((c) => c.label !== TRAIT_LABEL).slice(0, value ? 14 : 15), ...(value ? [{ label: TRAIT_LABEL, value }] : [])]
+  }
+  // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): '역할' 한 줄 (한 행사를 설치·운영처럼 역할별 공고로 나눌 때) — 공고 만들기 화면에서 보낸 칸(role)이 있을 때만 · 비우면 그 줄을 뺌
+  if (form.has('role')) conditions = withRole(conditions, str(form, 'role', 40))
   // 모두싸인 등 다른 서비스 서명 링크 (https만)
   const contractUrl = str(form, 'contract_method') === 'external' ? optStr(form, 'contract_url', 500) : null
   if (contractUrl && !/^https:\/\/[^\s]+$/.test(contractUrl)) return { error: '서명 링크는 https://로 시작하는 주소로 넣어 주세요.' }
@@ -2461,6 +2472,39 @@ export async function remindOvertime(attendanceId: string) {
   await audit(admin.id, 'overtime.remind', att.user_id, `${att.work_date} ${afterMin}분`, admin.companyId)
   revalidatePath(`/admin/jobs/${att.job_id}`)
   backTo('연장 확인을 다시 알렸어요.')
+}
+
+// ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 출퇴근 탭 줄의 '서명 안 함' 옆 '알림' — 그 사람 한 명에게만 서명 요청 (문의함 + 휴대폰 알림)
+//   이 회사 공고(companyJob · 앱 서명 공고)이고 그 사람이 이 공고 서류를 아직 서명하지 않았을 때만 (이 회사 서류 · 서버에서 다시 셈)
+//   같은 사람에게는 10분에 한 번 · 글은 서류 탭 '앱 알림'(nudgeWorkers 'sign')과 같은 말 · 돌아오면 그 사람 줄(#att-사람)로
+export async function remindSignOne(jobId: string, userId: string, date: string) {
+  const admin = await requireAdmin()
+  if (!isUuid(jobId) || !isUuid(userId) || !isDate(date)) return
+  const job = await companyJob(admin, jobId)
+  if (!job || job.contract_method !== 'app') return
+  const backTo = (msg: string): never => redirect(`/admin/jobs/${jobId}?tab=att&date=${date}&m=${encodeURIComponent(msg)}#att-${userId}`)
+  const left = must(
+    await db().from('signed_docs').select('id').eq('company_id', job.company_id).eq('job_id', jobId).eq('user_id', userId).eq('status', 'pending').limit(1),
+  ) as { id: string }[]
+  if (!left.length) backTo('서명할 서류가 없어요.')
+  if (await overLimit(`sign-one:${jobId}:${userId}`, 1, 600)) backTo('방금 알렸어요. 10분 뒤에 다시 보낼 수 있어요.')
+  await tellWorkers([userId], {
+    senderId: admin.id,
+    companyId: job.company_id,
+    jobId,
+    title: SIGN_NUDGE,
+    text:
+      job.start_date <= kstDate()
+        ? `${job.title} 서류에 아직 서명하지 않았어요. 앱 '${myWorkTab(job.audience)}'에서 서명해 주세요.`
+        : `${job.title} ${job.audience === 'expert' ? '시작' : '근무'} 전에 앱 '${myWorkTab(job.audience)}'에서 서류에 서명해 주세요. 서명해야 근무 시작 버튼이 열려요.`,
+    url: '/me#sign-docs',
+    tag: `sign-${jobId}`,
+    button: 'sign',
+  })
+  await audit(admin.id, 'nudge.sign', userId, `${jobId} 1명`, admin.companyId)
+  revalidatePath('/admin/chat')
+  revalidatePath(`/admin/jobs/${jobId}`)
+  backTo('서명 알림을 보냈어요.')
 }
 
 /**

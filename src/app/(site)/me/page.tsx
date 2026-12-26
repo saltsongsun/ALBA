@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
 import { breakWindow, siteConditions } from '@/lib/conditions'
+import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
+import { roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35: 역할 칩을 그릴지 (새로 추가)
 import { canWrite, myReviewedJobs, newCommentsOnMine, reviewNudge } from '@/lib/community'
 import LevelCard from '@/components/LevelCard'
 import { computeXp, shiftFacts } from '@/lib/xp'
@@ -27,6 +29,7 @@ import { parseSickDay, SICK_DAY_ACTION, type SickReason } from '@/lib/signals' /
 import { endedByAdmin, INJURY_HELP, sickOf } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13
 import { sickCare } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 개인 사정이면 몸조리 말 빼기
 import { sickWord } from '@/lib/signals' // ✏️ 정기 개선 2026-12-13 21:35: '오늘 근무를 뺐어요' 카드 — 새로 추가
+import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 00:35: 담당자가 서명을 요청한 때 (새로 추가)
 import { isDeleted } from '@/lib/deleted' // ✏️
 import AutoRefresh from '@/components/AutoRefresh'
 import { db, must } from '@/lib/db'
@@ -38,6 +41,8 @@ import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
 import { upcomingWorkDays } from '@/lib/ics' // ✏️ 정기 개선 2026-12-19 04:35: '확정 근무 모두 달력에 넣기'에 들어갈 날 (새로 추가)
 import HashFlash from '@/components/HashFlash'
+import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 근무 카드 제목 옆에 역할 칩 (새로 추가)
+import RoleOfferCard from '@/components/RoleOfferCard' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { won } from '@/lib/format'
 import { answerOvertime, answerShift, confirmComing } from '@/app/actions/worker'
 import { answerOvertimeRaise } from '@/app/actions/worker' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 늘린 연장 답하기 (새로 추가)
@@ -557,6 +562,46 @@ export default async function MePage(props: PageProps<'/me'>) {
       )}
     </>
   )
+  // ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: 복장·준비물을 체크 칩으로 나눌 수 있는지 (쉼표·가운뎃점 등으로 나눔 · 20자 넘는 말이 있으면 칩 대신 적힌 그대로 한 줄씩 — 빠지는 말이 없게)
+  const prepSplit = (job: AppWithJob['job']) => {
+    const parts = `${job.dress_code ?? ''},${job.supplies ?? ''}`.split(/[,·、/\n]+/).map((x) => x.trim()).filter((x) => x.length > 0)
+    const uniq = [...new Set(parts)]
+    return uniq.length >= 2 && uniq.length <= 8 && uniq.every((x) => x.length <= 20) ? uniq : null
+  }
+  // 복장·준비물을 적힌 그대로 한 줄씩 (칩으로 못 나눌 때)
+  const prepRows = (job: AppWithJob['job'], tag: string) => (
+    <>
+      {job.dress_code && (
+        <p className="text-sm text-sub" {...{ [`data-${tag}-dress`]: '' }}>
+          <Icon name="shirt" className="text-mute" /> <b className="font-semibold text-sub">복장</b> {job.dress_code}
+        </p>
+      )}
+      {job.supplies && (
+        <p className="text-sm text-sub" {...{ [`data-${tag}-supplies`]: '' }}>
+          <Icon name="bag" className="text-mute" /> <b className="font-semibold text-sub">준비물</b> {job.supplies}
+        </p>
+      )}
+    </>
+  )
+  // ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: '예정된 근무' 목록의 내일 근무 카드에 '내일 챙길 것' (집결 · 복장·준비물 체크)
+  //   · 오늘 근무가 있어 위 '다음 근무' 큰 카드가 안 나올 때, 또는 내일 근무가 두 건 이상일 때 목록 카드에서도 전날 밤 미리 챙기게
+  //   · 체크는 큰 카드·오늘 근무 카드와 같은 저장 칸 (prep-공고-그날) → 내일 아침 오늘 근무 카드에 그대로 이어짐
+  //   · 내일 근무만 (모레부터는 목록을 짧게) · 취소된 공고 뺌 · 0.25초 올라오며 나타남 (움직임 줄이기면 그대로)
+  const tomorrowPrep = (a: AppWithJob) => {
+    const j = a.job
+    if (firstDay(a) !== tomorrow || j.status === 'cancelled' || !(j.meeting_point || j.dress_code || j.supplies)) return null
+    const chips = prepSplit(j)
+    return (
+      <div className="mt-2 animate-rise space-y-1 [animation-duration:250ms] motion-reduce:animate-none" data-tomorrow-prep={a.job_id}>
+        {j.meeting_point && (
+          <p className="text-sm text-sub" data-tomorrow-meet>
+            <Icon name="flag" className="text-mute" /> <b className="font-semibold text-sub">집결</b> {j.meeting_point}
+          </p>
+        )}
+        {chips ? <PrepChecklist storageKey={`prep-${a.job_id}-${firstDay(a)}`} items={chips} /> : prepRows(j, 'tomorrow')}
+      </div>
+    )
+  }
   // 확정 뒤 담당자가 시간·장소를 바꿨으면 눈에 띄게 — 무엇이 어떻게 바뀌었는지 바로 (공고까지 안 들어가도) · 안 읽었으면 '새'
   // (카드 전체 너비 — 목록 카드의 좁은 왼쪽 칸에 넣으면 두 줄로 꺾이고 새 값이 잘림)
   const changeNote = (a: AppWithJob) => {
@@ -758,6 +803,31 @@ export default async function MePage(props: PageProps<'/me'>) {
     })
   // 위 카드가 없으면 바로 가기(/me#sign-docs)는 오늘의 근무 카드의 첫 '서명 ›' 줄로
   const signAnchorJob = topDocs.length === 0 ? pendingDocs.find((d) => signInToday.has(d.job_id))?.job_id : undefined
+  // ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 이 공고 담당자가 서명을 요청한 때 (첫 줄 '✍️ 서류 서명 요청' · 24시간 안 · 내 문의함 최근 30개 안 · 가장 최근 것)
+  //   서명 줄 아래 '담당자가 서명을 기다려요 · HH:MM' — 알림을 놓쳐도 화면에서 바로 보이게 ('담당자가 근무 종료를 기다려요'와 같은 꼴)
+  //   서명할 서류가 남은 공고 줄에만 · 그 공고(job_id)로 온 글만 · 10분 안이면 점이 깜빡이고 줄이 톡 0.25초 (움직임 줄이기면 없음)
+  const signAskOf = (jobId: string) => {
+    const m = adminJobMsgs.find((x) => x.job_id === jobId && x.body.startsWith(SIGN_NUDGE) && Date.now() - Date.parse(x.created_at) < 24 * 3600_000)
+    if (!m) return null
+    const fresh = Date.now() - Date.parse(m.created_at) < 10 * 60_000
+    return { at: kstDate(m.created_at) === today ? kstTime(m.created_at) : `어제 ${kstTime(m.created_at)}`, fresh }
+  }
+  const signAskLine = (jobId: string, tone: 'amber' | 'rose' = 'amber') => {
+    const ask = signAskOf(jobId)
+    if (!ask) return null
+    return (
+      <p
+        className={`flex items-center gap-1.5 px-1 text-xs font-semibold ${tone === 'rose' ? 'text-rose-700' : 'text-amber-800'} ${ask.fresh ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+        data-sign-asked={ask.fresh ? 'fresh' : 'old'}
+      >
+        <span className="relative flex size-2 shrink-0" aria-hidden>
+          {ask.fresh && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-75 motion-reduce:hidden ${tone === 'rose' ? 'bg-rose-400' : 'bg-amber-400'}`} />}
+          <span className={`relative inline-flex size-2 rounded-full ${tone === 'rose' ? 'bg-rose-500' : 'bg-amber-500'}`} />
+        </span>
+        <span className="min-w-0 truncate">담당자가 서명을 기다려요 · {ask.at}</span>
+      </p>
+    )
+  }
   const jobsById = new Map(apps.map((a) => [a.job_id, a.job]))
   // ✏️ 사용자 요청 2026-12-12 "두번하니까 6명으로 떠 · 연동 되게": 같은 날을 다루는 예전 답 기다림 요청은 카드에서 뺌 (새 요청 하나만 · 답하면 예전 것도 정리됨)
   const askShifts = latestAsks(pendingShifts, (jid) => {
@@ -1068,7 +1138,9 @@ export default async function MePage(props: PageProps<'/me'>) {
               )}
               <Link href={`/jobs/${a.job_id}`} className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-bold">{a.job.title}</p>
+                  {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 제목 뒤에 역할 칩 (같은 행사 여러 역할에 지원했을 때 어느 역할인지 바로 보임 · 역할 없는 공고는 그대로)
+                      예전: <p className="font-bold">{a.job.title}</p> */}
+                  <p className="font-bold">{a.job.title}{roleOf(a.job) && <>{' '}<RoleChip job={a.job} /></>}</p>
                   <CompanyName job={a.job} />
                   <p className="text-sm text-sub">{fmtDateRange(a.job.start_date, a.job.end_date)}</p>
                   {/* ✏️ 정기 개선 2026-12-17 02:35 — 새로 추가: 여러 날 행사에서 일부 날만 골랐으면 '고른 날' 칩 (토 하늘 · 일 빨강 · 겹치는 날은 빨간 칩 ·
@@ -1416,6 +1488,8 @@ export default async function MePage(props: PageProps<'/me'>) {
           내 정보
         </Link>
       </div>
+      {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 담당자가 같은 행사의 다른 역할을 제안했을 때 — 바꾸기 / 괜찮아요 (제안이 없으면 아무것도 안 보임) */}
+      <RoleOfferCard userId={user.id} />
       {/* 담당자가 근무시간을 바꿨을 때: 계속하시겠습니까? */}
       {pendingShifts.length > 0 && (
         // ✏️ 정기 개선 2026-11-28 01:35: id · 바로 가기(채팅 버튼 · 알림)로 오면 테두리 한 번 (0.3초 · 움직임 줄이기면 없음)
@@ -1662,6 +1736,16 @@ export default async function MePage(props: PageProps<'/me'>) {
                         docJobLine(d.job_id)
                       )}
                     </span>
+                    {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 담당자가 이 공고 서명을 요청했으면 셋째 줄 '담당자가 서명을 기다려요 · HH:MM' (같은 공고 서류가 여럿이면 첫 줄에만) */}
+                    {topDocs.findIndex((x) => x.job_id === d.job_id) === i && signAskOf(d.job_id) && (
+                      <span
+                        className={`mt-0.5 flex items-center gap-1 text-xs font-bold text-amber-700 ${signAskOf(d.job_id)!.fresh ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                        data-sign-asked={signAskOf(d.job_id)!.fresh ? 'fresh' : 'old'}
+                      >
+                        <span className="size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
+                        <span className="min-w-0 truncate">담당자가 서명을 기다려요 · {signAskOf(d.job_id)!.at}</span>
+                      </span>
+                    )}
                   </span>
                   <span className={`shrink-0 whitespace-nowrap ${when.late ? 'text-rose-600' : 'text-brand-600'}`}>서명 →</span>
                 </Link>
@@ -1876,6 +1960,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               </p>
               <Link href={`/jobs/${nextApp.job_id}`} className="block text-lg font-bold">
                 {nextApp.job.title}
+                {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 제목 뒤에 역할 칩 (역할 없는 공고는 아무것도 안 그림) */}
+                {roleOf(nextApp.job) && <>{' '}<RoleChip job={nextApp.job} className="align-[3px]" /></>}
               </Link>
               <CompanyName job={nextApp.job} />
               <p className="text-sm text-sub">
@@ -1905,6 +1991,11 @@ export default async function MePage(props: PageProps<'/me'>) {
               {(() => {
                 const items = [...new Set(`${nextApp.job.dress_code ?? ''},${nextApp.job.supplies ?? ''}`.split(/[,·、/\n]+/).map((x) => x.trim()).filter((x) => x.length > 0 && x.length <= 20))].slice(0, 8)
                 return items.length >= 2 ? <PrepChecklist storageKey={`prep-${nextApp.job_id}-${firstDay(nextApp)}`} items={items} /> : null
+              })()}
+              {/* ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: 위 체크 칩이 안 나올 때(복장·준비물이 하나뿐이거나 길게 적힘) 적힌 그대로 한 줄씩 — 예전엔 이때 복장·준비물이 이 카드에 안 보였음 (칩이 나오면 아무것도 안 그림) */}
+              {(() => {
+                const items = [...new Set(`${nextApp.job.dress_code ?? ''},${nextApp.job.supplies ?? ''}`.split(/[,·、/\n]+/).map((x) => x.trim()).filter((x) => x.length > 0 && x.length <= 20))].slice(0, 8)
+                return items.length < 2 ? prepRows(nextApp.job, 'next') : null
               })()}
               {/* 360px에서 한 줄 (두 줄로 넘어가 '출퇴근을 눌러요.'만 떨어지던 것) */}
               <p className="text-xs text-mute" data-next-hint>오늘은 쉬는 날 · 근무 날 여기서 출퇴근해요</p>
@@ -1996,6 +2087,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         {job.title}
                         <span aria-hidden className="whitespace-nowrap text-base font-semibold text-mute">{'\u00a0'}›</span>
                       </Link>
+                      {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 제목 뒤에 역할 칩 (오늘 어느 역할로 일하는지 · 역할 없는 공고는 아무것도 안 그림) */}
+                      {roleOf(job) && <>{' '}<RoleChip job={job} className="align-[3px]" /></>}
                     </h3>
                     <p className="text-sm text-sub">
                       {(() => {
@@ -2191,6 +2284,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                         gpsRequired={job.gps_required}
                         serverNow={Date.now()}
                         paidFrom={paidFromOf(job, open)}
+                        // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 → '종료까지' 막대 위 주황 칸 + '☕ 휴게 12:00~13:00' / '☕ 쉬는 시간 · 13:00까지' (내 근무 시간 안일 때만 · 글 그대로)
+                        brk={breakAt(job.conditions, open.work_date, kstAt(open.work_date, todayShift(job, open).start_time), scheduledEnd(todayShift(job, open), open.work_date))}
                         // ✏️ 정기 개선 2026-12-15 12:35 (새로 추가): 담당자가 내 출근 확인 요청을 승인해 시작된 근무 (내 기록의 source·note) → '✓ 담당자 확인' 줄 + 기다리던 화면이었으면 효과 한 번
                         arriveOk={open.source === 'admin' && !!open.note?.includes('출근 확인 요청 승인')}
                         // ✏️ 정기 개선 2026-11-29 02:36: 오늘 출근한 뒤 이 공고 담당자가 보낸 '🏁 근무 종료 확인' (가장 최근 것 · 내 문의함 최근 30개 안)
@@ -2219,6 +2314,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 담당자가 서명을 요청했으면 '담당자가 서명을 기다려요 · HH:MM' */}
+                      {docsLeft > 0 && signAskLine(job.id)}
                       {/* ✏️ 정기 개선 2026-12-16 18:35 (새로 추가): 근무 중에 오늘 그다음 근무(다른 회사일 수도)가 남았으면 '그다음 근무 20:00' + 이 근무 끝과의 간격 한 줄
                           · 내 확정 근무만 (취소된 공고·오늘 고르지 않은 날·이미 기록 있는 근무·시간이 다 지난 근무 빼고) · 그날 서로 동의한 시간 변경이 있으면 그 시각
                           · 간격 30분 이하 노란 · 겹치면 빨간 · 다른 회사면 짧은 이름 (법인 표시는 1px) · 누르면 그 카드로 (테두리 한 번) · 0.25초 올라옴 (움직임 줄이기면 없음) · 예전: 없음 */}
@@ -2282,6 +2379,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                   ) : docsLeft > 0 && !over && !todayAtt?.clock_out ? (
                     // 누르면 바로 그 서류 서명 화면 (위로 올라가 찾지 않게) · 여러 건이면 서명 뒤 다음 서류로 이어짐
                     // ✏️ 오늘 근무를 이미 마쳤으면 '근무를 시작할 수 있어요'가 아니라 아래 '오늘 근무 완료'에 서명 줄 (정기 개선 2026-11-26 21:35)
+                    // ✏️ 정기 개선 2026-12-26 00:35: <>…</>로 묶고 아래에 '담당자가 서명을 기다려요 · HH:MM' 한 줄 (담당자가 요청했을 때만) — 예전: <Link …data-sign-before-start> 하나만
+                    <>
                     <Link
                       id={signAnchorJob === job.id ? 'sign-docs' : undefined}
                       href={`/docs/${jobDocs[0].id}`}
@@ -2291,6 +2390,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                       <span className="min-w-0 flex-1 font-semibold text-balance">서류 {docsLeft}건에 서명하면 근무를 시작할 수 있어요</span>
                       <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                     </Link>
+                    {signAskLine(job.id)}
+                    </>
                   ) : todayAtt?.clock_out ? (
                     <div className="space-y-3">
                       <div className="rounded-xl bg-bg px-4 py-3 text-center">
@@ -2383,6 +2484,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 담당자가 서명을 요청했으면 '담당자가 서명을 기다려요 · HH:MM' (근무 끝 줄과 같은 빨강) */}
+                      {docsLeft > 0 && signAskLine(job.id, 'rose')}
                       {/* ✏️ 정기 개선 2026-12-08 20:35: 오늘 남은 근무가 없으면 '다음 근무' 한 줄 (언제·몇 시 / 어느 회사·어느 공고 — 아래 '예정된 근무' 카드가 있으면 누르면 그 카드로)
                           · 다음 근무도 지원 결과 기다리는 것도 없으면 '다음 근무는 아직 없어요 · 알바 보기' · 0.25초 올라옴 (움직임 줄이기면 없음) · 예전: 이 줄 없음 */}
                       {!todayLeft(a) &&
@@ -2685,7 +2788,9 @@ export default async function MePage(props: PageProps<'/me'>) {
               >
               <div className="flex items-center gap-3">
                 <Link href={`/jobs/${a.job_id}`} className="min-w-0 flex-1">
-                  <p className="font-bold">{a.job.title}</p>
+                  {/* ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 제목 뒤에 역할 칩 (역할 없는 공고는 그대로)
+                      예전: <p className="font-bold">{a.job.title}</p> */}
+                  <p className="font-bold">{a.job.title}{roleOf(a.job) && <>{' '}<RoleChip job={a.job} /></>}</p>
                   <CompanyName job={a.job} />
                   <p className="text-sm text-sub">
                     {fmtDateRange(a.job.start_date, a.job.end_date)} {scheduleText(a.job)}
@@ -2712,6 +2817,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               </div>
               {changeNote(a)}
               {latestAnnounce.has(a.job_id) && noticeBox(latestAnnounce.get(a.job_id)!, a.job.company_id, '📢 담당자 공지', 'line-clamp-2')}
+              {/* ✏️ 정기 개선 2026-12-24 17:35 — 새로 추가: 내일 근무면 '집결 · 챙길 것 체크' (위 tomorrowPrep · 모레부터는 아무것도 안 그림) */}
+              {tomorrowPrep(a)}
               {comingRow(a)}
               </div>
             ))}
@@ -2775,6 +2882,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                     {/* 제목을 누르면 공고 ('지난 근무' 화면과 같게 — 이용 기록: 제목을 눌러도 반응이 없어 여러 번 누름) */}
                     <Link href={`/jobs/${job.id}`} className="block font-bold transition-opacity after:absolute after:inset-0 after:content-[''] active:opacity-60" data-history-title>
                       {job.title}
+                      {/* ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가: 역할 공고면 제목 뒤에 역할 칩 (어느 역할로 일했는지 · 역할 없는 공고는 아무것도 안 그림) */}
+                      {roleOf(job) && <>{' '}<RoleChip job={job} /></>}
                       <span aria-hidden className="whitespace-nowrap text-sm font-semibold text-mute">{'\u00a0'}›</span>
                     </Link>
                     <CompanyName job={job} />

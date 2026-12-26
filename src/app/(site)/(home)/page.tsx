@@ -11,7 +11,8 @@ import { scheduleText } from '@/lib/docs'
 import { getUser } from '@/lib/session'
 import { redirect } from 'next/navigation'
 import { isPro } from '@/lib/members'
-import { hhmm, kstAt, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-13 01:35: hhmm 추가 (예전: kstAt, kstDate)
+import { hhmm, kstAt, kstDate, kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-13 01:35: hhmm 추가 (예전: kstAt, kstDate) · ✏️ 정기 개선 2026-12-26 04:35: kstTime 추가 (서명 요청 시각)
+import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 담당자 서명 요청 글 첫머리
 import { waitingAsk } from '@/lib/shiftLink' // ✏️ 정기 개선 2026-12-13 01:35: 오늘 근무시간 변경 답 기다림
 import type { ShiftChange } from '@/lib/types' // ✏️ 정기 개선 2026-12-13 01:35
 import { estimateDay, scheduledEnd, shiftOf, workOver } from '@/lib/pay' // ✏️ 정기 개선 2026-12-21 01:35: estimateDay 추가 (예전: scheduledEnd, shiftOf, workOver)
@@ -31,7 +32,10 @@ import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import MoreJobs from '@/components/MoreJobs'
 import KeepChipInView from '@/components/KeepChipInView'
 import { AREAS, areaOf, isArea, type Area } from '@/lib/area' // ✏️ 정기 개선 2026-12-20 21:35 (새로 추가): 공고 주소 → 지역(서울·경기 …) 칩
+import { isTraitKey, TRAITS, traitKeysOf, type TraitKey } from '@/lib/traits' // ✏️ 정기 개선 2026-12-25 16:35 (새로 추가): '일 특징'(💪 힘쓰는 일 · 🙂 처음도 OK …)으로 거르기
 import { otWaitCount } from '@/lib/otWait' // ✏️ 정기 개선 2026-12-14 22:35: 담당자가 인정한 연장 근무 '확인' 기다림 수 (새로 추가)
+import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 카드 '같은 행사 다른 역할'
+import { roleOfferWaitCount } from '@/lib/roleOfferWait' // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 아직 답 안 한 역할 제안 수 (인사 줄)
 
 /** 홈 공고 목록: 한 번에 보이는 공고 수 · '더 보기' 한 번에 늘어나는 수 · 최대 */
 const MORE_STEP = 50
@@ -87,6 +91,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   const shown = Math.min(MORE_MAX, Math.max(MORE_STEP, Math.ceil((Number(sp.n) || MORE_STEP) / MORE_STEP) * MORE_STEP))
   // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 담당자가 연장을 인정해 내 '맞아요, 확인'을 기다리는 근무 수 — 다른 읽기와 함께 돌고 인사 줄에서 씀 (내 기록만 · 못 읽으면 0)
   const otWaitP = getUser().then((u) => (u ? otWaitCount(u.id) : 0)).catch(() => 0)
+  // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 담당자가 보낸 '다른 역할 제안' 중 아직 답 안 한 수 — '내 근무' 제안 카드와 같은 기준 (내 글·내 지원서만 · 못 읽으면 0)
+  const roleWaitP = getUser().then((u) => (u ? roleOfferWaitCount(u.id) : 0)).catch(() => 0)
   const [user, rows, myApps] = await Promise.all([
     getUser(),
     (company ? jobsQuery.eq('company_id', company.id) : jobsQuery)
@@ -200,6 +206,14 @@ export default async function HomePage(props: PageProps<'/'>) {
   const area: Area | null = isArea(sp.area) ? sp.area : null
   // ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 정렬 (?sort=pay → 하루 금액이 큰 순 · 다른 값은 무시하고 예전처럼 날짜순)
   const sort: 'pay' | null = sp.sort === 'pay' ? 'pay' : null
+  // ✏️ 정기 개선 2026-12-25 16:35 (새로 추가): '일 특징'으로 거르기 (?trait=easy · 목록에 있는 특징 키만 받음, 다른 값은 무시)
+  const trait: TraitKey | null = isTraitKey(sp.trait) ? sp.trait : null
+  const traitCache = new Map<string, Set<TraitKey>>()
+  const traitsOfJob = (j: JobWithAppStatus) => {
+    let t = traitCache.get(j.id)
+    if (!t) traitCache.set(j.id, (t = traitKeysOf(j.conditions)))
+    return t
+  }
   // 칩 줄에서 가장 오른쪽에 켜진 거르기 (줄 밖에 숨어 있으면 보이게 밀어 줌)
   const lastOn = known ? 'known' : good ? 'good' : avail ? 'avail' : when
   const plus = (n: number) => kstDate(new Date(Date.parse(`${today}T12:00:00+09:00`) + n * 86_400_000))
@@ -209,7 +223,8 @@ export default async function HomePage(props: PageProps<'/'>) {
   const overlaps = (j: JobWithAppStatus, from: string, to: string) => j.start_date <= to && j.end_date >= from
   // ✏️ 정기 개선 2026-12-11 00:35: c(겹침 빼기, 기본 켬) 추가 — 끄면 '겹쳐서 뺀 공고'만 셀 때 씀 (예전: (j, w, a, g, k = known))
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 고른 지역) 추가 — null이면 지역 칩 수를 셀 때 씀 (예전: (j, w, a, g, k = known, c = true))
-  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known, c = true, r: Area | null = area) => {
+  // ✏️ 정기 개선 2026-12-25 16:35: t(일 특징, 기본은 고른 특징) 추가 — null이면 특징 칩 수를 셀 때 씀 (예전: (j, w, a, g, k = known, c = true, r = area))
+  const matches = (j: JobWithAppStatus, w: typeof when, a: boolean, g: boolean, k: boolean = known, c = true, r: Area | null = area, t: TraitKey | null = trait) => {
     if (w === 'soon' && !overlaps(j, today, plus(1))) return false
     if (w === 'weekend' && !overlaps(j, dow === 0 ? today : sat, sun)) return false
     if (w === 'week' && !overlaps(j, today, plus(7))) return false
@@ -219,6 +234,7 @@ export default async function HomePage(props: PageProps<'/'>) {
     if (g && !((ratings[j.company_id]?.avg ?? 0) >= 4)) return false
     if (k && !workedCos.has(j.company_id)) return false
     if (r && areaOf(j.address) !== r) return false // ✏️ 정기 개선 2026-12-20 21:35: 고른 지역의 공고만 (주소를 모르는 공고는 뺌)
+    if (t && !traitsOfJob(j).has(t)) return false // ✏️ 정기 개선 2026-12-25 16:35: 고른 '일 특징'이 있는 공고만
     return true
   }
   const listed = jobs.filter((j) => matches(j, when, avail, good))
@@ -237,6 +253,23 @@ export default async function HomePage(props: PageProps<'/'>) {
     return [...n].sort((x, y) => y[1] - x[1] || AREAS.indexOf(x[0]) - AREAS.indexOf(y[0]))
   })()
   const showAreas = (areaRows.length >= 2 && areaBase >= 6) || !!area
+  // ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: '일 특징' 칩 (다른 거르기·지역은 그대로 두고 특징만 뺀 공고를 특징별로 셈 · 많은 순, 같으면 특징 목록 순)
+  //   지역 칩과 같은 기준: 공고가 6개 이상이고 고를 특징이 2개 이상일 때만 줄이 보임
+  //   모든 공고에 다 있는 특징은 칩으로 안 둠 (눌러도 그대로라 고를 게 없음) · 고른 특징은 0개여도 칩이 남아 풀 수 있음
+  let traitBase = 0
+  const traitRows = (() => {
+    const n = new Map<TraitKey, number>()
+    for (const j of jobs) {
+      if (!matches(j, when, avail, good, known, true, area, null)) continue
+      traitBase++
+      for (const k of traitsOfJob(j)) n.set(k, (n.get(k) ?? 0) + 1)
+    }
+    const order = (k: TraitKey) => TRAITS.findIndex((t) => t.key === k)
+    const rows = [...n].filter(([k, c]) => c < traitBase || k === trait)
+    if (trait && !rows.some(([k]) => k === trait)) rows.push([trait, 0])
+    return rows.sort((x, y) => y[1] - x[1] || order(x[0]) - order(y[0]))
+  })()
+  const showTraits = (traitRows.length >= 2 && traitBase >= 6) || !!trait
   // ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: '지원 가능만'에서 내 확정 근무와 겹쳐서 뺀 공고 수 (다른 조건은 다 맞는 것만)
   const clashOut = avail ? jobs.filter((j) => fullClash(j) && matches(j, when, true, good, known, false)).length : 0
   // 지원할 수 있는 공고를 위에, 오늘 근무가 끝난 공고는 맨 아래 따로 (제목의 숫자는 위쪽만)
@@ -259,6 +292,14 @@ export default async function HomePage(props: PageProps<'/'>) {
   const firstNew = shown > MORE_STEP ? [...live, ...done].find((j) => jobs.indexOf(j) >= shown - MORE_STEP)?.id : undefined
   // 볼 공고가 없거나 오늘 근무가 끝난 공고만 남음 (가입 안내를 '미리 가입해 두세요'로)
   const noLive = jobs.every(doneToday)
+  // ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 같은 행사(같은 회사 · 같은 행사명 · 둘 다 역할 줄 · 날짜 겹침)에서 함께 모집 중인 다른 역할 이름
+  //   이미 읽은 이 목록 안에서만 찾음 (새로 읽지 않음 · 다른 회사 공고는 절대 묶지 않음) · 모집 중이고 오늘 근무가 안 끝난 공고만 · 같은 이름은 한 번
+  const roleMatesOf = (j: JobWithAppStatus): string[] => {
+    const mine = roleOf(j)
+    if (!mine) return []
+    const names = jobs.filter((o) => o.status === 'open' && !doneToday(o) && isSibling(j, o)).map((o) => roleOf(o))
+    return [...new Set(names)].filter((r): r is string => !!r && r !== mine)
+  }
   const jobCard = (j: JobWithAppStatus) => (
     <JobCard
       key={j.id}
@@ -277,11 +318,14 @@ export default async function HomePage(props: PageProps<'/'>) {
       hideCompany={!!company}
       anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : undefined}
       payFirst={sort === 'pay' && !doneToday(j) /* ✏️ 정기 개선 2026-12-21 01:35: 일당순일 때 '하루 약' 칸 (새로 추가) */}
+      roleMates={roleMatesOf(j) /* ✏️ 정기 개선 2026-12-22 19:35: 같은 행사 다른 역할 (새로 추가) */}
+      traitOn={trait /* ✏️ 정기 개선 2026-12-25 16:35: 홈에서 고른 '일 특징' → 카드 칩 맨 앞에 진하게 (새로 추가) */}
     />
   )
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역, 기본은 지금 고른 지역) 추가 — 다른 칩을 눌러도 지역은 그대로 (예전: (w, a, g, k = known))
   // ✏️ 정기 개선 2026-12-21 01:35: o(정렬, 기본은 지금 정렬) 추가 — 거르기 칩·더 보기·조건 풀기를 눌러도 일당순 그대로 (예전: (w, a, g, k = known, r = area))
-  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort) => {
+  // ✏️ 정기 개선 2026-12-25 16:35: t(일 특징, 기본은 지금 고른 특징) 추가 — 다른 칩·정렬·더 보기를 눌러도 특징은 그대로 (예전: (w, a, g, k = known, r = area, o = sort))
+  const filterQuery = (w: string | null, a: boolean, g: boolean, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort, t: TraitKey | null = trait) => {
     const q = new URLSearchParams()
     if (company) q.set('co', company.id)
     if (w) q.set('when', w)
@@ -290,12 +334,14 @@ export default async function HomePage(props: PageProps<'/'>) {
     if (k) q.set('known', '1')
     if (r) q.set('area', r) // ✏️ 정기 개선 2026-12-20 21:35
     if (o) q.set('sort', o) // ✏️ 정기 개선 2026-12-21 01:35
+    if (t) q.set('trait', t) // ✏️ 정기 개선 2026-12-25 16:35
     return q
   }
   // ✏️ 정기 개선 2026-12-20 21:35: r(지역) 추가 (예전: (w, a, g = good, k = known) · filterQuery(w, a, g, k))
   // ✏️ 정기 개선 2026-12-21 01:35: o(정렬) 추가 (예전: (w, a, g = good, k = known, r = area) · filterQuery(w, a, g, k, r))
-  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort) => {
-    const s = filterQuery(w, a, g, k, r, o).toString()
+  // ✏️ 정기 개선 2026-12-25 16:35: t(일 특징) 추가 (예전: (w, a, g = good, k = known, r = area, o = sort) · filterQuery(w, a, g, k, r, o))
+  const filterHref = (w: string | null, a: boolean, g: boolean = good, k: boolean = known, r: Area | null = area, o: 'pay' | null = sort, t: TraitKey | null = trait) => {
+    const s = filterQuery(w, a, g, k, r, o, t).toString()
     return s ? `/?${s}#jobs` : '/#jobs'
   }
   // 같은 거르기 그대로 50개 더 · 새로 붙은 첫 공고로 내려감
@@ -325,6 +371,9 @@ export default async function HomePage(props: PageProps<'/'>) {
     // ✏️ 정기 개선 2026-12-20 21:35 — 새로 추가: 고른 지역에 없으면 지역을 풀면 몇 개인지 (가장 먼저 권함)
     const allAreas = area ? jobs.filter((j) => matches(j, when, avail, good, known, true, null)).length : 0
     if (allAreas > 0) loosen.unshift({ label: '지역 전체', n: allAreas, href: filterHref(when, avail, good, known, null) })
+    // ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: 고른 '일 특징' 공고가 없으면 특징을 풀면 몇 개인지 (가장 먼저 권함 · 지역은 그대로)
+    const allTraits = trait ? jobs.filter((j) => matches(j, when, avail, good, known, true, area, null)).length : 0
+    if (allTraits > 0) loosen.unshift({ label: '특징 전체', n: allTraits, href: filterHref(when, avail, good, known, area, sort, null) })
     loosen.splice(2)
   }
   // 오늘 확정된 근무가 있으면 맨 위에서 바로 출퇴근 화면으로 (카톡 링크로 들어와도 한 번에)
@@ -416,7 +465,11 @@ export default async function HomePage(props: PageProps<'/'>) {
   const todayState: 'before' | 'working' | 'done' = todayAtt?.clock_out ? 'done' : todayAtt?.clock_in ? 'working' : 'before'
   // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 연장 확인 기다림 — 인사 줄 '연장 확인 n건' (주황 점) · 오늘 할 일이 없으면 눌러서 내 근무의 그 카드로 바로 (#ot-confirm)
   const otWait = await otWaitP
-  const helloHref = otWait > 0 && (!todayJob || todayState === 'done') ? '/me#ot-confirm' : '/me'
+  // ✏️ 정기 개선 2026-12-23 07:35: 역할 제안을 기다리면 '역할 제안 n건' · 오늘 할 일·연장 확인이 없으면 눌러서 '내 근무'의 제안 카드로 바로 (#role-offer)
+  //   예전: const helloHref = otWait > 0 && (!todayJob || todayState === 'done') ? '/me#ot-confirm' : '/me'
+  const roleWait = await roleWaitP
+  const free = !todayJob || todayState === 'done'
+  const helloHref = otWait > 0 && free ? '/me#ot-confirm' : roleWait > 0 && free ? '/me#role-offer' : '/me'
   // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 오늘 나에게 적용되는 근무시간 — 내 근무의 오늘 카드와 같은 기준
   //   (출퇴근 기록에 묶인 시간 → 오늘 동의한 변경 → 공고 시간). 담당자가 공고 시간을 바꿔 내 답을 기다리면 기록은 예전 시간이라,
   //   예전엔 카드에 공고(바뀐) 시간이 보이고 시작까지 남은 시간·'시간 지남'도 공고 시간으로 셌음
@@ -448,6 +501,45 @@ export default async function HomePage(props: PageProps<'/'>) {
   const outNudged =
     outLate && todayAsk && todayJob && user ? await overdueShiftFor(user.id).then((o) => !!o && o.jobId === todayJob.id && !!o.askedAt, () => false) : false
   const heroAsk = todayAsk && todayState !== 'done' && !outNudged ? todayAsk : undefined
+  // ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 오늘 근무 카드가 '근무 종료를 아직 안 눌렀어요'를 보여 주는데, 맨 위 빨간 안내(ClockOutPrompt)도 같은 근무를 가리키면
+  //   홈에서는 맨 위 안내를 숨기고 이 카드 하나로 (같은 말이 두 번 안 보이게 · 다른 화면의 맨 위 안내는 그대로 · '나중에' 규칙도 그대로)
+  //   담당자가 근무 종료 버튼을 보냈으면 그 시각을 카드에 한 줄로 옮겨 보여 줌 (맨 위 안내에만 있던 말이 사라지지 않게)
+  //   같은 요청 안에서 한 번만 읽음 (overdueShiftFor는 cache) · 못 읽으면 예전처럼 둘 다 보임
+  const outCover =
+    todayJob && user && todayState === 'working' && outLate
+      ? await overdueShiftFor(user.id).then((o) => (o && o.jobId === todayJob.id ? { askedAt: o.askedAt ?? null } : null), () => null)
+      : null
+  // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 오늘 근무 카드가 '서명 →'이면 그 공고 담당자가 서명을 요청한 때 한 줄 ('담당자가 기다려요 · 09:48', 시각은 안 잘리게)
+  //   내 문의함 · 그 공고(job_id) · 그 공고 회사(company_id) 글만 · 첫 줄 '✍️ 서류 서명 요청' · 24시간 안 가장 최근 것 (내 근무 화면 서명 줄과 같은 규칙)
+  //   근무 종료 버튼 줄('담당자가 기다려요')이 이미 있으면 한 줄만 (카드가 길어지지 않게) · 못 읽으면 줄 없이 예전 그대로
+  const signAsk =
+    todayJob && user && todaySignId && !outCover?.askedAt
+      ? await db()
+          .from('messages')
+          .select('body, created_at, job_id, company_id, thread_user_id, from_admin')
+          .eq('thread_user_id', user.id)
+          .eq('job_id', todayJob.id)
+          .eq('company_id', todayJob.company_id)
+          .eq('from_admin', true)
+          .order('created_at', { ascending: false })
+          .limit(30)
+          .then(
+            (r) => {
+              const m = ((r.data ?? []) as { body: string; created_at: string; job_id: string | null; company_id: string | null; thread_user_id: string; from_admin: boolean }[])
+                .filter((x) => x.thread_user_id === user.id && x.from_admin === true && x.job_id === todayJob.id && x.company_id === todayJob.company_id && x.body.startsWith(SIGN_NUDGE) && Date.now() - Date.parse(x.created_at) < 24 * 3600_000)
+                .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+              if (!m) return null
+              return { at: kstDate(m.created_at) === today ? kstTime(m.created_at) : `어제 ${kstTime(m.created_at)}`, fresh: Date.now() - Date.parse(m.created_at) < 10 * 60_000 }
+            },
+            () => null,
+          )
+      : null
+  // ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 확정된 근무가 회사 두 곳 이상이면 오늘 근무 카드 제목 앞에 회사 짧은 이름 ('둘째 · 공고 제목')
+  //   어느 회사 근무인지 바로 알게 (한 회사만이면 그대로) · 내 지원만 셈 (이 회사 공고 모음이면 이 회사 것만이라 늘 한 곳)
+  const heroCo =
+    todayJob?.company?.company_name && new Set(myLive.filter((r) => r.status === 'approved').map((r) => r.job!.company_id)).size >= 2
+      ? companyParts(todayJob.company.company_name).core
+      : null
   // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 카드 시간 줄 뒤에 붙일 바뀌는 시간 ('22:30까지' · 시작도 바뀌면 '10:00~22:30')
   //   지금 시간과 다를 때만 (출근 전이면 이미 공고의 바뀐 시간이 보여서 같을 수 있음) · 서명이 먼저면 없음
   const timeAsk =
@@ -504,15 +596,19 @@ export default async function HomePage(props: PageProps<'/'>) {
               : { key: 'today', text: '오늘 근무 있음', dot: 'bg-brand-500' }),
       // ✏️ 정기 개선 2026-12-14 22:35 (새로 추가): 담당자가 연장을 인정해 내 확인을 기다리면 오늘 근무 다음에 (할 일이라 확정·대기보다 앞)
       otWait > 0 && { key: 'ot', text: `연장 확인 ${otWait}건`, dot: 'bg-amber-400' },
+      // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 답할 역할 제안 — 내가 답해야 하는 일이라 확정·대기보다 앞 (파란 점 · 처음 보일 때 0.25초 톡)
+      roleWait > 0 && { key: 'role', text: `역할 제안 ${roleWait}건`, dot: 'bg-brand-500', pop: true },
       upcomingCount > 0 && { key: 'approved', text: `확정 ${upcomingCount}건`, dot: 'bg-emerald-500' },
       waitingCount > 0 && { key: 'waiting', text: `확정 대기 ${waitingCount}건`, dot: 'bg-amber-400' },
       lapsedCount > 0 && { key: 'result', text: `지원 결과 ${lapsedCount}건`, dot: 'bg-gray-400' },
-    ] as ({ key: string; text: string; dot: string; live?: boolean } | false | null | undefined)[]
-  ).filter((x): x is { key: string; text: string; dot: string; live?: boolean } => !!x)
+    ] as ({ key: string; text: string; dot: string; live?: boolean; pop?: boolean } | false | null | undefined)[] // ✏️ 정기 개선 2026-12-23 07:35: pop 더함 (예전: live?: boolean까지)
+  ).filter((x): x is { key: string; text: string; dot: string; live?: boolean; pop?: boolean } => !!x)
 
   return (
     <>
       <Flash m={sp.m} />
+      {/* ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 오늘 근무 카드가 같은 근무 종료 안내를 보여 주면 맨 위 안내 상자를 홈에서만 숨김 (홈을 떠나면 이 줄도 사라져 다시 보임) */}
+      {outCover && todayJob && /^[\w-]+$/.test(todayJob.id) && <style>{`[data-clockout-job="${todayJob.id}"]{display:none}`}</style>}
       {/* 회사 공고 모음 링크로 가입한 직후: 가입은 끝났고 지원은 아직이라고 분명히 + 바로 다음 할 일 하나 */}
       {/* ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사에 지원한 사람도 '지원은 아직'이 아니라서 뺌 (예전: hereApproved + hereWaiting === 0) */}
       {company && user && sp.joined === '1' && hereApproved + hereWaiting + hereLapsed === 0 && (
@@ -584,7 +680,15 @@ export default async function HomePage(props: PageProps<'/'>) {
                 )}
                 {todayStart && !inLate && !todaySignId && !heroAsk ? <StartCountdown at={todayStart.toISOString()} serverNow={Date.now()} /> : todayLabel}
               </span>
-              <span className="block truncate font-bold" data-lg-wrap>{todayJob.title}</span>
+              {/* ✏️ 정기 개선 2026-12-24 12:35: 확정 근무가 회사 두 곳 이상이면 제목 앞에 회사 짧은 이름 (조금 옅게) — 예전: {todayJob.title}만 */}
+              <span className="block truncate font-bold" data-lg-wrap>
+                {heroCo && (
+                  <span className="font-semibold text-white/80" data-today-co>
+                    {heroCo} ·{' '}
+                  </span>
+                )}
+                {todayJob.title}
+              </span>
               {/* ✏️ 정기 개선 2026-12-13 01:35: 공고 시간이 아니라 나에게 적용되는 시간 (내 근무 오늘 카드와 같게) + 답을 기다리는 변경이면 '→ 22:30까지' (굵게)
                   예전: {scheduleText(todayJob)} — 담당자가 시간을 바꿔 답을 기다리는 동안 바뀐 공고 시간이 보였음 */}
               {/* 바뀌는 시간이 붙으면 360px에서 '→ 02:2…'처럼 잘려서, 그때만 두 줄까지 ('→ 바뀌는 시간'은 통째로 다음 줄로) — 아니면 예전처럼 한 줄 */}
@@ -600,6 +704,31 @@ export default async function HomePage(props: PageProps<'/'>) {
                 )}
                 {todayJob.location_name && ` · ${todayJob.location_name}`}
               </span>
+              {/* ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 맨 위 안내를 숨겼을 때 담당자가 근무 종료 버튼을 보냈으면 그 시각 (맨 위 안내의 '담당자가 근무 종료를 기다려요'를 짧게 · 360px 한 줄 · 0.25초 톡 · 움직임 줄이기면 그대로) */}
+              {outCover?.askedAt && (
+                <span className="mt-0.5 block animate-pop truncate text-xs font-bold text-white [animation-duration:250ms] motion-reduce:animate-none" data-today-out-asked data-lg-wrap>
+                  담당자가 기다려요 · {outCover.askedAt}
+                </span>
+              )}
+              {/* ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 서명이 남았는데 담당자가 서명을 요청했으면 그 시각 (360px 한 줄 · 10분 안이면 점이 깜빡이고 줄이 0.25초 톡 · 움직임 줄이기면 그대로) */}
+              {signAsk && (
+                <span
+                  className={`mt-0.5 flex items-center gap-1.5 text-xs font-bold text-white ${signAsk.fresh ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                  data-today-sign-asked={signAsk.fresh ? 'fresh' : 'old'}
+                >
+                  <span className="relative flex size-2 shrink-0" aria-hidden>
+                    {signAsk.fresh && <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75 motion-reduce:hidden" />}
+                    <span className="relative inline-flex size-2 rounded-full bg-amber-300" />
+                  </span>
+                  {/* 360px에서 시각이 잘리지 않게 글은 줄이고 시각은 따로 (위 줄이 '서명이 남았어요', 버튼이 '서명 →'라 '서명'은 뺌) */}
+                  <span className="flex min-w-0" title={`담당자가 서명을 기다려요 · ${signAsk.at}`}>
+                    <span className="min-w-0 truncate" data-lg-wrap>
+                      담당자가 기다려요
+                    </span>
+                    <span className="shrink-0 whitespace-pre" data-sign-asked-at>{' · '}{signAsk.at}</span>
+                  </span>
+                </span>
+              )}
             </span>
             {/* 서명이 먼저면 버튼이 한 번 톡 튀어 눈에 띄게 (움직임 줄이기면 그대로) */}
             {/* ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 변경이면 '답하기 →' (주황 글씨 · 톡) — 예전: 서명 → 종료 → 시작 → 확인 → 출퇴근 → (글씨는 늘 청록) */}
@@ -744,7 +873,8 @@ export default async function HomePage(props: PageProps<'/'>) {
                       {i > 0 && <span className="inline-block size-px -mr-px overflow-hidden whitespace-pre"> · </span>}
                       <span aria-hidden className="relative mr-1 inline-flex size-1.5 -translate-y-px align-middle">
                         {p.live && <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden" data-hello-live />}
-                        <span className={`relative inline-flex size-1.5 rounded-full ${p.dot}`} />
+                        {/* ✏️ 정기 개선 2026-12-23 07:35: pop 항목(역할 제안)은 점이 0.25초 톡 (움직임 줄이기면 없음) · 예전: className={`relative inline-flex size-1.5 rounded-full ${p.dot}`} */}
+                        <span className={`relative inline-flex size-1.5 rounded-full ${p.dot}${p.pop ? ' animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none' : ''}`} />
                       </span>
                       {p.text}
                     </span>
@@ -890,17 +1020,50 @@ export default async function HomePage(props: PageProps<'/'>) {
           })}
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: '일 특징' 칩 줄 (🙂 처음도 OK 4 · 💪 힘쓰는 일 2 …) — 공고에 적힌 특징으로 거르기
+          지역 칩과 같은 모양·규칙: 다른 거르기·지역은 그대로 두고 셈 · 고른 칩을 다시 누르면 풀림 · 고른 칩만 톡 0.25초 (움직임 줄이기면 끔)
+          작은 칩 한 줄 (360px에서 넘치면 옆으로 넘김 · 고른 칩이 밖에 숨으면 가운데로) · 고르면 카드에서도 그 특징 칩이 맨 앞에 진하게 */}
+      {jobs.length > 0 && showTraits && (
+        <div className="fade-x -mt-2 mb-3 flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label="일 특징으로 거르기" data-trait-row>
+          {trait && <KeepChipInView on={trait} />}
+          {traitRows.map(([k, n]) => {
+            const t = TRAITS.find((x) => x.key === k)!
+            const on = trait === k
+            return (
+              <Link
+                key={k}
+                href={filterHref(when, avail, good, known, area, sort, on ? null : k)}
+                scroll={false}
+                aria-pressed={on}
+                aria-label={`${t.label} 공고 ${n}개${on ? ' · 고름 (다시 누르면 풀림)' : ''}`}
+                title={t.hint}
+                data-trait-chip={k}
+                data-chip-on={on ? '' : undefined}
+                data-track={`홈 거르기: 특징 ${t.label}`}
+                className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                  on ? 'animate-pop bg-brand-50 text-brand-700 ring-1 ring-brand-300 [animation-duration:250ms] motion-reduce:animate-none' : 'bg-white text-sub ring-1 ring-line'
+                }`}
+              >
+                <span aria-hidden>{on ? '✓' : t.emoji}</span>
+                {t.label} <span className={`tabular-nums ${on ? 'text-brand-600' : n === 0 ? 'text-mute/60' : 'text-mute'}`}>{n}</span>
+              </Link>
+            )
+          })}
+        </div>
+      )}
       {/* 거르기를 켜면 몇 개가 남았는지 바로 */}
       {/* ✏️ 정기 개선 2026-12-20 21:35: 지역(area)도 거르기로 셈 (예전: (when || avail || good || known) · key에 area 없음) */}
-      {jobs.length > 0 && (when || avail || good || known || area) && listed.length > 0 && (
-        <p key={`${when}-${avail}-${good}-${known}-${area}`} className="-mt-1 mb-2 flex animate-pop items-center justify-between gap-2 text-sm text-sub" data-filter-count>
+      {/* ✏️ 정기 개선 2026-12-25 16:35: 일 특징(trait)도 거르기로 셈 (예전: (when || avail || good || known || area) · key 끝에 trait 없음) */}
+      {jobs.length > 0 && (when || avail || good || known || area || trait) && listed.length > 0 && (
+        <p key={`${when}-${avail}-${good}-${known}-${area}-${trait}`} className="-mt-1 mb-2 flex animate-pop items-center justify-between gap-2 text-sm text-sub" data-filter-count>
           <span>
             조건에 맞는 공고 <b className="text-brand-700 tabular-nums">{listed.length}{hasMore && '+'}</b>개
           </span>
           {/* 거르기를 여러 개 켰을 때 한 번에 처음으로 (칩을 하나씩 다시 누르지 않게) */}
           {/* ✏️ 정기 개선 2026-12-20 21:35: 지역도 세고, 모두 풀기면 지역도 풂 (예전: [when, avail, good, known] · filterHref(null, false, false, false)) */}
-          {[when, avail, good, known, area].filter(Boolean).length > 1 && (
-            <Link href={filterHref(null, false, false, false, null)} scroll={false} className="tap shrink-0 text-xs font-semibold text-mute" data-filter-clear data-track="홈 거르기: 모두 풀기">
+          {/* ✏️ 정기 개선 2026-12-25 16:35: 특징도 세고, 모두 풀기면 특징도 풂 (예전: [when, avail, good, known, area] · filterHref(null, false, false, false, null)) */}
+          {[when, avail, good, known, area, trait].filter(Boolean).length > 1 && (
+            <Link href={filterHref(null, false, false, false, null, sort, null)} scroll={false} className="tap shrink-0 text-xs font-semibold text-mute" data-filter-clear data-track="홈 거르기: 모두 풀기">
               모두 풀기 ✕
             </Link>
           )}
@@ -968,7 +1131,15 @@ export default async function HomePage(props: PageProps<'/'>) {
           {/* 지원할 수 있는 공고가 없고 끝난 공고만 남음 (회사 공고 모음은 위 카드가 이미 '모집 중인 공고가 없어요'라고 말함) */}
           {live.length === 0 && !company && (
             <div className="space-y-2">
-              <p className="rounded-2xl bg-white px-4 py-3 text-sm text-sub ring-1 ring-line" data-no-live>
+              {/* ✏️ 정기 개선 2026-12-25 10:35: 앞에 달력 아이콘 동그라미 + 0.25초 올라옴 (움직임 줄이기면 없음) — 글은 그대로
+                  예전: <p className="rounded-2xl bg-white px-4 py-3 text-sm text-sub ring-1 ring-line" data-no-live>지금 지원할 수 있는 공고가 없어요</p> */}
+              <p
+                className="flex animate-[rise_0.25s_ease-out_both] items-center gap-2.5 rounded-2xl bg-white px-4 py-3 text-sm text-sub ring-1 ring-line motion-reduce:animate-none"
+                data-no-live
+              >
+                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-bg text-mute" data-no-live-icon>
+                  <Icon name="calendar" />
+                </span>
                 지금 지원할 수 있는 공고가 없어요
               </p>
               {/* 오늘 공고가 모두 끝났을 때도 (공고가 아예 없을 때처럼) 알림을 안 켠 회원에게 바로 켜는 카드 — 그냥 나가지 않게 (켰으면 안 보임) */}

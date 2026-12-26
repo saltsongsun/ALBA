@@ -15,6 +15,7 @@ import { replyWaitNote } from '@/lib/waitNote'
 import { kstDate } from '@/lib/time'
 import { badSticker, plainBody } from '@/lib/stickers'
 import { badButtons, hasButtonLine } from '@/lib/chatButtons'
+import { isRoleSignal } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { companyJob, companyWorkerIds, workerInCompany } from '@/lib/company'
 import { DELETED, isDeleted, validMessageId } from '@/lib/deleted'
 import type { FormState } from './auth'
@@ -33,6 +34,8 @@ export async function sendInquiry(companyId: string, jobId: string | null, _: Fo
   if (!body) return { error: '내용을 입력해 주세요.' }
   // 앱이 보내는 알림 문구(출근 확인 요청·기록 정정 요청 등)인 척하는 메시지는 막음 (담당자 화면이 진짜 요청으로 처리하지 않게)
   if (signalOf(body)) return { error: '이 문구로 시작하는 메시지는 보낼 수 없어요. 앱의 버튼(늦어요·출근 확인 요청·기록 정정)을 써 주세요.' }
+  // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 역할 제안·답('🔁 역할 제안' · '✅ 역할 바꿈' · '🙅 역할 제안 괜찮아요')인 척하는 글도 막음 (답은 '내 근무'의 버튼으로만)
+  if (isRoleSignal(body)) return { error: '이 문구로 시작하는 메시지는 보낼 수 없어요. 역할 제안에는 ‘내 근무’에서 답해 주세요.' }
   if (badSticker(body)) return { error: '보낼 수 없는 이모티콘이에요.' }
   // 바로 가기 버튼은 담당자만 보냄 (근무자가 버튼 모양 글을 써도 버튼으로 보이지 않게 막음)
   if (isDeleted(body) || hasButtonLine(body)) return { error: '보낼 수 없는 내용이에요.' }

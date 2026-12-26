@@ -60,8 +60,9 @@ const rest = (p, method = 'GET', body) => fetch(`${MD}/rest/v1/${p}`, { method, 
   const line = await ad.locator(`[data-att-row="${DONE}"] [data-att-fold] > summary`).innerText()
   ok('접힌 줄: 이름 · 배치 · 시간 · 상태', line.includes('근무자05') && line.includes('A게이트') && /\d{2}:\d{2}~\d{2}:\d{2}/.test(line) && line.includes('종료'), line.replace(/\n/g, ' '))
   await ad.locator(`[data-att-row="${ids[0]}"] [data-att-fold] > summary`).click()
-  await ad.locator(`[data-att-row="${ids[0]}"]`).getByText('수기로 출퇴근 등록').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
-  ok('누르면 펼침: 연락·평가·기록 등록이 보임', await ad.locator(`[data-att-row="${ids[0]}"]`).getByText('수기로 출퇴근 등록').isVisible())
+  // ✏️ 사용자 요청 2026-12-22 (관리자 버튼 위주): 기록 등록은 '출퇴근 등록' 버튼 (누르면 '수기로 출퇴근 등록' 칸이 펼쳐짐) — 예전: getByText('수기로 출퇴근 등록')가 보이는지
+  await ad.locator(`[data-att-row="${ids[0]}"] [data-att-add-btn]`).waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+  ok('누르면 펼침: 연락·평가·기록 등록이 보임', await ad.locator(`[data-att-row="${ids[0]}"] [data-att-add-btn]`).isVisible())
   ok('펼쳐도 이름·사진을 두 번 보여 주지 않음', (await ad.locator(`[data-att-row="${ids[0]}"] a[href="/admin/workers/${ids[0]}"]`).allInnerTexts()).every((t) => t.trim() === '근무자 정보'))
   const pageH = await ad.evaluate(() => document.scrollingElement.scrollHeight)
   ok('360px: 옆으로 안 밀림', await ad.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1))

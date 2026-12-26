@@ -1,6 +1,9 @@
 import { headcountTbd } from '@/lib/jobFields'
 import SlotBar from '@/components/SlotBar'
 import Icon from '@/components/Icon'
+// ✏️ 사용자 요청 2026-12-22: 공고 카드 아래 '상황별 버튼' 줄 (IconName · Fragment) — 새로 추가
+import type { IconName } from '@/components/Icon'
+import { Fragment } from 'react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import Empty from '@/components/Empty'
@@ -26,6 +29,7 @@ import { adminCalendarJobs } from '@/lib/adminCalendar'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 '내 다른 회사 · 행사' (오늘·내일 · 숫자만 · 줄 누르면 그 회사 공고로)
 import OtherCoJobs from './OtherCoJobs'
 import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
+import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 목록의 '역할' 칩
 
 export const metadata: Metadata = { title: '공고' }
 
@@ -57,6 +61,15 @@ const STATUS: Record<Job['status'], [string, string]> = {
 /** 목록 배지: 마지막 날 근무까지 끝났는데 아직 '모집중'이면 '근무 끝' (밤에 '모집중'으로 남아 헷갈리지 않게) */
 const statusOf = (j: Pick<Job, 'status' | 'start_time' | 'end_time' | 'end_date'>): [string, string] =>
   j.status === 'open' && workOver(j, j.end_date) ? ['근무 끝', 'bg-gray-100 text-sub'] : STATUS[j.status]
+
+/** ✏️ 사용자 요청 2026-12-22 "버튼위주로 … 상황별로 버튼을 잘 정리해줘" (새로 추가): 공고 '지금 할 일' 버튼 색 (상황마다 한 가지 색)
+ *  오늘 출퇴근 = 초록 · 대기 확정/집결 = 노랑 · 서명(오늘·내일)/정산 = 빨강 · 서명(그 뒤) = 흰 바탕 */
+const ACT_TONE = {
+  emerald: 'bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100',
+  amber: 'bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100',
+  rose: 'bg-rose-50 text-rose-700 ring-rose-200 hover:bg-rose-100',
+  plain: 'bg-white text-ink ring-line hover:bg-bg',
+}
 
 /** ✏️ 정기 개선 2026-12-11 15:35: 공고마다 서명 안 한 사람 수 (서명 대기 서류가 있는 사람 · 이 회사 서류만 · 한 사람 여러 장은 1명) — 새로 추가 */
 async function unsignedByJob(companyId: string, ids: string[]): Promise<Record<string, number>> {
@@ -187,6 +200,54 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
   // 다 찼는데 모집 중이고 대기자가 남음 → '✓ 다 참' (들어가면 지원자 탭에서 '미선발 알림'이 먼저)
   const fullWait = (j: JobWithAppStatus) => j.status === 'open' && (waitingBy[j.id] ?? 0) > 0 && fullAhead(j)
   const unpaidOf = (id: string) => (unpaid as Record<string, { n: number }>)[id]?.n ?? 0
+  // ✏️ 사용자 요청 2026-12-22 "버튼위주로 하고 … 상황별로 버튼을 잘 정리해줘" (새로 추가): 공고마다 '지금 할 일' 버튼 (누르면 그 공고의 그 탭으로 바로)
+  //   오늘 행사 → 출퇴근 보기 · 대기 → 확정 (다 찼거나 모집 끝이면 결과 알림) · 서명 안 함 → 서류 · 미지급 → 정산 · 집결 없음 → 적기
+  //   급한 차례로 3개까지 · 위 배지·숫자는 그대로 두고 버튼만 더함 · 숫자는 이 회사 것만 (위 counts·waitingBy·unsignedBy·unpaid 그대로)
+  //   예전: 카드 안에 배지만 있고, 카드를 눌러 들어간 뒤 지원자·서류·정산 탭을 다시 골라야 했음
+  const jobActs = (j: JobWithAppStatus) => {
+    const acts: { key: string; href: string; label: string; icon: IconName; tone: string }[] = []
+    const base = `/admin/jobs/${j.id}`
+    const ended = workOver(j, j.end_date)
+    if (dayTag(j)?.[0] === '오늘' && (counts[j.id] ?? 0) > 0 && !ended) acts.push({ key: 'att', href: `${base}?tab=att`, label: '출퇴근 보기', icon: 'clock', tone: ACT_TONE.emerald })
+    const wait = waitingBy[j.id] ?? 0
+    if (wait > 0 && j.status !== 'cancelled' && j.status !== 'draft')
+      acts.push({ key: 'apps', href: `${base}?tab=apps`, label: fullWait(j) || ended || j.status !== 'open' ? `대기 ${wait}명 결과 알림` : `대기 ${wait}명 확정`, icon: 'users', tone: ACT_TONE.amber })
+    const unsigned = unsignedBy[j.id] ?? 0
+    if (unsigned > 0) acts.push({ key: 'docs', href: `${base}?tab=docs`, label: `서명 ${unsigned}명 알리기`, icon: 'pen', tone: dayTag(j) ? ACT_TONE.rose : ACT_TONE.plain })
+    if (unpaidOf(j.id) > 0) acts.push({ key: 'pay', href: `${base}?tab=pay`, label: `정산 ${unpaidOf(j.id)}명`, icon: 'card', tone: ACT_TONE.rose })
+    if (tab === 'active' && (counts[j.id] ?? 0) > 0 && !j.meeting_point?.trim() && j.status !== 'cancelled' && !ended)
+      acts.push({ key: 'meet', href: `${base}/edit#meeting_point`, label: '집결 장소 적기', icon: 'pin', tone: ACT_TONE.amber })
+    return acts.slice(0, 3)
+  }
+  // 버튼 줄 (휴대폰 카드 아래 · 넓은 화면 표 '할 일' 칸) — 누르면 0.97로 살짝 눌림 (0.15초 · 움직임 줄이기면 끔)
+  //   tray: 휴대폰 카드 바로 밑에 붙은 받침 (카드보다 조금 좁고 아래만 둥글게 · 위 틈 0 · 아래 틈 12px) → 어느 공고 버튼인지 헷갈리지 않게
+  //         버튼은 줄을 꽉 채우게 늘림 (3개면 2개 + 1개 · 360px에서 짧은 말이 어색하게 남지 않게)
+  //   예전(같은 날 처음 만든 모양): 카드 밖에 둥근 칩만 떠 있음 (위·아래 틈이 4px로 같아 위 카드 것인지 아래 카드 것인지 헷갈림)
+  const actRow = (j: JobWithAppStatus, className = '', tray = false) => {
+    const acts = jobActs(j)
+    if (!acts.length) return null
+    return (
+      <div
+        className={`flex flex-wrap gap-1.5 ${tray ? 'mx-4 rounded-b-2xl border border-t-0 border-line bg-white/70 p-2' : ''} ${className}`}
+        data-job-acts={acts.map((a) => a.key).join(' ')}
+      >
+        {acts.map((a) => (
+          <Link
+            key={a.key}
+            href={a.href}
+            className={`inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold whitespace-nowrap ring-1 transition-[background-color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none ${tray ? 'grow justify-center' : ''} ${a.tone}`}
+            data-job-act={a.key}
+          >
+            <Icon name={a.icon} />
+            {a.label}
+            <span aria-hidden className="text-xs opacity-50">
+              ›
+            </span>
+          </Link>
+        ))}
+      </div>
+    )
+  }
   // ✏️ 정기 개선 2026-12-05 13:36: 지난 공고를 달별로 묶고 접기 (서류 메뉴 '달별로 묶고 접기'와 같은 방식 · 사용자 요청 2026-12-05 "여기도 월별 관리")
   // 공고 시작일의 달 (두 달에 걸친 행사는 시작한 달) · 최근 달부터 · 달 안에서도 최근 공고부터
   // 예전: 지난 공고 최대 100개를 한 줄로 길게 (몇 월 행사인지 날짜를 하나씩 봐야 했음)
@@ -203,6 +264,21 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
   // 처음엔 가장 최근 달과 '미지급'이 남은 달만 펼침 (달이 하나뿐이거나 찾는 중이면 모두 펼침) — 지난 달은 접혀 한 줄 요약만
   const monthOpen = (i: number, list: JobWithAppStatus[]) => pastMonths.length <= 1 || !!term || i === 0 || list.some((j) => unpaidOf(j.id) > 0)
 
+  // ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 역할 공고면 '설치' 같은 칩 + 같은 행사 역할 수 (이 회사 · 이 탭에서 읽은 공고 안에서만 · 새로 읽지 않음)
+  const roleTitle = (j: JobWithAppStatus) => {
+    const n = 1 + all.filter((o) => isSibling(j, o)).length
+    return n >= 2 ? `이 행사 역할 ${n}개 · 역할마다 시간·급여·인원이 따로예요` : '역할마다 시간·급여·인원이 따로예요'
+  }
+  const roleChip = (j: JobWithAppStatus, extra = '') =>
+    roleOf(j) && (
+      <span
+        className={`badge animate-pop bg-teal-50 text-teal-800 ring-1 ring-teal-200 [animation-duration:250ms] motion-reduce:animate-none ${extra}`}
+        data-job-role={roleOf(j) ?? ''}
+        title={roleTitle(j)}
+      >
+        {roleOf(j)}
+      </span>
+    )
   // ✏️ 정기 개선 2026-12-05 13:36: 아래 카드·표를 그대로 함수로 (진행·예정·임시저장은 예전처럼 한 번 · 지난 공고는 달마다 한 번) — 카드·표 내용은 바꾸지 않음
   const listView = (list: JobWithAppStatus[]) => (
     <>
@@ -211,7 +287,10 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
         {list.map((j) => {
           const approved = counts[j.id] ?? 0
           return (
-            <Link key={j.id} href={`/admin/jobs/${j.id}`} className="card-link block p-4">
+            // ✏️ 사용자 요청 2026-12-22: 카드 바로 아래 '지금 할 일' 버튼 줄을 붙이려고 Fragment로 감쌈 (카드는 그대로 · 버튼 줄은 카드 밖이라 링크 안에 링크가 생기지 않음)
+            //   예전: <Link key={j.id} …> 카드 하나만
+            <Fragment key={j.id}>
+            <Link href={`/admin/jobs/${j.id}`} className="card-link block p-4">
               <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                 <span className={`badge ${statusOf(j)[1]}`} data-job-status>{statusOf(j)[0]}</span>
                 {dayTag(j) && (
@@ -243,6 +322,7 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                   </span>
                 )}
                 {unpaidOf(j.id) > 0 && <span className="badge bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
+                {roleChip(j) /* ✏️ 정기 개선 2026-12-22 19:35: 역할 칩 (새로 추가 · 행사 이름 바로 앞) */}
                 {j.event_name && (
                   <span className="text-xs font-semibold text-mute">
                     <Hi text={j.event_name} term={term} />
@@ -298,6 +378,9 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                 </span>
               </div>
             </Link>
+            {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): 이 공고의 '지금 할 일' 버튼 — 카드 바로 밑 받침에 (위 틈 0 · 아래 틈 12px) */}
+            {actRow(j, '-mt-2 mb-3', true)}
+            </Fragment>
           )
         })}
       </div>
@@ -313,6 +396,8 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
               <th>확인</th>
               <th className="text-right">지급총액</th>
               <th>상태</th>
+              {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): '할 일' 칸 — 대기 확정·서명 알리기·정산 버튼 (휴대폰 카드 아래 버튼과 같음) */}
+              <th>할 일</th>
             </tr>
           </thead>
           <tbody>
@@ -321,6 +406,7 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                 <td>
                   <Link href={`/admin/jobs/${j.id}`} className="font-semibold hover:text-brand-600">
                     {j.audience === 'expert' && <span className="badge mr-1 bg-violet-50 text-violet-700">🎛️ 전문가</span>}
+                    {roleChip(j, 'mr-1') /* ✏️ 정기 개선 2026-12-22 19:35: 역할 칩 (새로 추가) */}
                     <Hi text={j.title} term={term} />
                   </Link>
                   {j.event_name && (
@@ -382,6 +468,8 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                     </span>
                   )}
                 </td>
+                {/* ✏️ 사용자 요청 2026-12-22 (새로 추가): 이 공고의 '지금 할 일' 버튼 (없으면 '-') */}
+                <td>{actRow(j, 'min-w-[9rem]') ?? <span className="text-mute">-</span>}</td>
               </tr>
             ))}
           </tbody>

@@ -27,6 +27,9 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const b = await chromium.launch()
   const errs = []
   const ctx = await b.newContext({ ...devices['Galaxy S9+'], viewport: { width: 360, height: 740 }, locale: 'ko-KR' })
+  // ✏️ 사용자 요청 2026-12-22: 대시보드 '확인할 일'이 상황 버튼 4개로 묶여서 닫힌 상황의 줄은 안 보임 → 이 시험은 줄 내용을 보므로 상황을 모두 펼친 채로 봄 (묶음·버튼 자체는 batch620이 봄)
+  //   예전: 이 줄 없음 (모든 줄이 한 목록으로 늘 보였음)
+  await ctx.addInitScript(() => { const all = () => document.querySelectorAll('details[data-todo-sit]').forEach((d) => { if (d.hasAttribute('name')) d.removeAttribute('name'); if (!d.open) d.open = true }); new MutationObserver(all).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'name'] }) })
   await ctx.addInitScript(() => { try { localStorage.setItem('push-nudge-later', String(Date.now())); localStorage.setItem('alba_install_hide_until', String(Date.now() + 864e5)) } catch {} })
   await ctx.addCookies([{ name: 'alba_session', value: cookie(A), url: D }, { name: 'alba_roster', value: roster(A), url: D }])
   const a = await ctx.newPage()
@@ -50,7 +53,9 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   await rest(`quotes?id=eq.${Q1}`, 'PATCH', { amount: 500000, status: 'submitted', submitted_at: now })
   await a.goto(`${D}/admin`)
   await due.first().waitFor({ timeout: 15000 }).catch(() => {})
-  const row = due.first().locator('xpath=ancestor::a[1]')
+  // ✏️ 사용자 요청 2026-12-22: 상황 버튼 위에도 맨 위 줄 제목('견적 마감 · 비교하고 선정 …')이 미리 보여서 첫 번째로 잡히는 글이 버튼 글이 됨 → 목록([data-todo-panel]) 안의 줄만 봄
+  //   예전: const row = due.first().locator('xpath=ancestor::a[1]')
+  const row = a.locator('[data-todo-panel] a').filter({ hasText: /견적 마감 · 비교하고 선정/ }).first()
   const rt = ((await row.innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
   ok("우리 견적이 들어오면 '견적 마감 · 비교하고 선정 · 무대 음향 견적' 1건", rt.startsWith('견적 마감 · 비교하고 선정 · 무대 음향 견적') && /1건/.test(rt) && (await row.getAttribute('href')) === `/admin/vendors/requests/${R1}`, rt)
 

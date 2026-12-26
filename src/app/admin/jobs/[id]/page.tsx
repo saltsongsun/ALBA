@@ -15,7 +15,7 @@ import { wageBadge } from '@/components/JobCard'
 import JobActions from '@/components/JobActions'
 import JobTools from '@/components/JobTools'
 import { ConfirmSubmit, CopyButton, SubmitButton } from '@/components/ui'
-import { docsAutoAt, docsDue, getSettings, hasSeal, wageTotal } from '@/lib/data'
+import { approvedCounts, docsAutoAt, docsDue, getSettings, hasSeal, wageTotal } from '@/lib/data' // ✏️ 사용자 요청 2026-12-22 (#187): approvedCounts 추가 · 예전: docsAutoAt, docsDue, getSettings, hasSeal, wageTotal
 import { missingSetup } from '@/lib/setup'
 import { roJosa, won } from '@/lib/format'
 import { companyJob, jobInMyOtherCompany } from '@/lib/company'
@@ -49,6 +49,10 @@ import { payShort } from '@/components/NoticeAck'
 import { memberViewers, viewStats } from '@/lib/views'
 // ✏️ 정기 개선 2026-12-20 08:35: 오늘 근무 시간 막대 (새로 추가 · 관리자 홈 오늘 행사 카드와 같은 막대)
 import DayTrack from '@/components/DayTrack'
+import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
+import RoleStrip from '@/components/RoleStrip' // ✏️ 사용자 요청 2026-12-22 (#187)
+import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187)
+import { eventRoles, roleOf } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { scheduledEnd } from '@/lib/pay'
 import { hhmm, kstAt } from '@/lib/time'
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
@@ -178,6 +182,11 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   const known = new Set(apps.map((a) => a.user_id))
   const extraIds = [...new Set(atts.map((a) => a.user_id))].filter((u) => !known.has(u))
   const extraUsersP = extraIds.length ? db().from('users').select(userCols).in('id', extraIds).then((r) => must(r) as WorkerLite[]) : Promise.resolve([] as WorkerLite[])
+  // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 같은 행사의 다른 역할 공고 (같은 회사만) + 역할마다 확정 인원
+  const rolesP = siblingJobs(job).then(async (sibs) => {
+    const roles = eventRoles(job, sibs)
+    return { roles, counts: roles.length > 1 ? await approvedCounts(roles.map((r) => r.id)) : {} }
+  })
 
   const dates = dateList(job.start_date, job.end_date)
   const date = typeof sp.date === 'string' && isDate(sp.date) && dates.includes(sp.date)
@@ -299,6 +308,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
     remindReadP,
     comingP,
   ])
+  const roleSet = await rolesP // ✏️ 사용자 요청 2026-12-22 (#187)
   const users = new Map<string, WorkerLite>([...apps.map((a) => [a.user_id, a.user] as const), ...extraUsers.map((u) => [u.id, u] as const)])
   // ✏️ 정기 개선 2026-12-10 21:35: '일정 변경 확인 n/m' 칸 (위에서 함께 출발한 조회) — 새로 추가
   //   안 읽은 사람이 있거나, 모두 읽었어도 보낸 지 하루 안이면 보임 · 바뀐 것 이름은 알림 글에서 ('장소: 광장 → 체육관' 줄)
@@ -383,8 +393,17 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
               end={hhmm(jobDay(job, today).end_time)}
               serverNow={Date.now()}
               className="mt-2"
+              // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 칸 + 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지'
+              brk={breakAt(job.conditions, today, kstAt(today, job.start_time), scheduledEnd(job, today))}
             />
           )}
+          {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 한 행사 역할 칩 (설치 · 운영 …) + '＋ 역할 추가' — 시간 줄 바로 아래 */}
+          <RoleStrip
+            job={job}
+            roles={roleSet.roles}
+            counts={roleSet.counts}
+            canAdd={!['done', 'cancelled'].includes(job.status) && job.end_date >= today && !workOver(job, job.end_date)}
+          />
           <p className="mt-1 text-sm">
             {wageBadge(job)} · 확정 <b>{approved.length}</b>
             {headcountTbd(job) ? '명 · 인원 미정' : `/${job.headcount}명`} · 대기 {waiting.length}명
@@ -722,10 +741,17 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           canAddDirect={admin.companyVerified}
           // ✏️ 정기 개선 2026-12-18 17:35: 내가 함께 맡은 다른 회사 (소속된 곳만 · 근무자 명단과 같은 기준 · 예전: 없음)
           sibCos={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => ({ id: c.id, name: c.name }))}
+          // ✏️ 사용자 요청 2026-12-22 (#187): 제안할 수 있는 같은 행사의 다른 역할 (모집 중·마감 · 끝나지 않은 공고만)
+          roleOffers={roleSet.roles
+            .filter((r) => r.id !== job.id && ['open', 'closed'].includes(r.status) && r.end_date >= today)
+            .map((r) => ({ id: r.id, role: roleOf(r) ?? '', label: `${hhmm(r.start_time)}~${hhmm(r.end_time)} · ${r.pay_type === 'daily' ? `일급 ${won(r.daily_wage)}` : `시급 ${won(r.hourly_wage)}`}` }))}
+          // ✏️ 정기 개선 2026-12-23 11:35: 같은 행사의 다른 역할 공고 모두 (같은 회사 · 취소 뺌 — siblingJobs 그대로) → 역할 바꿔 옮겨 오고 간 사람 (예전: 없음)
+          roleSibs={roleSet.roles.filter((r) => r.id !== job.id).map((r) => ({ id: r.id, role: roleOf(r) ?? '' }))}
         />
       )}
       {/* ✏️ 정기 개선 2026-11-27 11:36: bulk·in — 정산 탭 '일찍 찍힌 출근 · 한 번에 고치기'로 왔을 때 '여러 명 시간 한 번에 고치기'를 그 사람들·시작 시각으로 엶 */}
-      {tab === 'att' && <AttTab company={admin.companyName} job={job} apps={approved} waiting={waiting} atts={atts} users={users} date={date} dates={dates} myScores={Object.fromEntries(myRatings.map((r) => [r.user_id, r.score]))} pos={typeof sp.pos === 'string' ? sp.pos : null} st={sp.st === 'working' || sp.st === 'done' || sp.st === 'absent' || sp.st === 'late' ? sp.st : null} openShift={sp.shift === '1'} faces={sp.view === 'faces'} check={sp.view === 'check'} fix={typeof sp.fix === 'string' ? sp.fix : null} fromPay={sp.from === 'pay'} bulk={typeof sp.bulk === 'string' ? sp.bulk.split(',').filter(isUuid).slice(0, 100) : null} bulkIn={typeof sp.in === 'string' && /^\d\d:\d\d$/.test(sp.in) ? sp.in : null} reopened={typeof sp.reopened === 'string' && isUuid(sp.reopened) ? sp.reopened : null} />}{/* ✏️ 사용자 요청 2026-12-12: reopened (방금 '다시 근무 중으로' 되돌린 사람) 더함 */}
+      {/* ✏️ 정기 개선 2026-12-23 20:35: AttTab에 sibCos(내가 소속된 다른 회사 · 최고 관리자 둘러보기 빼고) 넘김 — 오늘 미출근자가 거기서 근무 중인지 (예전: 없음) */}
+      {tab === 'att' && <AttTab sibCos={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => ({ id: c.id, name: c.name }))} company={admin.companyName} job={job} apps={approved} waiting={waiting} atts={atts} users={users} date={date} dates={dates} myScores={Object.fromEntries(myRatings.map((r) => [r.user_id, r.score]))} pos={typeof sp.pos === 'string' ? sp.pos : null} st={sp.st === 'working' || sp.st === 'done' || sp.st === 'absent' || sp.st === 'late' ? sp.st : null} openShift={sp.shift === '1'} faces={sp.view === 'faces'} check={sp.view === 'check'} fix={typeof sp.fix === 'string' ? sp.fix : null} fromPay={sp.from === 'pay'} bulk={typeof sp.bulk === 'string' ? sp.bulk.split(',').filter(isUuid).slice(0, 100) : null} bulkIn={typeof sp.in === 'string' && /^\d\d:\d\d$/.test(sp.in) ? sp.in : null} reopened={typeof sp.reopened === 'string' && isUuid(sp.reopened) ? sp.reopened : null} />}{/* ✏️ 사용자 요청 2026-12-12: reopened (방금 '다시 근무 중으로' 되돌린 사람) 더함 */}
       {/* 정산표 엑셀·이체 목록(계좌번호)은 명단 잠금을 푼 10분 안에만 · 잠긴 채 누르면 ?unlock → 이 탭 자리에 잠금 화면 (풀면 다시 정산 탭 · 보안 점검 2026-11-25) */}
       {tab === 'pay' &&
         (sp.unlock && !payFilesOpen ? (

@@ -39,7 +39,8 @@ export function badgesOf(s: PlayStats): Badge[] {
     { key: 'selfout10', icon: '✅', name: '마무리 장인', goal: '종료 직접 누르기 10번', have: s.selfOut, need: 10, href: '/me' },
     { key: 'two_co', icon: '🧭', name: '여기저기', goal: '두 회사에서 일하기', have: s.companies, need: 2, href: '/' },
     { key: 'sign5', icon: '✍️', name: '서명 달인', goal: '서류 서명 5건', have: s.signed, need: 5, href: '/me' },
-    { key: 'review1', icon: '⭐', name: '첫 후기', goal: '회사 후기 1개 남기기', have: s.reviews, need: 1, href: '/me/history' },
+    // ✏️ 정기 개선 2026-12-21 20:35: 지난 근무의 '⭐ 후기 남길 근무 n건' 줄로 바로 (#review-todo · 테두리가 한 번 퍼짐) · 예전: href: '/me/history'
+    { key: 'review1', icon: '⭐', name: '첫 후기', goal: '회사 후기 1개 남기기', have: s.reviews, need: 1, href: '/me/history#review-todo' },
     { key: 'post1', icon: '📝', name: '첫 글', goal: '커뮤니티에 글 1개 쓰기', have: s.posts, need: 1, href: '/community/new' },
     { key: 'talk10', icon: '💬', name: '수다쟁이', goal: '댓글 10개 달기', have: s.comments, need: 10, href: '/community' },
     { key: 'liked10', icon: '❤️', name: '인기쟁이', goal: '내 글에 좋아요 10개', have: s.likesGot, need: 10, href: '/community?c=mine' },

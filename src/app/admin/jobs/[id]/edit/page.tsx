@@ -11,6 +11,7 @@ import { db, must } from '@/lib/db'
 import { withTplGaps } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 14:35: 서식에 빠진 꼭 넣을 칸 (새로 추가)
 import { contactLabel } from '@/lib/format'
 import { otherCompanyContracts } from '@/lib/otherTemplates'
+import { recentJobValues } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-26 08:35: 집결 장소가 비었을 때 '최근' 칩 (새로 추가)
 import { requireAdmin } from '@/lib/session'
 import { isUuid } from '@/lib/validate'
 
@@ -59,6 +60,24 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
     return <OtherCompanyJob title="다른 회사 공고예요" company={other} now={admin.companyName} open={`/admin/jobs/${id}/edit`} />
   }
   const templates = allTemplates.filter((t) => t.active || job.required_docs.includes(t.id))
+  // ✏️ 정기 개선 2026-12-26 08:35 — 새로 추가: 집결 장소가 비어 있을 때만 이 회사 지난 공고에 쓴 집결 장소 (최근 것부터 겹치지 않게 2개 · 이 공고는 뺌 · 못 읽으면 칩 없음)
+  //   관리자 홈 '집결 장소 없음 · 오늘/내일 근무'를 눌러 여기(#meeting_point)로 오면 다시 치지 않고 눌러서 넣게 (새 공고 '최근' 칩과 같은 규칙 · 이 회사 공고만)
+  const meetingRecent: string[] = job.meeting_point?.trim()
+    ? []
+    : await db()
+        .from('jobs')
+        .select('meeting_point, created_at, company_id')
+        .eq('company_id', admin.companyId)
+        .neq('id', id)
+        .order('created_at', { ascending: false })
+        .limit(20)
+        .then(
+          (r) =>
+            recentJobValues(
+              ((r.data ?? []) as { meeting_point: string | null; created_at: string; company_id: string }[]).filter((j) => j.company_id === admin.companyId) as unknown as Parameters<typeof recentJobValues>[0],
+            ).meetings ?? [],
+          () => [],
+        )
   return (
     <div className="mx-auto max-w-3xl">
       <Flash m={sp.m} />
@@ -66,7 +85,7 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
         ← 공고로 돌아가기
       </Link>
       <h1 className="mt-2 mb-4 text-2xl font-extrabold">공고 수정</h1>
-      <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} sameDay={job.status === 'cancelled' ? [] : sameDay /* ✏️ 정기 개선 2026-12-18 21:35 */} />
+      <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} sameDay={job.status === 'cancelled' ? [] : sameDay /* ✏️ 정기 개선 2026-12-18 21:35 */} meetingRecent={meetingRecent /* ✏️ 정기 개선 2026-12-26 08:35 */} />
     </div>
   )
 }

@@ -17,7 +17,13 @@ export default function ClockOutPrompt({
   askedAt = null,
   askedIso = null,
   changeAsk = null,
+  jobId = null,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 이 안내가 가리키는 공고 — 상자에 data-clockout-job으로 붙임
+   * 홈의 '오늘 근무' 카드가 같은 근무의 종료 안내를 이미 크게 보여 주면, 홈이 이 상자를 숨김 (같은 말이 두 번 안 보이게 · 다른 화면은 그대로)
+   */
+  jobId?: string | null
   /**
    * ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 이 근무시간을 바꿔 내 답을 기다리면 바뀌는 시간 ('18:30까지로')
    * '근무 종료를 눌러 주세요' 대신 '변경 동의를 기다려요' + 버튼 '변경 답하러 가기' (내 근무의 변경 카드로) · 색은 주황 (재촉이 아니라 답할 일)
@@ -82,7 +88,8 @@ export default function ClockOutPrompt({
     // ✏️ 정기 개선 2026-12-12 21:35: 변경 답을 기다리면 주황 상자 + 다른 말 (예전: 늘 빨간 상자 '종료 시각이 지났어요 · 일이 끝났으면 근무 종료를 눌러 주세요')
     // 담당자가 근무 종료 버튼을 따로 보냈으면(askedAt) 그 말이 먼저라 예전 빨간 안내 그대로
     changeAsk && !askedAt ? (
-      <div data-clockout-prompt data-clockout-change className="no-print animate-slide-up mb-4 space-y-2 rounded-2xl bg-amber-50 p-3 pl-4 ring-1 ring-amber-200">
+      // ✏️ 정기 개선 2026-12-24 12:35: data-clockout-job 더함 (예전: data-clockout-prompt data-clockout-change만)
+      <div data-clockout-prompt data-clockout-change data-clockout-job={jobId ?? undefined} className="no-print animate-slide-up mb-4 space-y-2 rounded-2xl bg-amber-50 p-3 pl-4 ring-1 ring-amber-200">
         <div className="min-w-0">
           <p className="text-[14px] font-bold text-amber-900">⏰ 원래 종료 시각({endText})이 지났어요</p>
           <p className="truncate text-[13px] text-amber-900/80">변경 동의를 기다려요 · {changeAsk} 바꿀지 답해 주세요 · {title}</p>
@@ -97,7 +104,8 @@ export default function ClockOutPrompt({
         </div>
       </div>
     ) : (
-    <div data-clockout-prompt className={`no-print animate-slide-up mb-4 space-y-2 rounded-2xl bg-rose-50 p-3 pl-4 ring-1 transition-shadow duration-200 ${askedAt ? 'ring-rose-300' : 'ring-rose-200'}`}>
+    // ✏️ 정기 개선 2026-12-24 12:35: data-clockout-job 더함 (예전: data-clockout-prompt만)
+    <div data-clockout-prompt data-clockout-job={jobId ?? undefined} className={`no-print animate-slide-up mb-4 space-y-2 rounded-2xl bg-rose-50 p-3 pl-4 ring-1 transition-shadow duration-200 ${askedAt ? 'ring-rose-300' : 'ring-rose-200'}`}>
       <div className="min-w-0">
         <p className="text-[14px] font-bold text-rose-700">⏰ 종료 시각({endText})이 지났어요</p>
         <p className="truncate text-[13px] text-rose-900/80">일이 끝났으면 근무 종료를 눌러 주세요 · {title}</p>

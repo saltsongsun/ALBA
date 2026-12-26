@@ -56,7 +56,8 @@ const kHM = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16)
     [C2, J2, '둘째상사533', [[Z1, '둘째근무자533', '01053300011'], [Z2, '둘째근무자533b', '01053300012']]],
     [C3, J3, '남의회사533', [[Y, '남의근무자533', '01053300013']]],
   ]) {
-    await rest('jobs', 'POST', { ...jl, id: jid, company_id: cid, company: { company_name: co }, title: `${co} 행사`, start_date: tomorrow, end_date: tomorrow, start_time: '09:00:00', end_time: '18:00:00', status: 'open', applications: ws.map(() => ({ status: 'approved' })), created_at: new Date().toISOString() })
+    // ✏️ 정기 개선 2026-12-26 08:35: 집결 장소를 채움 — 이 테스트는 '변경 안 읽음' 칩만 보는데, 빈 집결 장소면 이번 회차 새 칩 '집결 없음 1'이 붙어 '내일 행사'를 숨기고 360px 이름 칸을 좁힘 (예전: meeting_point 없이 { ...jl, id: jid, … })
+    await rest('jobs', 'POST', { ...jl, meeting_point: '정문 앞533', id: jid, company_id: cid, company: { company_name: co }, title: `${co} 행사`, start_date: tomorrow, end_date: tomorrow, start_time: '09:00:00', end_time: '18:00:00', status: 'open', applications: ws.map(() => ({ status: 'approved' })), created_at: new Date().toISOString() })
     for (const [uid, nm, ph] of ws) {
       await rest('users', 'POST', { ...ub, id: uid, name: nm, phone: ph })
       await rest('applications', 'POST', { id: crypto.randomUUID(), job_id: jid, user_id: uid, company_id: cid, status: 'approved', available_dates: null, created_at: new Date().toISOString(), job: { ...jl, id: jid, company_id: cid, title: `${co} 행사` }, user: { id: uid, name: nm, phone: ph } })
