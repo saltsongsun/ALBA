@@ -890,7 +890,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       // ✏️ 정기 개선 2026-12-15 02:35: ot: 0 추가 (예전: … changeToday: 0, sick: 0, joined: true)
       // ✏️ 정기 개선 2026-12-15 06:35: arrive: 0 추가 (예전: … sick: 0, ot: 0, joined: true)
       // ✏️ 정기 개선 2026-12-20 00:35: vpay: 0, vpaySum: 0 추가 (예전: … ot: 0, arrive: 0, joined: true)
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, joined: true })),
+      // ✏️ 정기 개선 2026-12-26 08:35: meet: 0, meetToday: 0 추가 (예전: … vpay: 0, vpaySum: 0, joined: true)
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, meet: 0, meetToday: 0, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -1014,17 +1015,23 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     }),
     // ✏️ 정기 개선 2026-12-02 15:36: 오늘·내일 근무에 확정된 사람이 있는데 집결 장소가 비어 있는 공고 — 누르면 공고 고치기의 집결 칸으로
     //   (전날·당일 '어디로 가요?' 문의·전화 줄이기 · 공고 화면 '집결 장소가 아직 없어요'·목록 '집결 없음'과 같은 기준 · 숫자는 확정 인원 · 근무가 다 끝났으면 없음)
+    // ✏️ 정기 개선 2026-12-26 08:35: 오늘 근무는 시작 시각 전까지만 — 이미 시작했으면(사람들이 모였거나 '미출근'으로 따로 보임) 급한 '오늘 근무'로 안 남김
+    //   · 내일도 근무가 이어지면 '내일 근무'(주황)로 · 오늘로 끝나는 공고면 줄 없음 (공고 화면 '집결 장소가 아직 없어요'·목록 '집결 없음' 배지는 그대로)
+    //   예전: .filter((j) => (covers(j, today) || covers(j, tomorrow)) && …) · text: `… ${covers(j, today) ? '오늘' : '내일'} 근무` · tone: covers(j, today) ? 'text-rose-600' : 'text-amber-700'
     ...activeJobs
-      .filter((j) => (covers(j, today) || covers(j, tomorrow)) && (counts[j.id] ?? 0) > 0 && !j.meeting_point?.trim() && !workOver(j, j.end_date))
-      .map((j) => ({
-        key: `meeting-${j.id}`,
-        icon: 'pin' as const,
-        text: `집결 장소 없음 · ${covers(j, today) ? '오늘' : '내일'} 근무`,
-        n: counts[j.id],
-        href: `/admin/jobs/${j.id}/edit#meeting_point`,
-        tone: covers(j, today) ? 'text-rose-600' : 'text-amber-700',
-        sub: j.title,
-      })),
+      .filter((j) => ((covers(j, today) && !started(j)) || covers(j, tomorrow)) && (counts[j.id] ?? 0) > 0 && !j.meeting_point?.trim() && !workOver(j, j.end_date))
+      .map((j) => {
+        const todayAhead = covers(j, today) && !started(j)
+        return {
+          key: `meeting-${j.id}`,
+          icon: 'pin' as const,
+          text: `집결 장소 없음 · ${todayAhead ? '오늘' : '내일'} 근무`,
+          n: counts[j.id],
+          href: `/admin/jobs/${j.id}/edit#meeting_point`,
+          tone: todayAhead ? 'text-rose-600' : 'text-amber-700',
+          sub: j.title,
+        }
+      }),
     // ✏️ 정기 개선 2026-12-10 21:35: 공고를 고친 뒤 보낸 '🔔 일정 변경'을 안 읽은 확정자 — 누르면 공고 화면 '일정 변경 확인' 칸 (전화·문자) — 새로 추가
     ...changeUnread.map((j) => ({
       key: `change-${j.id}`,
@@ -1678,7 +1685,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             {/* ✏️ 정기 개선 2026-12-15 02:35: '|| c.ot > 0' 추가 (연장 확인 요청도 확인할 일 · 예전: … || c.sick > 0 || c.waiting > 0 …) */}
             {/* ✏️ 정기 개선 2026-12-15 06:35: '|| c.arrive > 0' 추가 (출근 확인 요청도 확인할 일 · 예전: … || c.ot > 0 || c.waiting > 0 …) */}
             {/* ✏️ 정기 개선 2026-12-20 00:35: '|| c.vpay > 0' 추가 (외주 대금 지급일 지남도 확인할 일 · 예전: … || c.nodoc > 0) */}
-            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.vpay > 0)
+            {/* ✏️ 정기 개선 2026-12-26 08:35: '|| c.meet > 0' 추가 (집결 장소 없음도 확인할 일 · 예전: … || c.vpay > 0) */}
+            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.vpay > 0 || c.meet > 0)
               ? '다른 회사에 확인할 일'
               : otherUnread.some((c) => c.n > 0)
                 ? '다른 회사에 새 문의'
@@ -1741,6 +1749,20 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     data-other-change-today={c.changeToday > 0 ? '' : undefined}
                   >
                     변경 안 읽음 <b className={c.changeToday > 0 ? 'text-rose-600' : 'text-amber-600'}>{c.change}</b>
+                  </span>
+                )}
+                {/* ✏️ 정기 개선 2026-12-26 08:35 — 새로 추가: 그 회사 오늘(시작 전)·내일 근무에 확정된 사람이 있는데 집결 장소가 빈 공고 수
+                    (회사를 바꾸면 '집결 장소 없음 · 오늘/내일 근무' 할 일 → 공고 고치기의 집결 칸 · 전날·당일 '어디로 가요?' 전화 줄이기)
+                    오늘 시작 전이면 빨강 · 내일만이면 주황 · 오늘 근무가 이미 시작했으면 오늘 것은 안 셈 (그 회사 할 일과 같은 기준)
+                    '변경 안 읽음'과 같은 꼴로 짧게 · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻 */}
+                {c.meet > 0 && (
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap motion-reduce:animate-none"
+                    title={`${c.meetToday > 0 ? '오늘' : '내일'} 근무 확정자가 있는데 집결 장소가 비어 있는 공고 ${c.meet}개`}
+                    data-other-meet={c.meet}
+                    data-other-meet-today={c.meetToday > 0 ? '' : undefined}
+                  >
+                    집결 없음 <b className={c.meetToday > 0 ? 'text-rose-600' : 'text-amber-600'}>{c.meet}</b>
                   </span>
                 )}
                 {/* ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가: 그 회사 오늘 행사에서 아파서·다쳐서·개인 사정으로 쉬거나 먼저 귀가한 사람 (같은 사람은 한 번 · 회사를 바꾸면 '오늘 진행 행사' 카드의 '오늘 쉼 · 먼저 귀가' 줄)
@@ -1835,13 +1857,15 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     ✏️ 정기 개선 2026-12-11 00:35: 오늘 근무 '변경 안 읽음'(빨강)이 보이면 '오늘 행사'도 줄임 · 내일 근무 '변경 안 읽음'만 있으면 '내일 행사'도 줄임 (같은 뜻이 겹침)
                     예전: {c.absent > 0 || c.overEnd > 0 ? null : c.today > 0 ? (…) : (c.tomorrow > 0 && (…))} */}
                 {/* ✏️ 정기 개선 2026-12-14 04:35: '|| c.sick > 0' 추가 (오늘 '쉼'이 보이면 오늘 행사가 있다는 뜻이라 '오늘 행사'를 줄임 · 예전: c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 ? null : …) */}
-                {c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 || c.sick > 0 ? null : c.today > 0 ? (
+                {/* ✏️ 정기 개선 2026-12-26 08:35: '|| c.meetToday > 0' 추가 (오늘 '집결 없음'(빨강)이 보이면 오늘 행사가 있다는 뜻이라 줄임) · 내일 '집결 없음'만 있으면 '내일 행사'도 줄임 ('c.meet === 0 &&') */}
+                {c.absent > 0 || c.overEnd > 0 || c.changeToday > 0 || c.sick > 0 || c.meetToday > 0 ? null : c.today > 0 ? (
                   <span className="shrink-0 whitespace-nowrap" data-other-today>
                     오늘 행사 <b className="text-emerald-600">{c.today}</b>
                   </span>
                 ) : (
                   c.tomorrow > 0 &&
-                  c.change === 0 && ( // ✏️ 정기 개선 2026-12-11 00:35: 'c.change === 0 &&' 추가
+                  c.change === 0 &&
+                  c.meet === 0 && ( // ✏️ 정기 개선 2026-12-11 00:35: 'c.change === 0 &&' 추가 · ✏️ 정기 개선 2026-12-26 08:35: 'c.meet === 0 &&' 추가
                     <span className="shrink-0 whitespace-nowrap" data-other-tomorrow>
                       내일 행사 <b className="text-brand-600">{c.tomorrow}</b>
                     </span>

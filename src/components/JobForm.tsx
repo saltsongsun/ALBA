@@ -515,6 +515,7 @@ export default function JobForm({
   fallbackContact = null,
   openSchedule = false,
   sameDay = [], // ✏️ 정기 개선 2026-12-18 21:35: 새로 추가
+  meetingRecent = [], // ✏️ 정기 개선 2026-12-26 08:35: 새로 추가
 }: {
   job: Job | null
   templates: Tpl[]
@@ -535,6 +536,8 @@ export default function JobForm({
   openSchedule?: boolean
   /** ✏️ 정기 개선 2026-12-18 21:35: 오늘부터 120일 안의 이 회사 공고 + 내 다른 회사 행사 (고른 날짜와 겹치면 '같은 날 다른 행사' · 새로 추가) */
   sameDay?: DayJob[]
+  /** ✏️ 정기 개선 2026-12-26 08:35 (새로 추가): 공고 수정 · 집결 장소가 비어 있을 때 이 회사 지난 공고에 쓴 집결 장소 (최근 2개 · 눌러서 넣음) */
+  meetingRecent?: string[]
 }) {
   const [state, action] = useActionState(saveJob.bind(null, job?.id ?? null), null)
   // 현장 담당 번호를 썼는지 (비우면 근무자에게 무엇이 보이는지 바로 아래에 알려 줌 · 최근 담당 칩으로 채워도 같게)
@@ -950,6 +953,11 @@ export default function JobForm({
           />
           {/* ✏️ 정기 개선 2026-12-02 13:36: 새 공고 — 이 회사 지난 공고에 쓴 집결 장소 (눌러서 넣고 시간만 고치면 됨 · 없으면 줄 없음) */}
           {recent && <RecentChips name="meeting_point" label="최근" items={(recent.meetings ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ meeting_point: recent.meetings![i] })} className="mt-1.5" />}
+          {/* ✏️ 정기 개선 2026-12-26 08:35 — 새로 추가: 공고 수정에서도 집결 장소가 비어 있으면 같은 '최근' 칩 (관리자 홈 '집결 장소 없음' → 여기로 와서 한 번에 넣게)
+              누르면 칸에 들어가고 칸이 반짝 · 고른 칩 ✓ 0.2초 톡 (기존 칩 그대로 · 움직임 줄이기면 그냥 나타남) · 이미 적혀 있으면 줄 없음 · 다른 칸(장소·복장 등) 칩은 그대로 새 공고에서만 */}
+          {!recent && job && meetingRecent.length > 0 && (
+            <RecentChips name="meeting_point" label="최근" items={meetingRecent.map((s) => ({ key: s, text: s }))} onPick={(i) => put({ meeting_point: meetingRecent[i] })} className="mt-1.5" />
+          )}
         </Field>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {/* ✏️ 정기 개선 2026-12-15 22:35: 손으로 고치면 붙여넣기 안내 줄(coordNote)은 지움 — onInput만 더함 (예전: onPaste만) */}
