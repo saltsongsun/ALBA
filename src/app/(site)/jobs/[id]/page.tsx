@@ -1210,7 +1210,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
         {overToday && (!app || app.status === 'cancelled') && (
           <div className="card space-y-2 text-center" data-over-today-note>
             <p className="font-bold">
-              오늘 {expert ? '일정이' : '근무가'} {hhmm(job.end_time)}에 끝났어요
+              {/* ✏️ 정기 개선 2026-12-26 20:35: 마지막 날 그날 끝 시각 (날짜마다 시간이 다른 공고 · 예전: hhmm(job.end_time)) */}
+              오늘 {expert ? '일정이' : '근무가'} {hhmm(jobDay(job, job.end_date).end_time)}에 끝났어요
             </p>
             <p className="text-sm text-sub">이 공고는 더 지원할 수 없어요.</p>
             <Link href={expert ? '/pro' : '/'} className="btn-primary w-full">

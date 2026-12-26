@@ -19,6 +19,8 @@ import { scheduledEnd } from '@/lib/pay'
 import type { AdminUser } from '@/lib/session'
 import { hhmm, kstAt } from '@/lib/time'
 import { dayStart } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { jobDay } from '@/lib/pay' // ✏️ 정기 개선 2026-12-26 20:35: 시작·끝 글자도 그날 시간 (새로 추가)
+import type { DayTimes } from '@/lib/types' // ✏️ 정기 개선 2026-12-26 20:35 (새로 추가)
 
 const SHOW = 5
 const ORDER = { live: 0, before: 1, over: 2, tomorrow: 3 } as const
@@ -36,6 +38,8 @@ type Row = {
   hidden_fields: string[] | null
   /** ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 (막대 위 쉬는 시간 칸 · 글 그대로) */
   conditions?: JobCondition[] | null
+  /** ✏️ 정기 개선 2026-12-26 20:35 (새로 더함): 날짜마다 다른 시간 (이미 읽고 있던 칸 · 글자도 그날 시간으로 보이게 타입에 적음) */
+  day_times?: DayTimes | null
 }
 
 export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: AdminUser; today: string; tomorrow: string }) {
@@ -164,14 +168,17 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
                             근무 중 {r.working}명
                           </b>
                         ) : r.state === 'before' ? (
-                          <b className="text-brand-700">{hhmm(r.j.start_time)} 시작</b>
+                          // ✏️ 정기 개선 2026-12-26 20:35: 그날 시작 시각 (막대·순서는 이미 그날 시간 · 글자만 기본 시간이던 것 · 예전: hhmm(r.j.start_time))
+                          <b className="text-brand-700">{hhmm(jobDay(r.j, r.day).start_time)} 시작</b>
                         ) : r.state === 'over' ? (
                           // 끝났는데 아직 종료를 안 누른 사람만 남은 경우 (사람 수만)
                           <span className="text-mute">
-                            {hhmm(r.j.end_time)} 끝{r.working > 0 && <b className="text-amber-700"> · 근무 중 {r.working}명</b>}
+                            {/* ✏️ 정기 개선 2026-12-26 20:35: 그날 끝 시각 (예전: hhmm(r.j.end_time)) */}
+                            {hhmm(jobDay(r.j, r.day).end_time)} 끝{r.working > 0 && <b className="text-amber-700"> · 근무 중 {r.working}명</b>}
                           </span>
                         ) : (
-                          `${hhmm(r.j.start_time)}~${hhmm(r.j.end_time)}`
+                          // ✏️ 정기 개선 2026-12-26 20:35: 그날 시간 (예전: `${hhmm(r.j.start_time)}~${hhmm(r.j.end_time)}`)
+                          `${hhmm(jobDay(r.j, r.day).start_time)}~${hhmm(jobDay(r.j, r.day).end_time)}`
                         )}
                       </span>
                       {/* ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 지금이 공고에 적힌 휴게 시간이면 상태 글 옆에 '· ☕ 휴게' (주황 · 짧게 — 회사 이름 자리 남김 · 끝 시각은 title·막대 화면 읽기 글)
@@ -186,8 +193,8 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
                       <DayTrack
                         startAt={r.startAt.toISOString()}
                         endAt={r.endAt.toISOString()}
-                        start={hhmm(r.j.start_time)}
-                        end={hhmm(r.j.end_time)}
+                        start={hhmm(jobDay(r.j, r.day).start_time)} // ✏️ 정기 개선 2026-12-26 20:35: 그날 시간 (예전: hhmm(r.j.start_time))
+                        end={hhmm(jobDay(r.j, r.day).end_time)} // ✏️ 정기 개선 2026-12-26 20:35: 그날 시간 (예전: hhmm(r.j.end_time))
                         serverNow={now}
                         brk={r.brk} // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
                         compact

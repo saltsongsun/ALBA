@@ -394,7 +394,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
               serverNow={Date.now()}
               className="mt-2"
               // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 칸 + 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지'
-              brk={breakAt(job.conditions, today, kstAt(today, job.start_time), scheduledEnd(job, today))}
+              brk={breakAt(job.conditions, today, dayStart(job, today), scheduledEnd(job, today))} // ✏️ 정기 개선 2026-12-26 20:35: 휴게 칸도 그날 시작 시각 기준 (예전: kstAt(today, job.start_time))
             />
           )}
           {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 한 행사 역할 칩 (설치 · 운영 …) + '＋ 역할 추가' — 시간 줄 바로 아래 */}

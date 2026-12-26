@@ -85,7 +85,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const back = ((await a.locator('[data-other-companies]').innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
   // (원래 회사 오늘 행사에 서명 전 근무자가 있으면 '서명 안 함 n'도 — 묶음 272)
   // ✏️ 정기 개선 2026-11-29 18:36: 저녁(원래 회사 공고 종료 18:00 뒤)에는 맨 앞에 '종료 안 누름 n'도 붙음 (정기 개선 2026-11-29 00:36의 칩) — 그 칩도 허용
-  ok("그 회사에서 보면 원래 회사가 '다른 회사'로 (대기 1)", /주식회사 테스트( 종료 안 누름 \d+)?( 문의 \d+)?( 서명 안 함 \d+)? 대기 1( (오늘|내일) 행사 \d+)?$/.test(back), back)
+  // ✏️ 정기 개선 2026-12-26 20:35: 새벽(원래 회사 오늘 행사 시작 전)에는 '집결 없음 n'도 붙음 (정기 개선 2026-12-26 08:35의 칩) — 그 칩도 허용 (예전: 종료 안 누름 다음 바로 문의)
+  ok("그 회사에서 보면 원래 회사가 '다른 회사'로 (대기 1)", /주식회사 테스트( 종료 안 누름 \d+)?( 집결 없음 \d+)?( 문의 \d+)?( 서명 안 함 \d+)? 대기 1( (오늘|내일) 행사 \d+)?$/.test(back), back)
   // 다 확정·처리하면 안내 없음 (원래 회사로 돌아와서)
   await rest(`applications?company_id=eq.${C2}`, 'PATCH', { status: 'approved' })
   await rest(`messages?company_id=eq.${C2}`, 'PATCH', { read_at: now })

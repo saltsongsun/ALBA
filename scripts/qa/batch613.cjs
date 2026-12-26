@@ -125,7 +125,7 @@ const tm = (o, d) => (o?.[d] ? `${String(o[d].start).slice(0, 5)}~${String(o[d].
     const wl = w.locator('[data-day-times-list]')
     const wt = one(await wl.first().innerText().catch(() => ''))
     ok("근무자 공고: '날짜마다 시간이 달라요 · 2일'", wt.startsWith('날짜마다 시간이 달라요 · 2일'), wt)
-    ok(`오늘(${md(T0)}) 10:00 ~ 15:00 · 모레(${md(T2)}) 13:00 ~ 22:00`, one(await w.locator(`[data-day-time="${T0}"]`).innerText().catch(() => '')).endsWith('10:00 ~ 15:00') && one(await w.locator(`[data-day-time="${T2}"]`).innerText().catch(() => '')).endsWith('13:00 ~ 22:00'))
+    ok(`오늘(${md(T0)}) 10:00 ~ 15:00 · 모레(${md(T2)}) 13:00 ~ 22:00`, one(await w.locator(`[data-day-time="${T0}"]`).innerText().catch(() => '')).replace(/ 오늘$/, '').endsWith('10:00 ~ 15:00') && one(await w.locator(`[data-day-time="${T2}"]`).innerText().catch(() => '')).endsWith('13:00 ~ 22:00')) // ✏️ 정기 개선 2026-12-26 20:35: 오늘 줄 끝 '오늘' 칩은 빼고 비교 (예전: 그대로 endsWith)
     ok("'나머지 날은 09:00 ~ 18:00' · 날짜 줄 2개뿐", wt.includes('나머지 날은 09:00 ~ 18:00') && (await w.locator('[data-day-time]').count()) === 2, wt)
     ok('근무자 공고 360px 옆으로 밀림 없음', await noSide(w))
     await wl.first().scrollIntoViewIfNeeded().catch(() => {})

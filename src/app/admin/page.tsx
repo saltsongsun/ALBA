@@ -63,6 +63,7 @@ import { waitingAsk } from '@/lib/shiftLink' // ✏️ 사용자 요청 2026-12-
 import { staffByDay } from '@/lib/staffing' // ✏️ 정기 개선 2026-12-14 04:35: '이날만 인원이 모자라요' — 새로 추가
 import { dateList } from '@/lib/time' // ✏️ 정기 개선 2026-12-14 04:35 — 새로 추가
 import { minutesText } from '@/lib/time' // ✏️ 정기 개선 2026-12-15 02:35 — 새로 추가 (연장 확인 요청 줄 '+n분')
+import { dayStartTime } from '@/lib/pay' // ✏️ 정기 개선 2026-12-26 20:35: 내 근무 순서도 그날 시작 시각 (새로 추가)
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import type { DayTimes } from '@/lib/types' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
@@ -150,7 +151,8 @@ function Stat({ label, value, href, icon, tone }: { label: string; value: number
 }
 
 type MyShift = {
-  job: { id: string; title: string; company_id: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string; company: { company_name: string } | null }
+  // ✏️ 정기 개선 2026-12-26 20:35: day_times 타입에 적음 (이미 읽고 있던 칸 · 글자를 그날 시간으로)
+  job: { id: string; title: string; company_id: string; start_date: string; end_date: string; start_time: string; end_time: string; day_times?: DayTimes | null; status: string; company: { company_name: string } | null }
   working: boolean
 }
 
@@ -181,7 +183,8 @@ async function myShiftToday(userId: string, managed: string[]): Promise<MyShift 
   const left = hits
     .map((h) => ({ job: h.job, att: rows.find((a) => a.job_id === h.job.id) }))
     .filter((x) => !x.att?.clock_out)
-    .sort((a, b) => Number(!!b.att?.clock_in) - Number(!!a.att?.clock_in) || a.job.start_time.localeCompare(b.job.start_time))
+    // ✏️ 정기 개선 2026-12-26 20:35: 오늘 그날 시작 시각 순 (예전: a.job.start_time.localeCompare(b.job.start_time))
+    .sort((a, b) => Number(!!b.att?.clock_in) - Number(!!a.att?.clock_in) || dayStartTime(a.job, today).localeCompare(dayStartTime(b.job, today)))
   return left[0] ? { job: left[0].job, working: !!left[0].att?.clock_in } : null
 }
 
@@ -1400,7 +1403,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         )}
         {startsToday(p) && (
           <span className="badge shrink-0 bg-amber-50 text-amber-800" data-pending-today>
-            오늘 {hhmm(p.job.start_time)} 시작
+            {/* ✏️ 정기 개선 2026-12-26 20:35: 오늘 그날 시작 시각 (날짜마다 시간이 다른 공고 · 예전: hhmm(p.job.start_time)) */}
+            오늘 {hhmm(jobDay(p.job, today).start_time)} 시작
           </span>
         )}
         {notedBadge(p)}
@@ -1432,7 +1436,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       {startedNow(p) && (
         // 오늘 근무가 이미 시작: 확정하면 지금 와야 하니 전화로 먼저 확인 (아래 전화 버튼)
         <p className="truncate rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200" data-pending-started>
-          ⏰ 오늘 {hhmm(p.job.start_time)}에 이미 시작했어요 · 확정 전에 전화로 확인
+          {/* ✏️ 정기 개선 2026-12-26 20:35: 오늘 그날 시작 시각 (예전: hhmm(p.job.start_time)) */}
+          ⏰ 오늘 {hhmm(jobDay(p.job, today).start_time)}에 이미 시작했어요 · 확정 전에 전화로 확인
         </p>
       )}
       <WeeklyNote p={p} />
@@ -1670,7 +1675,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           {/* 세 줄: 언제(근무 중) · 무슨 일 · 어느 회사 (360px에서 회사 이름이 잘리지 않게 따로) */}
           <span className="min-w-0 flex-1 leading-snug">
             <span className="block truncate text-xs font-bold text-emerald-700">
-              {myShift.working ? `내 근무 중 · ${hhmm(myShift.job.end_time)}까지` : `오늘 내 근무 · ${hhmm(myShift.job.start_time)} 시작`}
+              {/* ✏️ 정기 개선 2026-12-26 20:35: 오늘 그날 시간 (예전: hhmm(myShift.job.end_time) · hhmm(myShift.job.start_time)) */}
+              {myShift.working ? `내 근무 중 · ${hhmm(jobDay(myShift.job, today).end_time)}까지` : `오늘 내 근무 · ${hhmm(jobDay(myShift.job, today).start_time)} 시작`}
             </span>
             <b className="block truncate">{myShift.job.title}</b>
             {myShift.job.company?.company_name && <span className="block truncate text-xs text-sub">{myShift.job.company.company_name}</span>}
@@ -2392,7 +2398,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     serverNow={Date.now()}
                     className="mt-2.5"
                     // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 칸 + 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지' (공고 글 그대로 · 계산 규칙은 그대로)
-                    brk={breakAt(j.conditions, today, kstAt(today, j.start_time), scheduledEnd(j, today))}
+                    brk={breakAt(j.conditions, today, dayStart(j, today), scheduledEnd(j, today))} // ✏️ 정기 개선 2026-12-26 20:35: 휴게 칸도 그날 시작 시각 기준 (예전: kstAt(today, j.start_time))
                   />
                 )}
                 </Link>

@@ -15,6 +15,7 @@ import { parseSickDay, SICK_DAY_ACTION, sickOf, type SickReason } from './signal
 import { signalOf } from './signals' // ✏️ 정기 개선 2026-12-15 06:35: 다른 회사 칩 '출근 확인' (arriveAskNow · 관리자 홈 할 일과 같은 알아보기) — 새로 추가
 import { askToText, latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈 · waitingAsk(변경 동의 기다리는 사람은 종료 안 누름에서 뺌) · ✏️ 정기 개선 2026-12-12 21:35: askToText 추가
 import { dayStart } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import type { DayTimes } from './types' // ✏️ 정기 개선 2026-12-26 20:35: 집결 없음 칩이 날짜별 시간을 읽게 (새로 추가)
 
 const COMPANY_COLS =
   'company_name, ceo_name, business_no, company_address, company_phone, contact_name, contact_phone, default_hourly_wage, workplace_5plus'
@@ -847,7 +848,8 @@ export async function meetMissingSoon(companyId: string, today: string, tomorrow
   const now = new Date()
   const r = await db()
     .from('jobs')
-    .select('id, status, start_date, end_date, start_time, end_time, meeting_point, company_id')
+    // ✏️ 정기 개선 2026-12-26 20:35: day_times 더 읽음 — 날짜마다 시간이 다른 공고는 그날 시작·마지막 날 끝 시각으로 (예전: 'id, status, start_date, end_date, start_time, end_time, meeting_point, company_id')
+    .select('id, status, start_date, end_date, start_time, end_time, day_times, meeting_point, company_id')
     .eq('company_id', companyId)
     .in('status', ['open', 'closed'])
     .gte('end_date', today)
@@ -855,12 +857,13 @@ export async function meetMissingSoon(companyId: string, today: string, tomorrow
     .limit(200)
   if (r.error) return none
   const covers = (j: { start_date: string; end_date: string }, d: string) => j.start_date <= d && j.end_date >= d
-  const jobs = ((r.data ?? []) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { meeting_point: string | null; company_id: string })[]).filter(
+  // ✏️ 정기 개선 2026-12-26 20:35: 오늘 시작 전 = 오늘 그날 시작 시각 전 (dayStart · 예전: kstAt(today, j.start_time) > now) · 타입에 day_times 더함
+  const jobs = ((r.data ?? []) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { meeting_point: string | null; company_id: string; day_times?: DayTimes | null })[]).filter(
     (j) =>
       j.company_id === companyId &&
       (j.status === 'open' || j.status === 'closed') &&
       !j.meeting_point?.trim() &&
-      ((covers(j, today) && kstAt(today, j.start_time) > now) || covers(j, tomorrow)) &&
+      ((covers(j, today) && dayStart(j, today) > now) || covers(j, tomorrow)) &&
       !workOver(j, j.end_date, now.getTime()),
   )
   if (!jobs.length) return none
@@ -868,7 +871,8 @@ export async function meetMissingSoon(companyId: string, today: string, tomorrow
   if (apps.error) return none
   const withApproved = new Set(((apps.data ?? []) as { job_id: string; company_id: string }[]).filter((a) => a.company_id === companyId).map((a) => a.job_id))
   const live = jobs.filter((j) => withApproved.has(j.id))
-  return { n: live.length, today: live.filter((j) => covers(j, today) && kstAt(today, j.start_time) > now).length }
+  // ✏️ 정기 개선 2026-12-26 20:35: 오늘 칩 숫자도 그날 시작 시각 기준 (예전: kstAt(today, j.start_time) > now)
+  return { n: live.length, today: live.filter((j) => covers(j, today) && dayStart(j, today) > now).length }
 }
 
 /**
