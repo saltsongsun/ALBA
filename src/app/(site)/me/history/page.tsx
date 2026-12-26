@@ -692,6 +692,26 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                         )}
                       </div>
                     </div>
+                    {/* ✏️ 정기 개선 2026-12-26 12:35 (새로 추가): 오늘 근무 시간이 끝났는데 아직 종료를 안 눌렀으면 바로 누르러 가는 버튼
+                        (알림 줄에서 '나중에'를 누르면 이 화면엔 '종료를 눌러야 계산돼요' 글만 있고 누를 곳이 없던 것) → 내 근무의 근무 종료 버튼(/me#clock · 버튼을 가운데로 데려옴)
+                        0.25초 톡 나타남 · 누르면 살짝 눌림 0.15초 (움직임 줄이기면 둘 다 없음) · 위 글·금액 칸은 그대로 */}
+                    {/* 같은 공고의 '종료 시각이 지났어요' 알림 줄이 화면 위에 떠 있으면 이 버튼은 숨김 (같은 버튼이 두 개 보이지 않게 · '나중에'를 누르면 다시 보임) */}
+                    {liveOver && /^[\w-]+$/.test(job.id) && <style>{`body:has([data-clockout-job="${job.id}"]) [data-history-clockout="${job.id}"]{display:none}`}</style>}
+                    {liveOver && (
+                      <Link
+                        href="/me#clock"
+                        data-track="지난 근무 · 근무 종료하러 가기"
+                        className="flex h-10 animate-[pop_0.25s_var(--ease-spring)_both] items-center justify-center gap-1.5 rounded-xl bg-amber-50 text-sm font-bold whitespace-nowrap text-amber-800 ring-1 ring-amber-200 transition-transform duration-150 active:scale-[0.98] motion-reduce:animate-none motion-reduce:transition-none"
+                        data-history-clockout={job.id}
+                      >
+                        <span className="relative inline-flex size-2" aria-hidden>
+                          <span className="absolute inset-0 animate-ping rounded-full bg-amber-400 motion-reduce:animate-none" />
+                          <span className="relative size-2 rounded-full bg-amber-500" />
+                        </span>
+                        근무 종료하러 가기
+                        <span aria-hidden className="font-semibold text-amber-600">›</span>
+                      </Link>
+                    )}
                     {/* 날짜별 기록: 접어 둠 (며칠·몇 시간이 어떻게 나왔는지 눌러서 확인) */}
                     <details className="group border-t border-line pt-2" data-history-days>
                       <summary className="tap cursor-pointer text-xs font-semibold text-sub">

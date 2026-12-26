@@ -9,7 +9,8 @@ import Link from 'next/link'
 import Empty from '@/components/Empty'
 import Flash from '@/components/Flash'
 import { ShareButton } from '@/components/ui'
-import { countApps, unpaidByJob, wageTotals, type JobWithAppStatus } from '@/lib/data'
+// ✏️ 정기 개선 2026-12-26 12:35: overEndByJob 추가 ('지금 할 일'의 '종료 안 누름 n명') · 예전: import { countApps, unpaidByJob, wageTotals, type JobWithAppStatus } from '@/lib/data'
+import { countApps, overEndByJob, unpaidByJob, wageTotals, type JobWithAppStatus } from '@/lib/data'
 import { won } from '@/lib/format'
 import { db, must } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
@@ -145,6 +146,9 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
     admin.companyId,
     tab === 'active' ? jobs.filter((j) => j.status !== 'cancelled' && j.contract_method !== 'paper' && j.contract_method !== 'external').map((j) => j.id) : [],
   )
+  // ✏️ 정기 개선 2026-12-26 12:35 — 새로 추가: 오늘 근무 종료 시각이 지났는데 '근무 종료'를 안 누른 사람 수 (공고별 · 이 회사 기록만 · 관리자 홈 '종료 안 누름'과 같은 기준)
+  //   → '지금 할 일'에 빨간 '종료 안 누름 n명' 버튼 (근무 시간이 끝나면 '출퇴근 보기'가 사라져서 퇴근 처리가 남은 공고를 목록에서 놓치던 것) · 못 읽으면 버튼 없음
+  const overBy: Record<string, number> = tab === 'active' && jobs.some((j) => j.start_date <= today && j.end_date >= today) ? await overEndByJob(admin.companyId, today).catch(() => ({})) : {}
   // ✏️ 정기 개선 2026-12-19 07:35 — 새로 추가: 진행·예정 행사를 휴대폰 달력에 한 번에 넣기 ('행사 n일 모두 달력에 넣기' · 찾는 중엔 안 보임)
   //   이 회사 + 내가 대표·관리자로 있는 다른 회사 행사 (최고 관리자 권한으로만 보이는 회사는 뺌) · 날 수·회사 수만 (못 읽으면 줄 없음)
   const cal = tab === 'active' && !term ? await adminCalendarJobs(admin).catch(() => null) : null
@@ -207,7 +211,12 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
     const acts: { key: string; href: string; label: string; icon: IconName; tone: string }[] = []
     const base = `/admin/jobs/${j.id}`
     const ended = workOver(j, j.end_date)
-    if (dayTag(j)?.[0] === '오늘' && (counts[j.id] ?? 0) > 0 && !ended) acts.push({ key: 'att', href: `${base}?tab=att`, label: '출퇴근 보기', icon: 'clock', tone: ACT_TONE.emerald })
+    // ✏️ 정기 개선 2026-12-26 12:35 (새로 추가): 종료 시각이 지났는데 종료를 안 누른 사람이 있으면 맨 앞에 빨간 '종료 안 누름 n명' (그 출퇴근 탭으로 · 근무 종료 버튼·전화가 거기)
+    //   이 버튼이 있으면 같은 탭으로 가는 '출퇴근 보기'는 안 띄움 (버튼 두 개가 같은 곳으로 가지 않게) · 취소·임시저장 공고엔 없음
+    const overN = j.status === 'cancelled' || j.status === 'draft' ? 0 : (overBy[j.id] ?? 0)
+    if (overN > 0) acts.push({ key: 'over', href: `${base}?tab=att&date=${today}`, label: `종료 안 누름 ${overN}명`, icon: 'flag', tone: ACT_TONE.rose })
+    // ✏️ 정기 개선 2026-12-26 12:35: 앞에 'overN === 0 &&' 추가 · 예전: if (dayTag(j)?.[0] === '오늘' && (counts[j.id] ?? 0) > 0 && !ended) acts.push(…)
+    if (overN === 0 && dayTag(j)?.[0] === '오늘' && (counts[j.id] ?? 0) > 0 && !ended) acts.push({ key: 'att', href: `${base}?tab=att`, label: '출퇴근 보기', icon: 'clock', tone: ACT_TONE.emerald })
     const wait = waitingBy[j.id] ?? 0
     if (wait > 0 && j.status !== 'cancelled' && j.status !== 'draft')
       acts.push({ key: 'apps', href: `${base}?tab=apps`, label: fullWait(j) || ended || j.status !== 'open' ? `대기 ${wait}명 결과 알림` : `대기 ${wait}명 확정`, icon: 'users', tone: ACT_TONE.amber })
@@ -234,9 +243,17 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
           <Link
             key={a.key}
             href={a.href}
-            className={`inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold whitespace-nowrap ring-1 transition-[background-color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none ${tray ? 'grow justify-center' : ''} ${a.tone}`}
+            // ✏️ 정기 개선 2026-12-26 12:35: '종료 안 누름' 버튼만 0.25초 톡 나타남 (움직임 줄이기면 없음) — 끝에 붙인 것 말고는 예전 그대로
+            className={`inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold whitespace-nowrap ring-1 transition-[background-color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none ${tray ? 'grow justify-center' : ''} ${a.tone}${a.key === 'over' ? ' animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none' : ''}`}
             data-job-act={a.key}
           >
+            {/* ✏️ 정기 개선 2026-12-26 12:35 (새로 추가): '종료 안 누름'은 아이콘 앞에 빨간 점이 깜빡임 (지금 남은 일 · 움직임 줄이기면 점만) */}
+            {a.key === 'over' && (
+              <span className="relative inline-flex size-1.5" aria-hidden data-job-act-ping>
+                <span className="absolute inset-0 animate-ping rounded-full bg-rose-400 motion-reduce:animate-none" />
+                <span className="relative size-1.5 rounded-full bg-rose-500" />
+              </span>
+            )}
             <Icon name={a.icon} />
             {a.label}
             <span aria-hidden className="text-xs opacity-50">

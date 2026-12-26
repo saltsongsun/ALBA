@@ -669,6 +669,61 @@ export async function overEndNow(companyId: string, today: string, now = Date.no
 }
 
 /**
+ * ✏️ 정기 개선 2026-12-26 12:35 — 새로 추가: 종료 안 누름을 공고별로 (위 overEndNow와 같은 기준 · 이 회사 자료만 · company_id)
+ * 오늘 근무 종료 시각(사람마다 바뀐 근무 시간이 있으면 그 시각)이 지났는데 아직 '근무 종료'를 안 누른 사람 수 — { 공고 id: 사람 수 } (0명인 공고는 없음)
+ * 더 늦게 끝나는 근무시간 변경에 답을 기다리는 사람은 빼고 셈 (관리자 홈 카드·다른 회사 칩과 같은 말)
+ * 공고 목록 '지금 할 일'의 '종료 안 누름 n명' 버튼에 씀 — 근무 시간이 끝나 '출퇴근 보기' 버튼이 사라진 뒤에도 퇴근 처리가 남은 공고가 보이게 · 읽기만
+ */
+export async function overEndByJob(companyId: string, today: string, now = Date.now()): Promise<Record<string, number>> {
+  const jobs = (
+    must(
+      await db()
+        .from('jobs')
+        .select('id, status, start_date, end_date, start_time, end_time, company_id')
+        .eq('company_id', companyId)
+        .in('status', ['open', 'closed'])
+        .gte('end_date', today)
+        .lte('start_date', today),
+    ) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { company_id: string })[]
+  ).filter((j) => j.company_id === companyId && (j.status === 'open' || j.status === 'closed') && j.start_date <= today && j.end_date >= today)
+  if (!jobs.length) return {}
+  const byId = new Map(jobs.map((j) => [j.id, j]))
+  const atts = must(
+    await db()
+      .from('attendance')
+      .select('job_id, user_id, work_date, clock_out, sched_start, sched_end, company_id')
+      .eq('company_id', companyId)
+      .eq('work_date', today)
+      .is('clock_out', null)
+      .in('job_id', [...byId.keys()])
+      .limit(2000),
+  ) as { job_id: string; user_id: string; work_date: string; clock_out: string | null; sched_start: string | null; sched_end: string | null; company_id: string }[]
+  if (!atts.length) return {}
+  const asks = (must(
+    await db()
+      .from('shift_changes')
+      .select('job_id, user_id, work_date, start_time, end_time, created_at, status, company_id')
+      .eq('company_id', companyId)
+      .eq('status', 'pending')
+      .in('job_id', [...byId.keys()])
+      .limit(500),
+  ) as { job_id: string; user_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string; status: string; company_id: string }[]).filter((c) => c.status === 'pending' && c.company_id === companyId)
+  const out: Record<string, number> = {}
+  const seen = new Set<string>()
+  for (const a of atts) {
+    const j = byId.get(a.job_id)
+    if (!j || a.company_id !== companyId || a.work_date !== today || a.clock_out) continue
+    if (!workOver(shiftOf(j, a), today, now) || waitingAsk(asks, a.job_id, a.user_id, today, now)) continue
+    // 같은 사람 기록이 두 줄이어도 1명
+    const k = `${a.job_id}|${a.user_id}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    out[a.job_id] = (out[a.job_id] ?? 0) + 1
+  }
+  return out
+}
+
+/**
  * ✏️ 정기 개선 2026-12-11 00:35 — 새로 추가: 일정 변경 안 읽음 — 오늘·내일 근무 공고에 마지막으로 보낸 '🔔 일정 변경'을 아직 안 읽은 확정자 수 (이 회사 공고·지원·문의함만 · company_id).
  * 관리자 홈 '일정 변경 안 읽음 · 오늘/내일 근무' 할 일과 같은 기준 (확정자가 있는 공고 앞 8개 · 근무가 다 끝난 공고는 빼고).
  * today: 오늘 근무가 아직 안 끝난 공고의 사람 수 (칩을 빨갛게) · n: 오늘+내일 합.
