@@ -11,7 +11,8 @@ import { scheduleText } from '@/lib/docs'
 import { getUser } from '@/lib/session'
 import { redirect } from 'next/navigation'
 import { isPro } from '@/lib/members'
-import { hhmm, kstAt, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-13 01:35: hhmm 추가 (예전: kstAt, kstDate)
+import { hhmm, kstAt, kstDate, kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-13 01:35: hhmm 추가 (예전: kstAt, kstDate) · ✏️ 정기 개선 2026-12-26 04:35: kstTime 추가 (서명 요청 시각)
+import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 담당자 서명 요청 글 첫머리
 import { waitingAsk } from '@/lib/shiftLink' // ✏️ 정기 개선 2026-12-13 01:35: 오늘 근무시간 변경 답 기다림
 import type { ShiftChange } from '@/lib/types' // ✏️ 정기 개선 2026-12-13 01:35
 import { estimateDay, scheduledEnd, shiftOf, workOver } from '@/lib/pay' // ✏️ 정기 개선 2026-12-21 01:35: estimateDay 추가 (예전: scheduledEnd, shiftOf, workOver)
@@ -508,6 +509,31 @@ export default async function HomePage(props: PageProps<'/'>) {
     todayJob && user && todayState === 'working' && outLate
       ? await overdueShiftFor(user.id).then((o) => (o && o.jobId === todayJob.id ? { askedAt: o.askedAt ?? null } : null), () => null)
       : null
+  // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 오늘 근무 카드가 '서명 →'이면 그 공고 담당자가 서명을 요청한 때 한 줄 ('담당자가 기다려요 · 09:48', 시각은 안 잘리게)
+  //   내 문의함 · 그 공고(job_id) · 그 공고 회사(company_id) 글만 · 첫 줄 '✍️ 서류 서명 요청' · 24시간 안 가장 최근 것 (내 근무 화면 서명 줄과 같은 규칙)
+  //   근무 종료 버튼 줄('담당자가 기다려요')이 이미 있으면 한 줄만 (카드가 길어지지 않게) · 못 읽으면 줄 없이 예전 그대로
+  const signAsk =
+    todayJob && user && todaySignId && !outCover?.askedAt
+      ? await db()
+          .from('messages')
+          .select('body, created_at, job_id, company_id, thread_user_id, from_admin')
+          .eq('thread_user_id', user.id)
+          .eq('job_id', todayJob.id)
+          .eq('company_id', todayJob.company_id)
+          .eq('from_admin', true)
+          .order('created_at', { ascending: false })
+          .limit(30)
+          .then(
+            (r) => {
+              const m = ((r.data ?? []) as { body: string; created_at: string; job_id: string | null; company_id: string | null; thread_user_id: string; from_admin: boolean }[])
+                .filter((x) => x.thread_user_id === user.id && x.from_admin === true && x.job_id === todayJob.id && x.company_id === todayJob.company_id && x.body.startsWith(SIGN_NUDGE) && Date.now() - Date.parse(x.created_at) < 24 * 3600_000)
+                .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+              if (!m) return null
+              return { at: kstDate(m.created_at) === today ? kstTime(m.created_at) : `어제 ${kstTime(m.created_at)}`, fresh: Date.now() - Date.parse(m.created_at) < 10 * 60_000 }
+            },
+            () => null,
+          )
+      : null
   // ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 확정된 근무가 회사 두 곳 이상이면 오늘 근무 카드 제목 앞에 회사 짧은 이름 ('둘째 · 공고 제목')
   //   어느 회사 근무인지 바로 알게 (한 회사만이면 그대로) · 내 지원만 셈 (이 회사 공고 모음이면 이 회사 것만이라 늘 한 곳)
   const heroCo =
@@ -682,6 +708,25 @@ export default async function HomePage(props: PageProps<'/'>) {
               {outCover?.askedAt && (
                 <span className="mt-0.5 block animate-pop truncate text-xs font-bold text-white [animation-duration:250ms] motion-reduce:animate-none" data-today-out-asked data-lg-wrap>
                   담당자가 기다려요 · {outCover.askedAt}
+                </span>
+              )}
+              {/* ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 서명이 남았는데 담당자가 서명을 요청했으면 그 시각 (360px 한 줄 · 10분 안이면 점이 깜빡이고 줄이 0.25초 톡 · 움직임 줄이기면 그대로) */}
+              {signAsk && (
+                <span
+                  className={`mt-0.5 flex items-center gap-1.5 text-xs font-bold text-white ${signAsk.fresh ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                  data-today-sign-asked={signAsk.fresh ? 'fresh' : 'old'}
+                >
+                  <span className="relative flex size-2 shrink-0" aria-hidden>
+                    {signAsk.fresh && <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75 motion-reduce:hidden" />}
+                    <span className="relative inline-flex size-2 rounded-full bg-amber-300" />
+                  </span>
+                  {/* 360px에서 시각이 잘리지 않게 글은 줄이고 시각은 따로 (위 줄이 '서명이 남았어요', 버튼이 '서명 →'라 '서명'은 뺌) */}
+                  <span className="flex min-w-0" title={`담당자가 서명을 기다려요 · ${signAsk.at}`}>
+                    <span className="min-w-0 truncate" data-lg-wrap>
+                      담당자가 기다려요
+                    </span>
+                    <span className="shrink-0 whitespace-pre" data-sign-asked-at>{' · '}{signAsk.at}</span>
+                  </span>
                 </span>
               )}
             </span>

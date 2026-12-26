@@ -15,6 +15,7 @@ import type { AppRow, WorkerLite } from './page'
 import { contractNameOf } from '@/lib/members'
 // ✏️ 정기 개선 2026-11-30 06:36: '서명 안 한 n명' 칸의 이름 전화 칩
 import Icon from '@/components/Icon'
+import SignedGain from '@/components/SignedGain' // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 지난번 본 뒤 새로 서명한 서류
 
 // 계약서 '받음' 여러 명 한 번에 표시하는 폼 (체크칸이 form 속성으로 묶임)
 const RCV_FORM = 'rcv-pick'
@@ -290,6 +291,15 @@ export default function DocsTab({
                 style={{ transform: `scaleX(${signedCount / live.length})` }}
               />
             </div>
+          )}
+          {/* ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 지난번에 이 탭을 본 뒤 새로 서명한 서류 '+2건 새로 서명 · 이름' (이 휴대폰 기억 · 칩 0.25초 톡 · 막대 0.3초 · 움직임 줄이기면 글만) */}
+          {live.length > 0 && (
+            <SignedGain
+              companyId={job.company_id}
+              jobId={job.id}
+              signed={live.filter((d) => d.status === 'signed').map((d) => ({ id: d.id, name: users.get(d.user_id)?.name ?? '' }))}
+              total={live.length}
+            />
           )}
         </div>
         <div className="flex flex-wrap gap-2">
