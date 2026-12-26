@@ -29,6 +29,7 @@ import { parseSickDay, SICK_DAY_ACTION, type SickReason } from '@/lib/signals' /
 import { endedByAdmin, INJURY_HELP, sickOf } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13
 import { sickCare } from '@/lib/signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": 개인 사정이면 몸조리 말 빼기
 import { sickWord } from '@/lib/signals' // ✏️ 정기 개선 2026-12-13 21:35: '오늘 근무를 뺐어요' 카드 — 새로 추가
+import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 00:35: 담당자가 서명을 요청한 때 (새로 추가)
 import { isDeleted } from '@/lib/deleted' // ✏️
 import AutoRefresh from '@/components/AutoRefresh'
 import { db, must } from '@/lib/db'
@@ -755,6 +756,31 @@ export default async function MePage(props: PageProps<'/me'>) {
     })
   // 위 카드가 없으면 바로 가기(/me#sign-docs)는 오늘의 근무 카드의 첫 '서명 ›' 줄로
   const signAnchorJob = topDocs.length === 0 ? pendingDocs.find((d) => signInToday.has(d.job_id))?.job_id : undefined
+  // ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 이 공고 담당자가 서명을 요청한 때 (첫 줄 '✍️ 서류 서명 요청' · 24시간 안 · 내 문의함 최근 30개 안 · 가장 최근 것)
+  //   서명 줄 아래 '담당자가 서명을 기다려요 · HH:MM' — 알림을 놓쳐도 화면에서 바로 보이게 ('담당자가 근무 종료를 기다려요'와 같은 꼴)
+  //   서명할 서류가 남은 공고 줄에만 · 그 공고(job_id)로 온 글만 · 10분 안이면 점이 깜빡이고 줄이 톡 0.25초 (움직임 줄이기면 없음)
+  const signAskOf = (jobId: string) => {
+    const m = adminJobMsgs.find((x) => x.job_id === jobId && x.body.startsWith(SIGN_NUDGE) && Date.now() - Date.parse(x.created_at) < 24 * 3600_000)
+    if (!m) return null
+    const fresh = Date.now() - Date.parse(m.created_at) < 10 * 60_000
+    return { at: kstDate(m.created_at) === today ? kstTime(m.created_at) : `어제 ${kstTime(m.created_at)}`, fresh }
+  }
+  const signAskLine = (jobId: string, tone: 'amber' | 'rose' = 'amber') => {
+    const ask = signAskOf(jobId)
+    if (!ask) return null
+    return (
+      <p
+        className={`flex items-center gap-1.5 px-1 text-xs font-semibold ${tone === 'rose' ? 'text-rose-700' : 'text-amber-800'} ${ask.fresh ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+        data-sign-asked={ask.fresh ? 'fresh' : 'old'}
+      >
+        <span className="relative flex size-2 shrink-0" aria-hidden>
+          {ask.fresh && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-75 motion-reduce:hidden ${tone === 'rose' ? 'bg-rose-400' : 'bg-amber-400'}`} />}
+          <span className={`relative inline-flex size-2 rounded-full ${tone === 'rose' ? 'bg-rose-500' : 'bg-amber-500'}`} />
+        </span>
+        <span className="min-w-0 truncate">담당자가 서명을 기다려요 · {ask.at}</span>
+      </p>
+    )
+  }
   const jobsById = new Map(apps.map((a) => [a.job_id, a.job]))
   // ✏️ 사용자 요청 2026-12-12 "두번하니까 6명으로 떠 · 연동 되게": 같은 날을 다루는 예전 답 기다림 요청은 카드에서 뺌 (새 요청 하나만 · 답하면 예전 것도 정리됨)
   const askShifts = latestAsks(pendingShifts, (jid) => {
@@ -1623,6 +1649,16 @@ export default async function MePage(props: PageProps<'/me'>) {
                         docJobLine(d.job_id)
                       )}
                     </span>
+                    {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 담당자가 이 공고 서명을 요청했으면 셋째 줄 '담당자가 서명을 기다려요 · HH:MM' (같은 공고 서류가 여럿이면 첫 줄에만) */}
+                    {topDocs.findIndex((x) => x.job_id === d.job_id) === i && signAskOf(d.job_id) && (
+                      <span
+                        className={`mt-0.5 flex items-center gap-1 text-xs font-bold text-amber-700 ${signAskOf(d.job_id)!.fresh ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                        data-sign-asked={signAskOf(d.job_id)!.fresh ? 'fresh' : 'old'}
+                      >
+                        <span className="size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
+                        <span className="min-w-0 truncate">담당자가 서명을 기다려요 · {signAskOf(d.job_id)!.at}</span>
+                      </span>
+                    )}
                   </span>
                   <span className={`shrink-0 whitespace-nowrap ${when.late ? 'text-rose-600' : 'text-brand-600'}`}>서명 →</span>
                 </Link>
@@ -2187,6 +2223,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 담당자가 서명을 요청했으면 '담당자가 서명을 기다려요 · HH:MM' */}
+                      {docsLeft > 0 && signAskLine(job.id)}
                       {/* ✏️ 정기 개선 2026-12-16 18:35 (새로 추가): 근무 중에 오늘 그다음 근무(다른 회사일 수도)가 남았으면 '그다음 근무 20:00' + 이 근무 끝과의 간격 한 줄
                           · 내 확정 근무만 (취소된 공고·오늘 고르지 않은 날·이미 기록 있는 근무·시간이 다 지난 근무 빼고) · 그날 서로 동의한 시간 변경이 있으면 그 시각
                           · 간격 30분 이하 노란 · 겹치면 빨간 · 다른 회사면 짧은 이름 (법인 표시는 1px) · 누르면 그 카드로 (테두리 한 번) · 0.25초 올라옴 (움직임 줄이기면 없음) · 예전: 없음 */}
@@ -2250,6 +2288,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                   ) : docsLeft > 0 && !over && !todayAtt?.clock_out ? (
                     // 누르면 바로 그 서류 서명 화면 (위로 올라가 찾지 않게) · 여러 건이면 서명 뒤 다음 서류로 이어짐
                     // ✏️ 오늘 근무를 이미 마쳤으면 '근무를 시작할 수 있어요'가 아니라 아래 '오늘 근무 완료'에 서명 줄 (정기 개선 2026-11-26 21:35)
+                    // ✏️ 정기 개선 2026-12-26 00:35: <>…</>로 묶고 아래에 '담당자가 서명을 기다려요 · HH:MM' 한 줄 (담당자가 요청했을 때만) — 예전: <Link …data-sign-before-start> 하나만
+                    <>
                     <Link
                       id={signAnchorJob === job.id ? 'sign-docs' : undefined}
                       href={`/docs/${jobDocs[0].id}`}
@@ -2259,6 +2299,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                       <span className="min-w-0 flex-1 font-semibold text-balance">서류 {docsLeft}건에 서명하면 근무를 시작할 수 있어요</span>
                       <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                     </Link>
+                    {signAskLine(job.id)}
+                    </>
                   ) : todayAtt?.clock_out ? (
                     <div className="space-y-3">
                       <div className="rounded-xl bg-bg px-4 py-3 text-center">
@@ -2351,6 +2393,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                           <span className="shrink-0 font-bold whitespace-nowrap">서명 ›</span>
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 담당자가 서명을 요청했으면 '담당자가 서명을 기다려요 · HH:MM' (근무 끝 줄과 같은 빨강) */}
+                      {docsLeft > 0 && signAskLine(job.id, 'rose')}
                       {/* ✏️ 정기 개선 2026-12-08 20:35: 오늘 남은 근무가 없으면 '다음 근무' 한 줄 (언제·몇 시 / 어느 회사·어느 공고 — 아래 '예정된 근무' 카드가 있으면 누르면 그 카드로)
                           · 다음 근무도 지원 결과 기다리는 것도 없으면 '다음 근무는 아직 없어요 · 알바 보기' · 0.25초 올라옴 (움직임 줄이기면 없음) · 예전: 이 줄 없음 */}
                       {!todayLeft(a) &&

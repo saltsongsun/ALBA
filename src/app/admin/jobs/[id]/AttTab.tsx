@@ -40,6 +40,8 @@ import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 202
 import { approveArrivalAll } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-15 09:35: 출근 요청 n명 모두 처리 (새로 추가)
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 06:35: 출근 확인 요청 때 잡힌 거리 판단 (새로 추가)
 import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
+import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 00:35: 서명 요청 보낸 때 (새로 추가)
+import { remindSignOne } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-26 00:35: '서명 안 함' 한 명 알림 (새로 추가)
 import { fixTime } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 12:35: 정정·시간 인정 요청대로 고치면 근무가 얼마나 바뀌는지 (새로 추가)
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
@@ -202,6 +204,36 @@ export default async function AttTab({
   for (const m of dayMsgs) {
     const [head, second = ''] = m.body.split('\n')
     if (m.from_admin && head === OT_REMIND_HEAD && second.startsWith(`${fmtDate(date)} `) && !otRemindAt.has(m.thread_user_id)) otRemindAt.set(m.thread_user_id, m.created_at)
+  }
+  // ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 사람마다 이날부터 받은 마지막 서명 요청 (한 명 '알림' · 서류 탭 '앱 알림' 모두 · 첫 줄 SIGN_NUDGE)
+  //   dayMsgs는 이 회사 · 이 공고 · 최신순 → 처음 만난 것이 마지막
+  const signAskAt = new Map<string, string>()
+  for (const m of dayMsgs) if (m.from_admin && m.body.split('\n')[0] === SIGN_NUDGE && !signAskAt.has(m.thread_user_id)) signAskAt.set(m.thread_user_id, m.created_at)
+  // 서명 안 한 사람 줄의 '알림' 버튼 · 보낸 때 (10분 안에는 버튼 대신 '✓ 방금/n분 전 알림' — 서버도 10분에 한 번만 보냄 · 방금이면 톡 0.25초 · 움직임 줄이기면 없음)
+  const signAsk = (uid: string, cls = '') => {
+    if (!unsigned.has(uid)) return null
+    const at = signAskAt.get(uid)
+    const min = at ? Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60_000)) : null
+    if (at && min !== null && min < 10)
+      return (
+        <span
+          className={`badge bg-emerald-50 text-emerald-700 ${min < 1 ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''} ${cls}`}
+          data-att-sign-asked={min < 1 ? 'now' : 'recent'}
+        >
+          ✓ {min < 1 ? '방금' : `${min}분 전`} 알림
+        </span>
+      )
+    return (
+      <form action={remindSignOne.bind(null, job.id, uid, date)} className={`inline-block ${cls}`} data-att-sign-ask>
+        <SubmitButton
+          className="badge cursor-pointer bg-white text-rose-600 ring-1 ring-rose-200 transition duration-150 active:scale-95"
+          pendingText="보내는 중…"
+          track="서명 한 명 알림"
+        >
+          <Icon name="bell" /> {at ? `다시 알림 · ${kstDate(at) === kstDate() ? kstTime(at) : fmtDate(kstDate(at))}` : '알림'}
+        </SubmitButton>
+      </form>
+    )
   }
   const dayAtts = atts.filter((a) => a.work_date === date)
   // 이날 '시간 인정 요청' (일찍 끝났지만 근로조건대로): 둘 이상이면 위에 '모두 인정' 한 줄 (한 사람씩 누르지 않게 · 지급 전 · 종료 기록 있는 것만)
@@ -1029,6 +1061,8 @@ export default async function AttTab({
                           <Icon name="pen" /> 서명 안 함
                         </Link>
                       )}
+                      {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): '서명 안 함' 옆 '알림' — 이 사람에게만 서명 요청 (10분 안에 보냈으면 '✓ 방금 알림') */}
+                      {signAsk(uid, 'mt-1 ml-1')}
                       {/* ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 배지 (이날 근무에 제한이 걸리면 빨강, 아니면 노랑 · 위 '만 18세 미만' 칸과 같은 기준) — 예전: 없음 */}
                       {minorAge(uid) !== null && (
                         <span className={`badge mt-1 ml-1 ${minorLimits.length ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`} data-att-minor-badge>
@@ -1938,6 +1972,8 @@ export default async function AttTab({
                             <Icon name="pen" /> 서명 안 함
                           </Link>
                         )}
+                        {/* ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 접힌 줄을 펼쳐도 같은 '알림' */}
+                        {signAsk(uid)}
                       </div>
                       {rest}
                     </div>

@@ -2411,6 +2411,39 @@ export async function remindOvertime(attendanceId: string) {
   backTo('연장 확인을 다시 알렸어요.')
 }
 
+// ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 출퇴근 탭 줄의 '서명 안 함' 옆 '알림' — 그 사람 한 명에게만 서명 요청 (문의함 + 휴대폰 알림)
+//   이 회사 공고(companyJob · 앱 서명 공고)이고 그 사람이 이 공고 서류를 아직 서명하지 않았을 때만 (이 회사 서류 · 서버에서 다시 셈)
+//   같은 사람에게는 10분에 한 번 · 글은 서류 탭 '앱 알림'(nudgeWorkers 'sign')과 같은 말 · 돌아오면 그 사람 줄(#att-사람)로
+export async function remindSignOne(jobId: string, userId: string, date: string) {
+  const admin = await requireAdmin()
+  if (!isUuid(jobId) || !isUuid(userId) || !isDate(date)) return
+  const job = await companyJob(admin, jobId)
+  if (!job || job.contract_method !== 'app') return
+  const backTo = (msg: string): never => redirect(`/admin/jobs/${jobId}?tab=att&date=${date}&m=${encodeURIComponent(msg)}#att-${userId}`)
+  const left = must(
+    await db().from('signed_docs').select('id').eq('company_id', job.company_id).eq('job_id', jobId).eq('user_id', userId).eq('status', 'pending').limit(1),
+  ) as { id: string }[]
+  if (!left.length) backTo('서명할 서류가 없어요.')
+  if (await overLimit(`sign-one:${jobId}:${userId}`, 1, 600)) backTo('방금 알렸어요. 10분 뒤에 다시 보낼 수 있어요.')
+  await tellWorkers([userId], {
+    senderId: admin.id,
+    companyId: job.company_id,
+    jobId,
+    title: SIGN_NUDGE,
+    text:
+      job.start_date <= kstDate()
+        ? `${job.title} 서류에 아직 서명하지 않았어요. 앱 '${myWorkTab(job.audience)}'에서 서명해 주세요.`
+        : `${job.title} ${job.audience === 'expert' ? '시작' : '근무'} 전에 앱 '${myWorkTab(job.audience)}'에서 서류에 서명해 주세요. 서명해야 근무 시작 버튼이 열려요.`,
+    url: '/me#sign-docs',
+    tag: `sign-${jobId}`,
+    button: 'sign',
+  })
+  await audit(admin.id, 'nudge.sign', userId, `${jobId} 1명`, admin.companyId)
+  revalidatePath('/admin/chat')
+  revalidatePath(`/admin/jobs/${jobId}`)
+  backTo('서명 알림을 보냈어요.')
+}
+
 /**
  * 근무자에게 할 일 알림 (각자 문의함 + 휴대폰 알림). 받을 사람은 서버에서 다시 셈
  * sign: 서명 안 한 서류가 있는 사람 / clockin: 그날 근무인데 출근 기록 없음 / clockout: 근무 종료를 안 누름
