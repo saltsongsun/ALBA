@@ -76,6 +76,7 @@ import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 20
 import { cantHref } from '@/lib/cantLink' // ✏️ 정기 개선 2026-12-12 08:35: 여러 날 근무의 '못 가요'는 그날만 빼는 칸으로 (새로 추가)
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { DayTimesMark, DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 칩·목록 (새 부품)
+import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정기 개선 2026-12-27 12:35: 내 근무일 그날 시간 (예정 근무 카드 칩·첫날 줄 · 새로 추가)
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -490,6 +491,13 @@ export default async function MePage(props: PageProps<'/me'>) {
     openAtt?.job_id === a.job_id ? 0 : overNoRecord(a) ? 3 : atts.some((t) => t.job_id === a.job_id && t.work_date === today && t.clock_out) ? 2 : 1
   // 여러 날 행사는 사람마다 근무일이 다름 (고른 날 중 오늘 이후 첫날)
   const firstDay = (a: AppWithJob) => (a.available_dates ?? [a.job.start_date]).filter((d) => d >= today).sort()[0] ?? a.job.start_date
+  // ✏️ 정기 개선 2026-12-27 12:35 — 새로 추가: 날짜마다 시간이 다른 공고에서 내 근무일 중 기본 시간과 다른 날의 시간 (근무 가능한 날을 골랐으면 그 날만 · 아니면 모든 날)
+  //   '예정된 근무' 목록 카드의 날짜 칩 '19~22시' · 첫날 줄에 씀 (날짜별 시간이 없는 공고는 빈 값 → 예전 그대로)
+  const myDayTimes = (a: AppWithJob) => {
+    const m: Record<string, { short: string; full: string }> = {}
+    for (const x of dayTimesList(a.job)) if (!a.available_dates || a.available_dates.includes(x.date)) m[x.date] = { short: spanShort(x.start, x.end), full: spanText(x.start, x.end) }
+    return m
+  }
   const upcoming = approved.filter((a) => a.job.start_date > today).sort((a, b) => firstDay(a).localeCompare(firstDay(b)))
   const nextApp = upcoming[0] ?? null
   // 오늘 근무가 없는 날은 다음 근무를 '오늘의 근무' 자리에 크게 보여 주므로, 아래 '예정된 근무' 목록에서는 그 근무를 뺌 (같은 근무를 두 번 보이지 않게)
@@ -1969,7 +1977,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                 {nextApp.job.location_name && ` · ${nextApp.job.location_name}`}
               </p>
               {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (새로 추가) */}
-              <DayTimesRows job={nextApp.job} />
+              {/* ✏️ 정기 개선 2026-12-27 12:35: mine 더함 — 일부 날만 일하면 내 근무일 줄만 펼치고 나머지는 접기 (예전: <DayTimesRows job={nextApp.job} />) */}
+              <DayTimesRows job={nextApp.job} mine={nextApp.available_dates} />
               {/* ✏️ 정기 개선 2026-12-17 10:35: '내 근무일'을 날짜 칩으로 (지난 날 흐리게 · 다음 근무일 굵은 테두리 · 남은 날 수 · 토 하늘 · 일 빨강 · 0.25초 차례로 톡)
                   예전: {nextApp.available_dates && <p className="text-sm font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {nextApp.available_dates.map(fmtDate).join(' · ')}</p>} */}
               {nextApp.available_dates && <MyDays days={nextApp.available_dates} today={today} big />}
@@ -2797,9 +2806,20 @@ export default async function MePage(props: PageProps<'/me'>) {
                     {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}
                     <DayTimesMark job={a.job} className="ml-1" />
                   </p>
+                  {/* ✏️ 정기 개선 2026-12-27 12:35 — 새로 추가: 모든 날 일하는 여러 날 근무인데 첫날 시간이 기본과 다르면 '⏰ 첫날 12/28(월) 19:00 ~ 22:00' (0.25초 톡 · 움직임 줄이기면 그냥 보임)
+                      근무 가능한 날을 골랐으면 아래 날짜 칩 안에 시간이 보이므로 이 줄은 없음 · 첫날이 기본 시간이면 없음 */}
+                  {!a.available_dates && myDayTimes(a)[firstDay(a)] && (
+                    <p
+                      className="mt-0.5 animate-pop text-xs font-semibold text-brand-700 tabular-nums [animation-duration:250ms] motion-reduce:animate-none"
+                      data-up-first-time={firstDay(a)}
+                    >
+                      ⏰ 첫날 {fmtDate(firstDay(a))} {myDayTimes(a)[firstDay(a)].full}
+                    </p>
+                  )}
                   {/* ✏️ 정기 개선 2026-12-17 10:35: '내 근무일'을 날짜 칩으로 (위 '다음 근무' 카드와 같은 모양)
                       예전: {a.available_dates && <p className="mt-0.5 text-xs font-semibold text-brand-700"><Icon name="calendar" /> 내 근무일 {a.available_dates.map(fmtDate).join(' · ')}</p>} */}
-                  {a.available_dates && <MyDays days={a.available_dates} today={today} />}
+                  {/* ✏️ 정기 개선 2026-12-27 12:35: times 더함 — 기본 시간과 다른 내 근무일은 칩 안에 그날 시간 (예전: <MyDays days={a.available_dates} today={today} />) */}
+                  {a.available_dates && <MyDays days={a.available_dates} today={today} times={myDayTimes(a)} />}
                   {upcomingExtras(a)}
                 </Link>
                 <div className="flex shrink-0 flex-col items-end gap-2">

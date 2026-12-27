@@ -814,7 +814,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             {/* ✏️ 정기 개선 2026-12-25 02:35: from·to 더함 (오늘 열리는 행사면 '지금' 바늘 · 예전: <DayBar start={job.start_time} end={job.end_time} />) */}
             <DayBar start={job.start_time} end={job.end_time} from={job.start_date} to={job.end_date} />
             {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (위 시간·띠는 기본 시간) — 새로 추가 */}
-            <DayTimesRows job={job} />
+            {/* ✏️ 정기 개선 2026-12-27 12:35: mine 더함 — 내 지원(확정·대기)에서 일부 날만 골랐으면 내 근무일 줄만 펼치고 나머지는 접기 · 내 지원만 봄 (예전: <DayTimesRows job={job} />) */}
+            <DayTimesRows job={job} mine={app && (app.status === 'approved' || app.status === 'applied') ? app.available_dates : null} />
           </Row>
           {(job.location_name || job.address) && (
             <Row k="장소" mark={marks['장소']}>

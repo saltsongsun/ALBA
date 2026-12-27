@@ -64,15 +64,33 @@ function Line({ d, start, end, today }: { d: string; start: string; end: string;
 }
 
 // ✏️ 정기 개선 2026-12-26 20:35: today 더함 (안 주면 한국 날짜 오늘 · 오늘 줄 표시·지난 날 흐리게에만 씀)
-export function DayTimesRows({ job, className = '', today = kstDate() }: { job: J; className?: string; today?: string }) {
+// ✏️ 정기 개선 2026-12-27 12:35: mine 더함 — 근무자가 일부 날만 일하면(내 지원의 근무 가능한 날) 내 근무일 줄만 펼쳐 두고 나머지 날은 '내 근무일 아닌 날 n일' 접기
+//   mine을 안 주거나, 시간이 다른 날이 모두 내 근무일이면 예전 목록 그대로 · 내 근무일이 모두 기본 시간이면 '내 근무일은 모두 기본 시간이에요' 한 줄
+//   예전: ({ job, className = '', today = kstDate() }) … const head = list.length > 8 ? list.slice(0, 6) : list / const rest = list.length > 8 ? list.slice(6) : []
+export function DayTimesRows({ job, className = '', today = kstDate(), mine }: { job: J; className?: string; today?: string; mine?: string[] | null }) {
   const list = dayTimesList(job)
   if (!list.length) return null
-  const head = list.length > 8 ? list.slice(0, 6) : list
-  const rest = list.length > 8 ? list.slice(6) : []
+  const mineSet = mine && mine.length ? new Set(mine) : null
+  const own = mineSet ? list.filter((x) => mineSet.has(x.date)) : list
+  const others = mineSet ? list.filter((x) => !mineSet.has(x.date)) : []
+  const split = others.length > 0 // 내 근무일이 아닌 '시간 다른 날'이 있을 때만 나눔
+  const main = split ? own : list
+  const head = main.length > 8 ? main.slice(0, 6) : main
+  const rest = main.length > 8 ? main.slice(6) : []
   const total = Math.round((Date.parse(job.end_date) - Date.parse(job.start_date)) / 86_400_000) + 1
   return (
-    <div className={`mt-1.5 rounded-lg bg-brand-50/70 px-2.5 py-1.5 text-[13px] leading-6 whitespace-normal ${className}`} data-day-times-list>
+    <div
+      className={`mt-1.5 rounded-lg bg-brand-50/70 px-2.5 py-1.5 text-[13px] leading-6 whitespace-normal ${className}`}
+      data-day-times-list
+      data-day-times-mine={split ? own.length : undefined} // ✏️ 정기 개선 2026-12-27 12:35: 내 근무일로 나눴으면 내 근무일 줄 수 (새로 추가)
+    >
       <b className="block text-xs font-semibold text-brand-700">날짜마다 시간이 달라요 · {list.length}일</b>
+      {/* ✏️ 정기 개선 2026-12-27 12:35 (새로 더함): 내 근무일이 모두 기본 시간이면 한 줄로 (시간 다른 날은 아래 접기 안에) */}
+      {split && own.length === 0 && (
+        <span className="block text-xs font-semibold text-sub" data-day-times-mine-none>
+          내 근무일은 모두 기본 시간이에요
+        </span>
+      )}
       {head.map((x) => (
         <Line key={x.date} d={x.date} start={x.start} end={x.end} today={today} /> // ✏️ 정기 개선 2026-12-26 20:35: today 더함
       ))}
@@ -83,6 +101,15 @@ export function DayTimesRows({ job, className = '', today = kstDate() }: { job: 
           </summary>
           {rest.map((x) => (
             <Line key={x.date} d={x.date} start={x.start} end={x.end} today={today} /> // ✏️ 정기 개선 2026-12-26 20:35: today 더함
+          ))}
+        </details>
+      )}
+      {/* ✏️ 정기 개선 2026-12-27 12:35 (새로 더함): 내 근무일이 아닌 '시간 다른 날'은 접어 둠 (눌러 펼치면 같은 모양 줄 · 앞 화살표는 앱 공통 접기 화살표 0.2초 돌기 · 펼칠 때 높이 부드럽게) */}
+      {split && (
+        <details data-day-times-others={others.length}>
+          <summary className="cursor-pointer text-xs font-semibold text-sub">내 근무일 아닌 날 {others.length}일</summary>
+          {others.map((x) => (
+            <Line key={x.date} d={x.date} start={x.start} end={x.end} today={today} />
           ))}
         </details>
       )}

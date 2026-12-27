@@ -12,7 +12,19 @@ const SHOW_MAX = 5
  * 머리말 '내 근무일 n일 · 남은 k일' (지난 날이 있을 때만 남은 날 수)
  * 처음 보일 때 칩이 차례로 0.25초 톡 (움직임 줄이기면 없음)
  */
-export default function MyDays({ days, today, big = false }: { days: string[]; today: string; big?: boolean }) {
+// ✏️ 정기 개선 2026-12-27 12:35: times 더함 — 날짜마다 시간이 다른 공고에서 기본 시간과 다른 내 근무일은 칩 안에 그날 시간 '19~22시' (title은 전체 시간)
+//   times를 안 주거나 그날이 없으면 예전 칩 그대로 · 예전: ({ days, today, big = false }: { days: string[]; today: string; big?: boolean })
+export default function MyDays({
+  days,
+  today,
+  big = false,
+  times,
+}: {
+  days: string[]
+  today: string
+  big?: boolean
+  times?: Record<string, { short: string; full: string }>
+}) {
   const all = [...new Set(days)].sort()
   if (all.length === 0) return null
   const left = all.filter((d) => d >= today)
@@ -52,7 +64,7 @@ export default function MyDays({ days, today, big = false }: { days: string[]; t
         return (
           <span
             key={d}
-            title={`${fmtDate(d)}${isNext ? ' · 다음 근무일' : gone ? ' · 지난 날' : ''}`}
+            title={`${fmtDate(d)}${times?.[d] ? ` ${times[d].full}` : ''}${isNext ? ' · 다음 근무일' : gone ? ' · 지난 날' : ''}`} // ✏️ 정기 개선 2026-12-27 12:35: 그날 시간이 다르면 title에 전체 시간 (예전: 날짜·다음/지난 날만)
             className={`shrink-0 animate-pop rounded-md px-1.5 py-px font-semibold whitespace-nowrap tabular-nums [animation-duration:250ms] motion-reduce:animate-none ${tone} ${gone ? 'opacity-50' : ''}`}
             style={{ animationDelay: `${Math.min(k, 6) * 40}ms` }}
             data-my-day={d}
@@ -60,6 +72,12 @@ export default function MyDays({ days, today, big = false }: { days: string[]; t
             data-my-day-past={gone ? '' : undefined}
           >
             {fmtDate(d)}
+            {/* ✏️ 정기 개선 2026-12-27 12:35 (새로 더함): 기본 시간과 다른 날이면 날짜 뒤에 그날 시간 (조금 옅게 · 칩 안 한 덩어리라 줄이 바뀌어도 칩째로 넘어감) */}
+            {times?.[d] && (
+              <span className="ml-1 font-medium opacity-80" data-my-day-time={d}>
+                {times[d].short}
+              </span>
+            )}
           </span>
         )
       })}
