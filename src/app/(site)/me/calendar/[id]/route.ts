@@ -2,6 +2,7 @@ import { getSettings } from '@/lib/data'
 import { db } from '@/lib/db'
 import { phoneFmt } from '@/lib/format'
 import { buildIcs } from '@/lib/ics'
+import { jobDay } from '@/lib/pay' // ✏️ 정기 개선 2026-12-27 00:35: 날짜마다 시간이 다른 공고는 그날 시간으로 (새로 추가)
 import { getUser, siteOrigin } from '@/lib/session'
 import { dateList } from '@/lib/time'
 import type { Job } from '@/lib/types'
@@ -43,8 +44,8 @@ export async function GET(_: Request, ctx: RouteContext<'/me/calendar/[id]'>) {
     days.map((d) => ({
       uid: `${app.id}-${d}@socket-alba`,
       date: d,
-      start: job.start_time,
-      end: job.end_time,
+      start: jobDay(job, d).start_time, // ✏️ 정기 개선 2026-12-27 00:35: 그날 시간 (예전: job.start_time — 날짜마다 시간이 다른 공고도 모든 날 기본 시간으로 들어갔음)
+      end: jobDay(job, d).end_time, // ✏️ 정기 개선 2026-12-27 00:35: (예전: job.end_time)
       title: job.title,
       location: [job.location_name, job.address].filter(Boolean).join(' '),
       description,

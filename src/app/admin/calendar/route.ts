@@ -10,6 +10,7 @@ import { allByIds, db } from '@/lib/db'
 import { phoneFmt } from '@/lib/format'
 import { buildIcs } from '@/lib/ics'
 import { headcountTbd } from '@/lib/jobFields'
+import { jobDay } from '@/lib/pay' // ✏️ 정기 개선 2026-12-27 00:35: 날짜마다 시간이 다른 행사는 그날 시간으로 (새로 추가)
 import { requireAdmin, siteOrigin } from '@/lib/session'
 
 const MAX_EVENTS = 300
@@ -40,8 +41,8 @@ export async function GET() {
       return days.map((d) => ({
         uid: `job-${j.id}-${d}@socket-alba`,
         date: d,
-        start: j.start_time,
-        end: j.end_time,
+        start: jobDay(j, d).start_time, // ✏️ 정기 개선 2026-12-27 00:35: 그날 시간 (예전: j.start_time — day_times를 읽고도 기본 시간만 썼음)
+        end: jobDay(j, d).end_time, // ✏️ 정기 개선 2026-12-27 00:35: (예전: j.end_time)
         title,
         location: [j.location_name, j.address].filter(Boolean).join(' '),
         description: [

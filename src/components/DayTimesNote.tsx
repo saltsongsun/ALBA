@@ -10,12 +10,17 @@ const WD = ['일', '월', '화', '수', '목', '금', '토']
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 const dow = (d: string) => new Date(d + 'T00:00:00Z').getUTCDay()
 
-export function DayTimesMark({ job, className = '' }: { job: J; className?: string }) {
+// ✏️ 정기 개선 2026-12-27 00:35: short = 좁은 줄(역할 칩)에 '날짜별 시간'으로 짧게 · dark = 진한 바탕(지금 보는 역할) 위 흰 글자 — 둘 다 새로 더함, 안 주면 예전 그대로
+export function DayTimesMark({ job, className = '', short = false, dark = false }: { job: J; className?: string; short?: boolean; dark?: boolean }) {
   const n = dayTimesList(job).length
   if (!n) return null
   return (
-    <span className={`badge bg-brand-50 align-middle text-brand-700 ${className}`} title={`기본 시간과 다른 날 ${n}일`} data-day-times-mark>
-      날짜마다 시간 다름
+    <span
+      className={`badge align-middle ${dark ? 'bg-white/15 text-white' : 'bg-brand-50 text-brand-700'} ${className}`} /* ✏️ 정기 개선 2026-12-27 00:35: 색만 dark일 때 바꿈 (예전: 'badge bg-brand-50 align-middle text-brand-700') */
+      title={`기본 시간과 다른 날 ${n}일`}
+      data-day-times-mark
+    >
+      {short ? '날짜별 시간' : '날짜마다 시간 다름'}
     </span>
   )
 }

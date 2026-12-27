@@ -16,6 +16,7 @@ import { ConfirmSubmit, SubmitButton } from '@/components/ui' // ✏️ 정기 �
 import { db } from '@/lib/db'
 import { won } from '@/lib/format'
 import { isSibling, OFFER_DAYS, OFFER_HEAD, openOffer, roleOf } from '@/lib/roles'
+import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 정기 개선 2026-12-27 00:35: 날짜마다 시간이 다른 역할 표시 (새로 추가)
 import { fmtDate, fmtDateRange, hhmm, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-23 03:35: fmtDate·kstDate 더함 (예전: fmtDateRange, hhmm)
 import { estimateDay } from '@/lib/pay' // ✏️ 정기 개선 2026-12-23 03:35 (예전: 없음)
 import { shows } from '@/lib/jobFields' // ✏️ 정기 개선 2026-12-23 03:35 (예전: 없음)
@@ -142,6 +143,8 @@ function DiffChips({ from, to, sentAt }: { from: Job; to: Job; sentAt: string })
           {time}
         </span>
       )}
+      {/* ✏️ 정기 개선 2026-12-27 00:35 (새로 더함): 제안 역할이 날짜마다 시간이 다르면 '날짜별 시간' 칩 (위 '제안' 줄 시간은 기본 시간 · 없으면 안 보임) */}
+      <DayTimesMark job={to} short className="animate-[pop_0.25s_var(--ease-spring)_both] [animation-delay:60ms] motion-reduce:animate-none" />
       <span
         className={`${chip} ${left <= 2 ? 'bg-amber-50 text-amber-800' : 'bg-bg text-mute'}`}
         style={{ animationDelay: '80ms' }}

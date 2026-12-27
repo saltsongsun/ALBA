@@ -7,6 +7,7 @@
 import Link from 'next/link'
 import { addRole } from '@/app/actions/roles'
 import { SubmitButton } from '@/components/ui'
+import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 정기 개선 2026-12-27 00:35: 날짜마다 시간이 다른 역할 표시 (새로 추가)
 import { roleOf, ROLE_MAX, ROLE_SUGGEST } from '@/lib/roles'
 import { hhmm } from '@/lib/time'
 import { won } from '@/lib/format'
@@ -71,6 +72,8 @@ export default function RoleStrip({ job, roles, counts, canAdd }: { job: Job; ro
                   <span className={here ? 'text-white/80' : 'text-mute'}>
                     {hhmm(r.start_time)}~{hhmm(r.end_time)}
                   </span>
+                  {/* ✏️ 정기 개선 2026-12-27 00:35 (새로 더함): 날짜마다 시간이 다른 역할이면 짧은 칩 (없으면 안 보임) */}
+                  <DayTimesMark job={r} short dark={here} className="px-1.5 text-[11px]" />
                   <span className={`font-semibold ${here ? 'text-white' : n >= r.headcount ? 'text-emerald-700' : 'text-sub'}`}>
                     {n}/{r.headcount}
                   </span>

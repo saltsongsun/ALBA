@@ -5,6 +5,8 @@
 // · 저장 칸(day_times, 숨은 칸)에는 기본 시간과 다른 날만 JSON으로 — 서버(parseDayTimes)가 기간·시각을 다시 확인
 // · 끄면 저장할 때 모든 날이 기본 시간 · 하루짜리이거나 두 달(62일) 넘는 기간이면 칸 자체가 없음
 // · 펼침 0.25초 · 'n일 다름' 칩 0.25초 톡 · 바뀐 줄 색 0.2초 — 움직임 줄이기면 모두 없음
+// ✏️ 정기 개선 2026-12-27 00:35 (더함): 바꾼 날 줄 아래 하루 시간 띠 (연한 테두리 = 기본 시간 · 진한 칸 = 그날 시간, 0.2초 자람)
+//   + '아래 날도 같게' — 그날 시간을 뒤의 날 모두에 한 번에 (며칠씩 같은 시간을 하나하나 고치던 것) · 맞춘 줄 0.25초 톡 + '✓ n일 맞춤'
 import { useEffect, useRef, useState } from 'react'
 import { DAY_TIMES_MAX_DAYS } from '@/lib/dayTimes'
 import type { DayTimes } from '@/lib/types'
@@ -35,6 +37,38 @@ function lenText(s: string, e: string): string {
   return `${h ? `${h}시간` : ''}${m % 60 ? ` ${m % 60}분` : ''}`.trim()
 }
 
+// ✏️ 정기 개선 2026-12-27 00:35: 새로 더함 — 하루(0~24시) 안에서 시작~종료 칸 (밤샘이면 두 칸: 시작~24시, 0시~종료)
+function segs(s: string, e: string): [number, number][] {
+  const toM = (t: string) => {
+    const [h, m] = t.split(':').map(Number)
+    return h * 60 + m
+  }
+  const a = toM(s)
+  const b = toM(e)
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return []
+  return b > a ? [[a, b]] : ([[a, 1440], [0, b]] as [number, number][]).filter(([x, y]) => y > x)
+}
+
+// ✏️ 정기 개선 2026-12-27 00:35: 새로 더함 — 바꾼 날 줄의 하루 시간 띠 (기본 시간과 어디가 다른지 한눈에 · 글자는 위 시각 칸에 있어 띠는 그림만)
+function SpanTrack({ st, et, s, e }: { st: string; et: string; s: string; e: string }) {
+  const pos = ([a, b]: [number, number]) => ({ left: `${(a / 1440) * 100}%`, width: `${((b - a) / 1440) * 100}%` })
+  return (
+    <div aria-hidden className="relative col-span-3 mx-0.5 h-1.5 overflow-hidden rounded-full bg-white" data-day-track>
+      {segs(st, et).map((x, i) => (
+        <span key={`b${i}`} className="absolute inset-y-0 rounded-full ring-1 ring-brand-300 ring-inset" style={pos(x)} data-day-track-base />
+      ))}
+      {segs(s, e).map((x, i) => (
+        <span
+          key={`${s}-${e}-${i}`}
+          className="absolute inset-y-0 origin-left animate-[grow_0.2s_ease-out_both] rounded-full bg-brand-500 motion-reduce:animate-none"
+          style={pos(x)}
+          data-day-track-day
+        />
+      ))}
+    </div>
+  )
+}
+
 export default function DayTimesField({
   sd,
   ed,
@@ -61,6 +95,13 @@ export default function DayTimesField({
   })
   const [on, setOn] = useState(() => Object.keys(initial ?? {}).some((d) => d >= sd && d <= ed))
   const [opened, setOpened] = useState(false) // 이번에 켰을 때만 펼침 움직임 (처음부터 켜진 공고 수정은 그대로)
+  const [copied, setCopied] = useState<{ days: string[]; n: number } | null>(null) // ✏️ 정기 개선 2026-12-27 00:35: '아래 날도 같게'로 맞춘 날 (새로 더함)
+  const [stamp, setStamp] = useState<Record<string, number>>({}) // ✏️ 정기 개선 2026-12-27 00:35: 맞춘 줄을 다시 그릴 번호 (새로 더함)
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(null), 2400)
+    return () => clearTimeout(t)
+  }, [copied])
 
   const timeOf = (d: string) => edits[d] ?? { start: st, end: et }
   const changed = list.filter((d) => {
@@ -88,6 +129,21 @@ export default function DayTimesField({
       delete next[d]
       return next
     })
+  // ✏️ 정기 개선 2026-12-27 00:35: 새로 더함 — 그날 시간을 뒤의 날 모두에 (그날 시간과 이미 같은 날도 그대로 같게)
+  const sameAs = (a: { start: string; end: string }, b: { start: string; end: string }) => a.start === b.start && a.end === b.end
+  const copyDown = (d: string) => {
+    const t = timeOf(d)
+    const later = list.filter((x) => x > d && !sameAs(timeOf(x), t))
+    if (!later.length) return
+    setEdits((e) => {
+      const next = { ...e }
+      for (const x of later) next[x] = { ...t }
+      return next
+    })
+    const n = Date.now()
+    setCopied({ days: later, n })
+    setStamp((m) => ({ ...m, ...Object.fromEntries(later.map((x) => [x, n])) }))
+  }
 
   return (
     <div data-day-times>
@@ -115,6 +171,12 @@ export default function DayTimesField({
             {changed.length}일 다름
           </span>
         )}
+        {/* ✏️ 정기 개선 2026-12-27 00:35 (새로 더함): '아래 날도 같게' 뒤 잠깐 (2.4초) */}
+        {on && copied && (
+          <span key={copied.n} className="animate-[pop_0.25s_ease-out_both] text-xs font-semibold text-emerald-700 motion-reduce:animate-none" role="status" data-day-copied>
+            ✓ {copied.days.length}일 맞춤
+          </span>
+        )}
         {!on && changed.length > 0 && (
           <span className="text-xs text-amber-700" data-day-times-off>
             저장하면 {changed.length}일 모두 기본 시간이에요
@@ -137,8 +199,10 @@ export default function DayTimesField({
               const tone = w === 6 ? 'text-sky-600' : w === 0 ? 'text-rose-600' : 'text-ink'
               return (
                 <li
-                  key={d}
-                  className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 rounded-xl px-1.5 py-1.5 transition-colors duration-200 motion-reduce:transition-none ${diff ? 'bg-brand-50' : ''}`}
+                  key={`${d}-${stamp[d] ?? 0}`} // ✏️ 정기 개선 2026-12-27 00:35: 맞춘 줄만 한 번 다시 그려 0.25초 톡 (뒤에 다시 그리지 않아 고치던 칸이 안 풀림 · 예전: key={d})
+                  className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 rounded-xl px-1.5 py-1.5 transition-colors duration-200 motion-reduce:transition-none ${diff ? 'bg-brand-50' : ''} ${
+                    copied?.days.includes(d) ? 'animate-[pop_0.25s_ease-out_both] motion-reduce:animate-none' : '' /* ✏️ 정기 개선 2026-12-27 00:35: 새로 더함 */
+                  }`}
                   data-day-row={d}
                   data-changed={diff ? '' : undefined}
                 >
@@ -151,10 +215,23 @@ export default function DayTimesField({
                       </span>
                       <span className="ml-1.5 text-[11px] text-mute">{lenText(t.start, t.end)}</span>
                     </span>
+                    {/* ✏️ 정기 개선 2026-12-27 00:35: '아래 날도 같게'를 되돌리기 앞에 (뒤의 날 가운데 이 시간과 다른 날이 있을 때만 · 예전: 되돌리기만) */}
                     {diff && (
-                      <button type="button" onClick={() => reset(d)} className="shrink-0 text-xs font-semibold text-brand-700 underline-offset-2 hover:underline" data-day-reset>
-                        되돌리기
-                      </button>
+                      <span className="flex shrink-0 items-center gap-2.5">
+                        {list.some((x) => x > d && !sameAs(timeOf(x), t)) && (
+                          <button
+                            type="button"
+                            onClick={() => copyDown(d)}
+                            className="text-xs font-semibold text-brand-700 underline-offset-2 transition-transform duration-150 hover:underline active:scale-95 motion-reduce:transition-none"
+                            data-day-copy-down
+                          >
+                            아래 날도 같게
+                          </button>
+                        )}
+                        <button type="button" onClick={() => reset(d)} className="shrink-0 text-xs font-semibold text-brand-700 underline-offset-2 hover:underline" data-day-reset>
+                          되돌리기
+                        </button>
+                      </span>
                     )}
                   </div>
                   <input
@@ -176,6 +253,7 @@ export default function DayTimesField({
                     onChange={(e) => put(d, 'end', e.currentTarget.value)}
                     required={on}
                   />
+                  {diff && <SpanTrack st={st} et={et} s={t.start} e={t.end} /> /* ✏️ 정기 개선 2026-12-27 00:35: 새로 더함 — 바꾼 날만 */}
                 </li>
               )
             })}

@@ -6,6 +6,7 @@ import 'server-only'
 import { db } from './db'
 import type { AdminUser } from './session'
 import { dateList, kstDate } from './time'
+import type { DayTimes } from './types' // ✏️ 정기 개선 2026-12-27 00:35: 새로 추가
 
 export type CalJob = {
   id: string
@@ -23,6 +24,7 @@ export type CalJob = {
   manager_phone: string | null
   headcount: number
   hidden_fields: string[] | null
+  day_times?: DayTimes | null // ✏️ 정기 개선 2026-12-27 00:35: 이미 읽던 날짜별 시간을 타입에도 적음 (달력 파일이 그날 시간을 쓰게 · 새로 추가)
 }
 
 export const CAL_DAYS = 120

@@ -3,6 +3,7 @@
 //   · 칩: 역할 · 시간 · 시급/일급 — 지금 보는 역할은 진하게, 다른 역할을 누르면 그 공고로
 //   · 움직임: 0.25초 톡 (차례로) · 움직임 줄이기면 없음
 import Link from 'next/link'
+import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 정기 개선 2026-12-27 00:35: 역할 공고가 날짜마다 시간이 다르면 표시 (새로 추가)
 import { won } from '@/lib/format'
 import { roleOf } from '@/lib/roles'
 import { hhmm } from '@/lib/time'
@@ -36,6 +37,8 @@ export function RolePicker({ job, roles }: { job: Job; roles: Job[] }) {
               <span className={`min-w-0 flex-1 truncate ${here ? 'text-white/80' : 'text-sub'}`}>
                 {hhmm(r.start_time)}~{hhmm(r.end_time)} · {payShort(r)}
               </span>
+              {/* ✏️ 정기 개선 2026-12-27 00:35 (새로 더함): 위 시간은 기본 시간 — 날짜마다 다른 역할이면 짧은 칩 (없으면 안 보임) */}
+              <DayTimesMark job={r} short dark={here} className="shrink-0 px-1.5 text-[11px]" />
               <span className={`shrink-0 text-xs ${here ? 'text-white/90' : 'text-brand-600'}`}>{here ? '보는 중' : r.status === 'closed' ? '마감' : '보기 ›'}</span>
             </Link>
           )
