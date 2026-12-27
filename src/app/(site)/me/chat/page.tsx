@@ -19,7 +19,9 @@ import { requireUser } from '@/lib/session'
 import { roomEnded, workerRooms, type RoomJob, type RoomLast } from '@/lib/room'
 import { isDate, isUuid } from '@/lib/validate'
 import { plainBody } from '@/lib/stickers'
-import { fmtDate, kstDate, kstTime } from '@/lib/time'
+import { dateList, fmtDate, hhmm, kstDate, kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-27 04:35: dateList·hhmm 추가 (예전: fmtDate, kstDate, kstTime)
+import { jobDay, workOver } from '@/lib/pay' // ✏️ 정기 개선 2026-12-27 04:35: 다음 근무 날의 시간 (새로 추가)
+import type { DayTimes } from '@/lib/types' // ✏️ 정기 개선 2026-12-27 04:35 (새로 추가)
 import ChatClock from '@/components/ChatClock'
 import { isPro } from '@/lib/members'
 // ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 답 (공고에 적힌 쉬는 시간·식사·주차·집결·현장 담당·정산 예정일)
@@ -288,12 +290,15 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           .from('applications')
           // ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 답(아래 quickAnswers)에 쓰려고 근무 조건·지급일·현장 담당 칸을 함께 읽음
           //   (예전: 'job:jobs(id, title, company_id, start_date, end_date, start_time, status, meeting_point, dress_code, supplies)')
-          .select('job:jobs(id, title, company_id, start_date, end_date, start_time, day_times, status, meeting_point, dress_code, supplies, conditions, pay_day, manager_name, manager_phone)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
+          // ✏️ 정기 개선 2026-12-27 04:35: 내가 고른 근무 날(available_dates)·끝 시각(end_time)도 읽음 — 진짜 다음 근무 날을 찾으려고
+          //   (예전: 'job:jobs(id, title, company_id, start_date, end_date, start_time, day_times, status, meeting_point, dress_code, supplies, conditions, pay_day, manager_name, manager_phone)')
+          .select('available_dates, job:jobs(id, title, company_id, start_date, end_date, start_time, end_time, day_times, status, meeting_point, dress_code, supplies, conditions, pay_day, manager_name, manager_phone)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
           .eq('user_id', user.id)
           .eq('status', 'approved')
           .then(
             (r) =>
               ((r.data ?? []) as unknown as {
+                available_dates: string[] | null // ✏️ 정기 개선 2026-12-27 04:35 (새로 추가)
                 job: {
                   id: string
                   title: string
@@ -301,6 +306,8 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
                   start_date: string
                   end_date: string
                   start_time: string
+                  end_time: string // ✏️ 정기 개선 2026-12-27 04:35 (새로 추가)
+                  day_times?: DayTimes | null // ✏️ 정기 개선 2026-12-27 04:35 (새로 추가)
                   status: string
                   meeting_point: string | null
                   dress_code: string | null
@@ -312,9 +319,24 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
                   manager_phone: string | null
                 } | null
               }[])
-                .map((a) => a.job)
-                .filter((j): j is NonNullable<typeof j> => !!j && j.company_id === companyId && j.status !== 'cancelled' && j.end_date >= kstDate())
-                .sort((a, b) => a.start_date.localeCompare(b.start_date) || a.start_time.localeCompare(b.start_time))[0] ?? null,
+                // ✏️ 정기 개선 2026-12-27 04:35: 공고 첫날이 아니라 '오늘부터 남은 내 근무 날' 중 첫날 (내가 고른 날만 · 오늘 근무가 끝났으면 다음 날)
+                //   그날 시간(날짜별 시간)으로 줄 세움 · 남은 날이 오늘(끝남)뿐이면 맨 뒤로 · 고른 날이 다 지났으면 뺌
+                //   (예전: .map((a) => a.job).filter(이 회사 · 취소 아님 · end_date ≥ 오늘).sort(start_date → start_time) — 여러 날 근무 중이면 지난 첫날이 보였음)
+                .flatMap((a) => {
+                  const j = a.job
+                  const today = kstDate()
+                  if (!j || j.company_id !== companyId || j.status === 'cancelled' || j.end_date < today) return []
+                  const days = dateList(j.start_date < today ? today : j.start_date, j.end_date).filter((d) => !a.available_dates?.length || a.available_dates.includes(d))
+                  if (!days.length) return []
+                  const live = days.find((d) => d !== today || !workOver(jobDay(j, d), d))
+                  return [{ ...j, next_day: live ?? days[0], next_over: !live }]
+                })
+                .sort(
+                  (a, b) =>
+                    Number(a.next_over) - Number(b.next_over) ||
+                    a.next_day.localeCompare(b.next_day) ||
+                    jobDay(a, a.next_day).start_time.localeCompare(jobDay(b, b.next_day).start_time),
+                )[0] ?? null,
             () => null,
           )
       : null
@@ -332,7 +354,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
   const factJob = job && companyId && job.company_id === companyId ? job : nextHere
   const quickAnswers: Record<string, QuickAnswer> = {}
   if (factJob && companyId && !support(companyId)) {
-    const at = factJob === nextHere ? `${fmtDate(factJob.start_date)} 근무` : undefined
+    const at = factJob === nextHere ? `${fmtDate(nextHere.next_day)} 근무` : undefined // ✏️ 정기 개선 2026-12-27 04:35: 다음 근무 날 (예전: fmtDate(factJob.start_date))
     const { brk, meal } = siteConditions(factJob.conditions)
     const park = (factJob.conditions ?? []).find((c) => /주차/.test(c.label ?? '') && c.value?.trim())
     if (brk) quickAnswers['쉬는 시간이 언제인가요?'] = { k: '쉬는 시간', v: brk.value.trim(), at }
@@ -408,13 +430,15 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
       {nextHere && nextFacts.length > 0 && (
         <Link
           href={`/jobs/${nextHere.id}`}
-          className="mt-3 block animate-[rise_0.25s_var(--ease-spring)_both] rounded-2xl bg-white px-4 py-3 text-sm ring-1 ring-line transition active:scale-[0.99] motion-reduce:animate-none"
+          // ✏️ 정기 개선 2026-12-27 04:35: relative 추가 — 오른쪽 위 모서리 '오늘·내일·D-n' 칩 자리 (예전: 'mt-3 block animate-… rounded-2xl …' 그대로)
+          className="relative mt-3 block animate-[rise_0.25s_var(--ease-spring)_both] rounded-2xl bg-white px-4 py-3 text-sm ring-1 ring-line transition active:scale-[0.99] motion-reduce:animate-none"
           data-chat-next-facts
         >
           <span className="flex items-center gap-1.5 text-xs font-semibold text-mute">
             <Icon name="pin" className="text-brand-600" />
             <span className="min-w-0 truncate">
-              공고에 적힌 내 다음 근무 · {fmtDate(nextHere.start_date)} {nextHere.start_time.slice(0, 5)}
+              {/* ✏️ 정기 개선 2026-12-27 04:35: 다음 근무 날 · 그날 시작 (예전: fmtDate(nextHere.start_date) nextHere.start_time.slice(0, 5)) */}
+              공고에 적힌 내 다음 근무 · {fmtDate(nextHere.next_day)} {hhmm(jobDay(nextHere, nextHere.next_day).start_time)}
             </span>
             <span className="ml-auto shrink-0 text-brand-600">공고 →</span>
           </span>
@@ -424,6 +448,8 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
               <span className="min-w-0 truncate">{f.v}</span>
             </span>
           ))}
+          {/* ✏️ 정기 개선 2026-12-27 04:35 (새로 추가): 테두리 오른쪽 위에 얹는 '오늘·내일·D-n' 칩 (줄 자리를 안 차지해 360px에서도 날짜·시간이 안 잘림) · 0.25초 톡 · 움직임 줄이기면 그냥 보임 */}
+          <NextWhen day={nextHere.next_day} over={nextHere.next_over} />
         </Link>
       )}
 
@@ -768,5 +794,29 @@ async function ChatList({
         </details>
       )}
     </div>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-27 04:35 (새로 추가): 다음 근무가 언제인지 한눈에 — '오늘' · '내일' · 'D-3' · 오늘 근무가 끝났으면 '오늘 끝남'
+ * 카드 테두리 오른쪽 위 모서리에 얹음 (absolute) · 0.25초 톡 · 움직임 줄이기면 그냥 보임
+ */
+function NextWhen({ day, over }: { day: string; over: boolean }) {
+  const today = kstDate()
+  const n = Math.round((Date.parse(day + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86_400_000)
+  const [text, tone] = over
+    ? ['오늘 끝남', 'bg-white text-mute ring-1 ring-line']
+    : n <= 0
+      ? ['오늘', 'bg-brand-600 text-white']
+      : n === 1
+        ? ['내일', 'bg-brand-50 text-brand-700 ring-1 ring-brand-200']
+        : [`D-${n}`, 'bg-white text-sub ring-1 ring-line']
+  return (
+    <span
+      className={`absolute -top-2 right-3 animate-[pop_0.25s_ease-out_both] rounded-full px-1.5 text-[10px] font-bold leading-[16px] tabular-nums motion-reduce:animate-none ${tone}`}
+      data-chat-next-when={over ? 'over' : n <= 0 ? 'today' : n === 1 ? 'tomorrow' : 'later'}
+    >
+      {text}
+    </span>
   )
 }

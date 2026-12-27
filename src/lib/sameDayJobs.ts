@@ -8,8 +8,11 @@ import { companyParts } from '@/components/CompanyMark'
 import { allByIds, db } from './db'
 import type { AdminUser } from './session'
 import { kstDate } from './time'
+import { dayTimesList } from './dayTimes' // ✏️ 정기 개선 2026-12-27 04:35: 날짜마다 시간이 다른 공고는 그날 시간도 넘김 (새로 추가)
+import type { DayTimes } from './types' // ✏️ 정기 개선 2026-12-27 04:35 (새로 추가)
 
-type Row = { id: string; company_id: string; title: string; start_date: string; end_date: string | null; start_time: string; end_time: string; status: string }
+// ✏️ 정기 개선 2026-12-27 04:35: day_times 칸 타입 추가 (예전: day_times 없이 같은 모양)
+type Row = { id: string; company_id: string; title: string; start_date: string; end_date: string | null; start_time: string; end_time: string; status: string; day_times?: DayTimes | null }
 
 export async function sameDayJobs(admin: AdminUser, skip?: string): Promise<DayJob[]> {
   const mine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
@@ -56,9 +59,22 @@ export async function sameDayJobs(admin: AdminUser, skip?: string): Promise<DayJ
         et: j.end_time.slice(0, 5),
         draft: j.status === 'draft',
         approved: count.get(j.id) ?? 0,
+        // ✏️ 정기 개선 2026-12-27 04:35: 기본 시간과 다른 날만 {날짜: 시작·끝} (공고 기간 안 · 없으면 칸 없음 · 새로 추가)
+        ...dtOf(j),
       }
     })
   } catch {
     return []
   }
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-27 04:35 (새로 추가): 날짜마다 시간이 다른 공고면 그 날들의 시작·끝 (HH:MM)
+ * 공고 기간 안에서 기본 시간과 다른 날만 · 없으면 빈 것 (예전 모양 그대로)
+ */
+function dtOf(j: Row): { dt?: Record<string, { start: string; end: string }> } {
+  if (!j.day_times) return {}
+  const list = dayTimesList({ start_time: j.start_time, end_time: j.end_time, day_times: j.day_times, start_date: j.start_date, end_date: j.end_date || j.start_date })
+  if (!list.length) return {}
+  return { dt: Object.fromEntries(list.map((x) => [x.date, { start: x.start.slice(0, 5), end: x.end.slice(0, 5) }])) }
 }

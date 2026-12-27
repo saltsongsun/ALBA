@@ -648,6 +648,17 @@ export default function JobForm({
   const pastStart = !!fd && !!sd && sd < kstDate() && (isNew || sd !== job?.start_date)
   const endBefore = !!sd && !!ed && ed < sd
   const spanDays = sd && ed && !endBefore ? Math.round((Date.parse(ed) - Date.parse(sd)) / 86_400_000) + 1 : 1
+  // ✏️ 정기 개선 2026-12-27 04:35 (새로 추가): '날짜마다 시간 다르게' 숨은 칸 값 (기본 시간과 다른 날만) → '같은 날 다른 행사'가 그날 시간으로 견줌 · 못 읽으면 없음
+  const myDayTimes = ((): Record<string, { start: string; end: string }> | null => {
+    if (!fd) return job?.day_times ?? null
+    if (spanDays < 2) return null
+    try {
+      const o = JSON.parse(v('day_times') || 'null')
+      return o && typeof o === 'object' && !Array.isArray(o) ? (o as Record<string, { start: string; end: string }>) : null
+    } catch {
+      return null
+    }
+  })()
   const overnight = !!st && !!et && et <= st
   // ✏️ 정기 개선 2026-12-15 18:35: 주휴 안내 한 줄 (근로소득 알바 공고만 · 새로 더함)
   const weekly = audience === 'worker' && taxType === 'daily' && !endBefore ? weeklyHint(sd, ed || sd, spanDays, est?.paidMin ?? 0) : null
@@ -858,7 +869,8 @@ export default function JobForm({
           {/* ✏️ 정기 개선 2026-12-18 21:35: 고른 날짜에 이미 있는 이 회사 공고·내 다른 회사 행사 (한 줄 전체 · 넓은 화면은 맨 아래 줄 · 없으면 칸도 없음) — 새로 추가 */}
           {sameDay.length > 0 && (
             <div className="col-span-2 empty:hidden sm:order-last sm:col-span-5">
-              <SameDayJobs jobs={sameDay} sd={sd} ed={ed} st={st} et={et} isNew={isNew} />
+              {/* ✏️ 정기 개선 2026-12-27 04:35: dt 추가 — 이 공고에 날짜마다 다르게 적은 시간도 견줌 (예전: dt 없이 기본 시간만) */}
+              <SameDayJobs jobs={sameDay} sd={sd} ed={ed} st={st} et={et} isNew={isNew} dt={myDayTimes} />
             </div>
           )}
           {/* 휴대폰에서는 한 줄 전체 (인원 미정 안내가 반 칸에서 꺾이지 않게) */}
