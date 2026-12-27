@@ -48,6 +48,7 @@ import { smsHead, won } from '@/lib/format'
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { WAIT_HEAD } from '@/lib/signals'
 import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정기 개선 2026-12-27 08:35: 날짜 칩에 그날 시간 (새로 추가)
 
 /** 지원 상태 바꾸기 버튼 (휴대폰 카드는 넓게, 표는 작게) */
 /** full: 모집 인원이 다 찼으면 확정할 때 한 번 더 물어봄 (초과 확정 실수 막기) */
@@ -496,6 +497,8 @@ export default async function AppsTab({
   // 날짜별 확정 인원 (여러 날 행사는 사람마다 가능한 날이 달라서 날마다 셈)
   const dates = dateList(job.start_date, job.end_date)
   const multi = dates.length > 1
+  // ✏️ 정기 개선 2026-12-27 08:35: 기본 시간과 다른 날 (날짜 칩 셋째 줄 · 새로 추가) — 날짜별 시간이 없는 공고는 빈 목록이라 칩이 예전 그대로
+  const ownTimes = new Map(multi ? dayTimesList(job).map((x) => [x.date, x] as const) : [])
   const byDay = staffByDay(dates, approved)
   const waitByDay = staffByDay(dates, apps.filter((a) => a.status === 'applied'))
   // 만 18세 미만: 야간(22~06시)·하루 7시간 넘는 근무는 제한 (근로기준법 제69·70조) → 이 공고가 해당하면 확정할 때 한 번 더
@@ -864,6 +867,16 @@ export default async function AppsTab({
                     {tbd ? `확정 ${byDay[d]}명` : `확정 ${byDay[d]}/${job.headcount}`}
                     {short && !on && !tbd && ` · ${job.headcount - byDay[d]} 부족`}
                   </span>
+                  {/* ✏️ 정기 개선 2026-12-27 08:35: 그날만 시간이 다르면 짧게 '19~22시' (새로 추가 · 다른 날 칩은 예전 그대로) */}
+                  {ownTimes.has(d) && (
+                    <span
+                      className={`text-[10px] font-medium tabular-nums ${on ? 'text-white/80' : 'text-brand-700'}`}
+                      title={`이날 ${spanText(ownTimes.get(d)!.start, ownTimes.get(d)!.end)}`}
+                      data-apps-chip-time={d}
+                    >
+                      {spanShort(ownTimes.get(d)!.start, ownTimes.get(d)!.end)}
+                    </span>
+                  )}
                   {/* 날마다 몇 칸 찼는지 얇은 막대 (처음 보일 때 칸이 차례로 차오름 · 인원 미정은 정원이 없어 막대 없음) */}
                   {!tbd && (
                     <SlotBar

@@ -54,6 +54,19 @@ export function dayTimesList(job: TimeRule & { start_date: string; end_date: str
     .filter((x) => hhmm(x.start) !== hhmm(job.start_time) || hhmm(x.end) !== hhmm(job.end_time))
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-27 08:35 (새로 추가): 좁은 날짜 칩 안에 넣는 짧은 시간 글 — 정시끼리는 '19~22시', 분이 있으면 '9:30~18:00'
+ * 밤샘(종료가 시작보다 이르거나 같음)은 종료 앞에 '다음날' (예: '22~다음날 6시' · 칩 title에는 spanText 전체를 씀)
+ */
+export function spanShort(start: string, end: string): string {
+  const s = hhmm(start)
+  const e = hhmm(end)
+  const h = (t: string) => String(Number(t.slice(0, 2)))
+  const whole = s.endsWith(':00') && e.endsWith(':00')
+  const fmt = (t: string) => (whole ? h(t) : `${h(t)}:${t.slice(3, 5)}`)
+  return `${fmt(s)}~${e <= s ? '다음날 ' : ''}${fmt(e)}${whole ? '시' : ''}`
+}
+
 /** '12/25(목) 10:00 ~ 15:00, 12/26(금) …' (없으면 '') */
 export function dayTimesText(job: TimeRule & { start_date: string; end_date: string }, sep = ', '): string {
   return dayTimesList(job)

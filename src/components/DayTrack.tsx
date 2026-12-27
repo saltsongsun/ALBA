@@ -69,7 +69,8 @@ export default function DayTrack({
           // ✏️ 정기 개선 2026-12-24 00:35: z-[1] 더함 (뒤에 그리는 쉬는 시간 칸보다 점이 위에 보이게) — 예전: z-index 없음
           <span
             className="absolute top-1/2 z-[1] size-2.5 -translate-x-1/2 -translate-y-1/2 transition-[left] duration-300 ease-out motion-reduce:transition-none"
-            style={{ left: `${pct}%` }}
+            // ✏️ 정기 개선 2026-12-27 08:35: 점 가운데를 양 끝에서 5px(점 반지름) 안쪽으로 잡아 둠 — 끝나기 직전·막 시작했을 때 점 반쪽이 막대 밖(360px 화면 오른쪽)으로 삐져나오던 것 고침 (예전: left `${pct}%` 그대로)
+            style={{ left: `clamp(5px, ${pct}%, calc(100% - 5px))` }}
           >
             {/* 색·테두리는 안쪽 점에 (바깥은 자리 잡기만 · 톡 커지는 움직임이 보이게) */}
             <span className="block size-full animate-[pop_0.25s_var(--ease-spring)_0.2s_both] rounded-full bg-brand-600 ring-2 ring-white motion-reduce:animate-none" />

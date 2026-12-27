@@ -23,6 +23,8 @@ import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 
 import { phoneFmt, smsHead, won } from '@/lib/format'
 // ✏️ 정기 개선 2026-12-10 00:35: estimateDay 더함 (이날 근무 시간의 밤 시간·7시간 넘는지 · 만 18세 미만 안내) · 예전: calcDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver만
 import { calcDay, estimateDay, OT_ASK_MIN, scheduledEnd, shiftOf, workOver } from '@/lib/pay'
+import { hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 정기 개선 2026-12-27 08:35: 이날 시간 (날짜마다 시간이 다른 공고 · 새로 추가)
+import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정기 개선 2026-12-27 08:35: 날짜 칩 시간 · '이날 시간' 줄 (새로 추가)
 import { DISMISS_NOTE, DISMISS_REASONS, FULL_TIME_MARK, isFullTimeAsk, parseArriveDistance, parseFix, parseLate, pendingFix, signalOf } from '@/lib/signals'
 // ✏️ 정기 개선 2026-12-10 00:35: ageOn 더함 (만 18세 미만 안내) · 예전: ageOn 없음
 import { ageOn, fmtDate, hhmm, kstAt, kstDate, kstTime, minutesText, toKstInput } from '@/lib/time'
@@ -250,8 +252,12 @@ export default async function AttTab({
       const [start, end] = top.split('|')
       return { start, end }
     }
-    return { start: job.start_time, end: job.end_time }
+    // ✏️ 정기 개선 2026-12-27 08:35: 공고 시간은 이날 시간 (날짜마다 시간이 다른 공고 · 출근 기록이 아직 없는 날도 그날 시간으로 시간 변경·출석 체크·한꺼번에 고치기를 채움)
+    //   예전: return { start: job.start_time, end: job.end_time }
+    return { start: jobDay(job, date).start_time, end: jobDay(job, date).end_time }
   })()
+  // ✏️ 정기 개선 2026-12-27 08:35: 기본 시간과 다른 날 (날짜 칩 시간 · '이날 시간' 줄 · 새로 추가) — 날짜별 시간이 없는 공고는 빈 목록
+  const ownTimes = new Map(hasDayTimes(job) ? dayTimesList(job).map((x) => [x.date, x] as const) : [])
   const byUser = new Map(dayAtts.map((a) => [a.user_id, a]))
   const roster = [
     ...apps.filter((a) => !a.available_dates || a.available_dates.includes(date) || byUser.has(a.user_id)).map((a) => a.user_id),
@@ -443,6 +449,7 @@ export default async function AttTab({
       <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
         {dates.map((d) => {
           const n = atts.filter((a) => a.work_date === d).length
+          const dt = ownTimes.get(d) // ✏️ 정기 개선 2026-12-27 08:35: 기본 시간과 다른 날이면 칩 안에 그날 시간 (새로 추가)
           return (
             <Link
               key={d}
@@ -453,6 +460,12 @@ export default async function AttTab({
               }`}
             >
               {fmtDate(d)}
+              {/* ✏️ 정기 개선 2026-12-27 08:35: 그날만 시간이 다르면 짧게 '19~22시' (날짜 옆 · 고른 칩은 흰 글자 그대로 · 새로 추가) */}
+              {dt && (
+                <span className={`text-[11px] font-medium tabular-nums ${d === date ? 'text-white/80' : 'text-brand-700'}`} title={`이날 ${spanText(dt.start, dt.end)}`} data-att-chip-time={d}>
+                  {spanShort(dt.start, dt.end)}
+                </span>
+              )}
               {n > 0 && <span className={`rounded-full px-1.5 text-xs ${d === date ? 'bg-white/20' : 'bg-bg'}`}>{n}</span>}
               {shortOn(d) && <span className="size-1.5 rounded-full bg-rose-500" aria-label="인원 부족" />}
             </Link>
@@ -461,6 +474,41 @@ export default async function AttTab({
         {/* 고른 날짜가 줄 밖에 숨어 있으면 가운데로 */}
         {dates.length > 1 && <KeepChipInView on={date} />}
       </div>
+      {/* ✏️ 정기 개선 2026-12-27 08:35 (새로 추가): 날짜마다 시간이 다른 공고 — 고른 날의 공고 시간을 한 줄로 (날짜를 바꾸면 0.25초 톡 · 움직임 줄이기면 그냥 보임)
+          · 그날만 다르면 '⏰ 12/28(일) 19:00 ~ 22:00 · 기본 09:00 ~ 18:00' (브랜드색) · 기본 시간인 날은 '12/27(토) 기본 시간 09:00 ~ 18:00 · 시간 다른 날 n일' (회색)
+          · 그날 시간 변경에 동의받아 지금 다른 시간이 적용 중이면 끝에 '· 지금 HH:MM ~ HH:MM 적용 중' (주황)
+          · 날짜별 시간이 없는 공고·하루짜리 공고는 안 보임 (예전 화면 그대로) */}
+      {dates.length > 1 && ownTimes.size > 0 && (() => {
+        const own = ownTimes.get(date)
+        const base = jobDay(job, date)
+        const applied = hhmm(dayShift.start) !== hhmm(base.start_time) || hhmm(dayShift.end) !== hhmm(base.end_time)
+        return (
+          <p
+            key={`dt-${date}`}
+            className={`-mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 rounded-xl px-3 py-2 text-xs animate-[pop_0.25s_ease-out_both] motion-reduce:animate-none ${own ? 'bg-brand-50 text-brand-800' : 'bg-bg text-sub'}`}
+            data-att-day-time={own ? 'own' : 'base'}
+          >
+            {own ? (
+              <>
+                <b className="whitespace-nowrap font-bold tabular-nums">⏰ {fmtDate(date)} {spanText(own.start, own.end)}</b>
+                <span className="whitespace-nowrap text-brand-700/80 tabular-nums">· 기본 {spanText(job.start_time, job.end_time)}</span>
+              </>
+            ) : (
+              <>
+                <span className="whitespace-nowrap tabular-nums">
+                  {fmtDate(date)} 기본 시간 <b className="font-semibold text-ink">{spanText(job.start_time, job.end_time)}</b>
+                </span>
+                <span className="whitespace-nowrap text-mute">· 시간 다른 날 {ownTimes.size}일</span>
+              </>
+            )}
+            {applied && (
+              <span className="whitespace-nowrap font-semibold text-amber-700 tabular-nums" data-att-day-time-applied>
+                · 지금 {spanText(dayShift.start, dayShift.end)} 적용 중
+              </span>
+            )}
+          </p>
+        )
+      })()}
 
       {/* 근무시간 변경·퇴근 연장 (근무자 동의) */}
       {!['done', 'cancelled', 'draft'].includes(job.status) && job.end_date >= today && (
@@ -1900,13 +1948,15 @@ export default async function AttTab({
                         <input type="hidden" name="work_date" value={date} />
                         <label>
                           <span className="label">출근</span>
-                          <input type="time" name="in" className="input py-2 text-sm" defaultValue={job.start_time.slice(0, 5)} />
+                          {/* ✏️ 정기 개선 2026-12-27 08:35: 이날 시간으로 미리 채움 (날짜마다 시간이 다른 공고) · 예전: defaultValue={job.start_time.slice(0, 5)} */}
+                          <input type="time" name="in" className="input py-2 text-sm" defaultValue={jobDay(job, date).start_time.slice(0, 5)} />
                         </label>
                         <label>
                           <span className="label">퇴근</span>
                           {/* ✏️ 사용자 요청 2026-12-12 "출근도 안 눌렀는데 근무 종료로 떠요": 이날 근무가 아직 안 끝났으면 퇴근 칸을 비워 둠 (비우면 '근무 중')
                               예전: 늘 공고 종료 시각(18:00)이 미리 채워져 아침에 넣어도 바로 '근무 종료'가 됐음 */}
-                          <input type="time" name="out" className="input py-2 text-sm" defaultValue={dayOver ? job.end_time.slice(0, 5) : undefined} data-att-add-out />
+                          {/* ✏️ 정기 개선 2026-12-27 08:35: 이날 종료 시각 (예전: dayOver ? job.end_time.slice(0, 5) : undefined) */}
+                          <input type="time" name="out" className="input py-2 text-sm" defaultValue={dayOver ? jobDay(job, date).end_time.slice(0, 5) : undefined} data-att-add-out />
                         </label>
                         <input name="note" className="input w-48 py-2 text-sm" placeholder="사유 (휴대폰 방전 등)" />
                         <SubmitButton className="btn-gray btn-sm">등록</SubmitButton>
