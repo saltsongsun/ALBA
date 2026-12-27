@@ -9,6 +9,8 @@ import { ReportButton } from '@/components/community'
 import { ago, canWrite, companyReviews } from '@/lib/community'
 import { db } from '@/lib/db'
 import { replyMinutes, replySpan } from '@/lib/data'
+import { payDays } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 17:35: 보통 입금까지 걸린 날 (새로 추가)
+import { payDaysText } from '@/lib/payday' // ✏️ 정기 개선 2026-12-27 17:35 (새로 추가)
 import { kstDate } from '@/lib/time'
 import { requireUser } from '@/lib/session'
 import { isUuid } from '@/lib/validate'
@@ -26,6 +28,8 @@ export default async function CompanyReviewsPage(props: PageProps<'/community/co
   const company = co as { id: string; company_name: string; verified: boolean | null } | null
   if (!company) notFound()
   // 후기와 함께: 지금 모집 중인 공고 수 · 지원에 보통 얼마 만에 답하는지 (회사를 고를 때 한눈에)
+  // ✏️ 정기 개선 2026-12-27 17:35: 보통 근무 며칠 뒤 입금했는지 (이 회사 지급 기록의 중간값 · 숫자 하나만) — 아래 Promise.all과 함께 읽음 (새로 추가)
+  const payDaysP = payDays(id).catch(() => null)
   const [{ avg, count, recent }, openN, replyMin, toReview] = await Promise.all([
     companyReviews(id, 50),
     db()
@@ -70,6 +74,7 @@ export default async function CompanyReviewsPage(props: PageProps<'/community/co
             () => 0,
           )
       : 0
+  const payD = await payDaysP // ✏️ 정기 개선 2026-12-27 17:35 (새로 추가)
   const dist = [5, 4, 3, 2, 1].map((n) => ({ n, k: recent.filter((r) => r.rating === n).length }))
   // 정렬: 최신 · 별점 높은 · 별점 낮은 (같으면 최신 먼저)
   const shown = [...recent].sort((a, b) => (sort === 'high' ? b.rating - a.rating : sort === 'low' ? a.rating - b.rating : 0) || b.created_at.localeCompare(a.created_at))
@@ -92,7 +97,8 @@ export default async function CompanyReviewsPage(props: PageProps<'/community/co
           </Link>
         </div>
         {/* 회사를 고를 때 한눈에: 짧은 칩 한 줄 (확인된 회사 · 모집 중 n개 · 보통 n시간 내 답변) — 360px에서 한 줄에 들어가게 짧게 */}
-        {(company.verified === true || openN > 0 || replyMin != null) && (
+        {/* ✏️ 정기 개선 2026-12-27 17:35: 조건에 '|| payD != null' 더함 (예전: 확인·모집·답변 셋만) */}
+        {(company.verified === true || openN > 0 || replyMin != null || payD != null) && (
           <div className="-mt-1 flex flex-wrap gap-1.5" data-company-facts>
             {company.verified === true && <span className="badge bg-emerald-50 text-emerald-700">✓ 확인된 회사</span>}
             {openN > 0 && (
@@ -103,6 +109,16 @@ export default async function CompanyReviewsPage(props: PageProps<'/community/co
             {replyMin != null && (
               <span className="badge bg-bg text-sub" data-company-reply title="지원하면 결과를 알려 주기까지 보통 걸린 시간 (최근 90일)">
                 보통 {replySpan(replyMin)} 내 답변
+              </span>
+            )}
+            {/* ✏️ 정기 개선 2026-12-27 17:35 (새로 추가): '💰 보통 근무 3일 뒤 입금' — 이 회사 최근 120일 지급 기록의 중간값 (3번 넘게 있을 때만) · 열 때 0.25초 톡 · 움직임 줄이기면 없음 */}
+            {payD != null && (
+              <span
+                className="badge animate-pop bg-amber-50 text-amber-800 [animation-duration:250ms] motion-reduce:animate-none"
+                data-company-paydays={payD}
+                title="근무한 날부터 급여를 넣기까지 보통 걸린 날 (최근 120일 지급 기록)"
+              >
+                💰 보통 {payDaysText(payD)}
               </span>
             )}
           </div>

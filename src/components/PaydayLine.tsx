@@ -9,8 +9,18 @@ import { daysUntil } from '@/lib/worker-payday'
  * - 그 뒤 물어봤으면: '… 지남 · ✓ 물어봄 ›' (답 보러 그 회사 문의함)
  * 제목 위를 덮은 공고 링크보다 위에 놓여야 눌림 (relative z-10)
  */
-export default function PaydayLine({ jobId, companyId, label, due, asked, today }: { jobId: string; companyId: string | null; label: string | null; due: string | null; asked: boolean; today: string }) {
-  if (!label) return null
+// ✏️ 정기 개선 2026-12-27 17:35: typical 추가 — 정산일 안내가 아직 없으면(label 없음) 빈칸 대신 '💰 이 회사는 보통 근무 3일 뒤 입금해요' 흐린 한 줄
+//   (그 회사 지급 기록 중간값 · 약속이 아니라 지난 기록이라는 걸 흐린 글씨로) · 없으면 예전처럼 아무것도 안 보임
+//   (예전: { jobId, companyId, label, due, asked, today } · if (!label) return null)
+export default function PaydayLine({ jobId, companyId, label, due, asked, today, typical }: { jobId: string; companyId: string | null; label: string | null; due: string | null; asked: boolean; today: string; typical?: number | null }) {
+  if (!label) {
+    if (typical == null) return null
+    return (
+      <p className="animate-pop text-xs text-mute [animation-duration:250ms] motion-reduce:animate-none" data-payday-typical={typical} title="이 회사의 최근 지급 기록 기준이에요. 정확한 날은 담당자가 알려 줘요.">
+        💰 이 회사는 보통 <b className="font-semibold text-sub">{typical <= 0 ? '근무한 날' : `근무 ${typical}일 뒤`}</b> 입금해요
+      </p>
+    )
+  }
   if (due && due < today) {
     return asked ? (
       <Link href={`/me/chat?co=${companyId ?? ''}`} className="relative z-10 inline-flex items-center gap-1 rounded-md text-xs font-semibold text-sub transition active:scale-95" data-payday-line="asked">

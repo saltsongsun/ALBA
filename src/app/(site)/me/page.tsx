@@ -66,6 +66,7 @@ import type { Application, Attendance, Job, ShiftChange, SignedDoc } from '@/lib
 import { canOpenJobDocs, docInquiryHref } from '@/lib/doc-access'
 import { contractNameOf } from '@/lib/members'
 import { docsAutoAt, docsDue, replyMinutes, replySpan } from '@/lib/data' // ✏️ 정기 개선 2026-12-17 17:35: replyMinutes·replySpan (확정 대기 카드 '이 회사는 보통 n시간 안에 답해요') · 예전: docsAutoAt, docsDue
+import { payDays } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 17:35: 정산일 안내 전 근무 카드 '이 회사는 보통 근무 n일 뒤 입금해요' (새로 추가)
 import { accountAskers, askersText } from '@/lib/accountAsk'
 import { VIEW_COOKIE } from '@/lib/view'
 // ✏️ 정기 개선 2026-12-01 20:36: 이번 주 칸의 회사 첫 글자 (문의함·공고 모음과 같은 규칙)
@@ -900,6 +901,10 @@ export default async function MePage(props: PageProps<'/me'>) {
       return { job, rows, s, live, liveOver, paid: rows.every((r) => r.paid) }
     })
     .filter((x) => x !== null)
+  // ✏️ 정기 개선 2026-12-27 17:35 (새로 추가): 아래 근무 카드(최근 3개) 중 입금 전인데 정산일 안내가 아직 없는 공고의 회사만 —
+  //   그 회사가 보통 근무 며칠 뒤 입금했는지 (회사별 지급 기록 중간값 · 숫자만 · 다른 회사 값은 그 회사 카드에만)
+  const typicalCos = [...new Set(history.slice(0, 3).filter((h) => !h.paid && !(h.live > 0 && h.s.days === 0) && pd && !pd.label(h.job) && h.job.company_id).map((h) => h.job.company_id as string))]
+  const typicalBy = new Map(await Promise.all(typicalCos.map(async (c) => [c, await payDays(c).catch(() => null)] as const)))
   // ✏️ 정기 개선 2026-12-11 21:35: 입금 대기 요약 (회사별) — 아래 근무 카드는 최근 3개뿐이라 예전 공고의 '정산일 지남'이 안 보이던 것
   //   두 건 이상이거나, 카드에 안 보이는 공고가 입금 전일 때만 (한 건이 카드에 이미 보이면 같은 말 반복 안 함)
   //   금액·정산일은 카드·지난 근무와 같은 값(s.net · pd)을 더하고 고르기만 함 · 내 기록만
@@ -2921,7 +2926,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                       </p>
                     )}
                     {/* 언제 들어오는지 (정산 예정 · D-n / 지났으면 바로 문의) — 지난 근무와 같은 한 줄 */}
-                    {!paid && !firstLive && pd && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} />}
+                    {/* ✏️ 정기 개선 2026-12-27 17:35: typical 더함 — 정산일 안내가 없으면 '이 회사는 보통 근무 n일 뒤 입금해요' (예전: typical 없음) */}
+                    {!paid && !firstLive && pd && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} typical={typicalBy.get(job.company_id ?? '') ?? null} />}
                   </div>
                   <div className="shrink-0 text-right">
                     {firstLive ? (

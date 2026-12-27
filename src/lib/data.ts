@@ -1145,3 +1145,41 @@ export function replySpan(min: number): string {
   if (min < 24 * 60) return `${Math.ceil(min / 60)}시간`
   return `${Math.ceil(min / (24 * 60))}일`
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-27 17:35 (새 함수): 회사가 근무 뒤 보통 며칠 만에 급여를 넣었는지 — 최근 120일 지급 기록(지급 표시한 날 − 근무한 날)의 중간값.
+ * 근무자가 회사를 고를 때(회사 후기 화면 · 공고 급여 칸)와 정산일 안내가 아직 없는 근무 카드에서 '보통 근무 n일 뒤 입금'으로.
+ * 그 회사 기록만 읽음 (company_id로 거르고 한 번 더 확인) · 사람·금액은 읽지 않음 · 숫자 하나만 돌려줌.
+ * 같은 공고·같은 근무일·같은 날 한꺼번에 지급한 건 한 번으로 셈 (큰 행사 한 번이 값을 다 차지하지 않게) · 3번이 안 되면 null.
+ * 지급 표시가 근무일보다 앞선 기록(잘못 들어간 값)은 뺌
+ */
+export async function payDays(companyId: string): Promise<number | null> {
+  const sinceDate = kstDate(new Date(Date.now() - 120 * 86_400_000))
+  const rows = ((
+    await db()
+      .from('attendance')
+      .select('job_id, work_date, paid_at, company_id')
+      .eq('company_id', companyId)
+      .eq('paid', true)
+      .gte('work_date', sinceDate)
+      .order('work_date', { ascending: false })
+      .limit(500)
+  ).data ?? []) as { job_id: string | null; work_date: string; paid_at: string | null; company_id: string }[]
+  const at = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))
+  const seen = new Set<string>()
+  const days: number[] = []
+  for (const r of rows) {
+    if (r.company_id !== companyId || !r.paid_at || !r.work_date || r.work_date < sinceDate) continue
+    const paidDay = kstDate(new Date(r.paid_at))
+    const k = `${r.job_id ?? ''}|${r.work_date}|${paidDay}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    const d = Math.round((at(paidDay) - at(r.work_date)) / 86_400_000)
+    if (d >= 0) days.push(d)
+  }
+  if (days.length < 3) return null
+  days.sort((a, b) => a - b)
+  const mid = Math.floor(days.length / 2)
+  // 넉넉히 올려서 (2.5일 → 3일)
+  return Math.ceil(days.length % 2 ? days[mid] : (days[mid - 1] + days[mid]) / 2)
+}

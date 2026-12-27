@@ -13,6 +13,7 @@ import type { Attendance, Job, SignedDoc } from '@/lib/types'
 import { canOpenJobDocs, docInquiryHref } from '@/lib/doc-access'
 import { canWrite, myReviewedJobs } from '@/lib/community'
 import { workerPaydays } from '@/lib/worker-payday'
+import { payDays } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 17:35: 정산일 안내 전 근무 '이 회사는 보통 근무 n일 뒤 입금해요' (새로 추가)
 import PaydayLine from '@/components/PaydayLine'
 import { FIX_DAYS, parseFix, pendingFix } from '@/lib/signals'
 import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 17:35: 아파서 쉼·귀가 조치 날은 '일찍 끝남'에서 뺌 (새로 추가)
@@ -185,6 +186,10 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
   const companies = [...coNames.entries()].map(([id, name]) => ({ id, name, n: all.filter((it) => it.job.company_id === id).length }))
   const pick = companies.length > 1 && typeof sp.co === 'string' && coNames.has(sp.co) ? sp.co : ''
   const items = pick ? all.filter((it) => it.job.company_id === pick) : all
+  // ✏️ 정기 개선 2026-12-27 17:35 (새로 추가): 입금 전인데 정산일 안내가 아직 없는 공고의 회사만 (최대 6곳) — 그 회사가 보통 근무 며칠 뒤 입금했는지
+  //   회사별 지급 기록 중간값 · 숫자만 · 그 회사 카드에만 보임 (다른 회사 값과 섞지 않음)
+  const typicalCos = [...new Set(items.filter((it) => !it.paid && !(it.live > 0 && it.s.days === 0) && !pd.label(it.job) && it.job.company_id).map((it) => it.job.company_id as string))].slice(0, 6)
+  const typicalBy = new Map(await Promise.all(typicalCos.map(async (c) => [c, await payDays(c).catch(() => null)] as const)))
   // ✏️ 정기 개선 2026-12-21 20:35 (새로 추가): 후기를 아직 안 남긴, 일을 마친 공고 — 아래 공고 카드의 '⭐ 후기 쓰기' 버튼과 같은 조건 (내 기록 · 위에서 고른 회사만)
   //   지난 120일 근무만 (아주 오래된 일까지 조르지 않게) · 가장 최근에 일한 공고부터
   const reviewSince = kstDate(new Date(Date.now() - 120 * 86_400_000))
@@ -665,7 +670,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                           </p>
                         )}
                         {/* 정산 예정일: 담당자가 알린 날짜, 없으면 공고의 지급일 */}
-                        {!paid && !(live > 0 && s.days === 0) && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} />}
+                        {/* ✏️ 정기 개선 2026-12-27 17:35: typical 더함 — 정산일 안내가 없으면 '이 회사는 보통 근무 n일 뒤 입금해요' (예전: typical 없음) */}
+                        {!paid && !(live > 0 && s.days === 0) && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} typical={typicalBy.get(job.company_id ?? '') ?? null} />}
                         {s.incomplete - live > 0 && <p className="text-xs text-amber-600">종료 기록 없음 {s.incomplete - live}일</p>}
                       </div>
                       <div className="shrink-0 text-right">

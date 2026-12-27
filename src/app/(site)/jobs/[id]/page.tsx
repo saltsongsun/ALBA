@@ -21,6 +21,8 @@ import { PHOTO_DONE_KEY } from '@/lib/photoDone'
 import { ConfirmSubmit, ShareButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-12 05:35: SubmitButton은 DateChange로 옮겨 뺌 (예전: ConfirmSubmit, ShareButton, SubmitButton)
 import VenueMap from '@/components/VenueMap'
 import { approvedCounts, countApps, docsAutoAt, docsDue, getJob, getSettings, JOB_WITH_APP_STATUS, replyMinutes, replySpan, type JobWithAppStatus } from '@/lib/data'
+import { payDays } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 17:35: 급여 자세히에 '보통 입금' 줄 (새로 추가)
+import { payDaysText } from '@/lib/payday' // ✏️ 정기 개선 2026-12-27 17:35 (새로 추가)
 import { db, must } from '@/lib/db'
 // ✏️ 정기 개선 2026-12-07 14:35: nearGap (앞뒤로 붙은 근무) · companyParts (다른 회사 짧은 이름)
 import { nearGap, overlapDay, overlapWin } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: overlapWin 추가 (예전: nearGap, overlapDay)
@@ -610,6 +612,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
       job.pay_day && shows(job, 'pay_day') && ['지급일', job.pay_day],
     ] as (false | null | undefined | '' | [string, string])[]
   ).filter((x): x is [string, string] => !!x)
+  // ✏️ 정기 개선 2026-12-27 17:35 (새로 추가): 로그인한 근무자가 '급여 자세히'를 펴면 지급일 아래에 '보통 근무 3일 뒤 입금 · 지난 기록' 한 줄
+  //   이 회사 최근 120일 지급 기록의 중간값 (3번 넘게 있을 때만 · 숫자 하나) · 접힌 칸 안이라 처음 보이는 높이·요약 글은 그대로 · 의뢰(전문가)·취소 공고는 없음
+  const payTypical = user && !expert && job.status !== 'cancelled' && payMore.length > 0 ? await payDays(job.company_id).catch(() => null) : null
 
   return (
     <div data-mode={expert ? 'pro' : undefined}>
@@ -800,6 +805,15 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                     <dd className="min-w-0 flex-1 text-sub">{v}</dd>
                   </div>
                 ))}
+                {/* ✏️ 정기 개선 2026-12-27 17:35 (새로 추가): 지난 지급 기록 — 약속(지급일)과 구분되게 흐린 글씨 + '지난 기록' */}
+                {payTypical != null && (
+                  <div className="flex gap-2" data-pay-typical={payTypical}>
+                    <dt className="w-12 shrink-0 font-semibold text-mute">보통</dt>
+                    <dd className="min-w-0 flex-1 text-mute">
+                      <span className="whitespace-nowrap font-semibold text-sub">{payDaysText(payTypical)}</span> <span className="whitespace-nowrap">· 이 회사 지난 기록</span>
+                    </dd>
+                  </div>
+                )}
               </dl>
             </details>
           )}

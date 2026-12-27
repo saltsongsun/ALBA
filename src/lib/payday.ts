@@ -49,3 +49,11 @@ export function paydayDate(label: string | null | undefined, after: string): str
   const date = ymd(y, Number(r[1]), Number(r[2]))
   return date < after ? ymd(y + 1, Number(r[1]), Number(r[2])) : date
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-27 17:35 (새 함수): 회사의 보통 입금까지 걸린 날(payDays)을 짧은 말로
+ * 0 → '근무한 날 입금' · 3 → '근무 3일 뒤 입금' (앞에 '보통'은 쓰는 곳에서 붙임)
+ */
+export function payDaysText(d: number): string {
+  return d <= 0 ? '근무한 날 입금' : `근무 ${d}일 뒤 입금`
+}

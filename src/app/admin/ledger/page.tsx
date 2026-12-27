@@ -81,7 +81,9 @@ export default async function LedgerPage(props: { searchParams: Promise<Record<s
               const changed = r.items.some((i) => i.kind !== 'existing')
               return (
                 <details key={r.run} open={day === today && idx === 0} className="card group p-0" data-ledger-run={r.via} data-ok={r.ok ? '1' : '0'}>
-                  <summary className="tap flex cursor-pointer list-none items-start gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                  {/* ✏️ 정기 개선 2026-12-27 17:35: before:hidden 더함 — 앱 공통 접기 화살표(앞)와 오른쪽 › 가 함께 보여 두 개였음 → 오른쪽 › 하나만
+                      (예전: className="tap flex cursor-pointer list-none items-start gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden") */}
+                  <summary className="tap flex cursor-pointer list-none items-start gap-2 px-4 py-3 before:hidden [&::-webkit-details-marker]:hidden">
                     <span className={`mt-1.5 size-2 shrink-0 rounded-full ${!r.ok ? 'bg-rose-500' : changed ? 'bg-sky-500' : 'bg-line'}`} aria-hidden />
                     <span className="min-w-0 flex-1">
                       <b className="block text-sm">

@@ -96,7 +96,9 @@ export function DayTimesRows({ job, className = '', today = kstDate(), mine }: {
       ))}
       {rest.length > 0 && (
         <details className="group">
-          <summary className="cursor-pointer list-none text-xs font-semibold text-brand-700 [&::-webkit-details-marker]:hidden">
+          {/* ✏️ 정기 개선 2026-12-27 17:35: before:hidden 더함 — 앱 공통 접기 화살표(앞)와 이 줄의 › (뒤)가 함께 보여 화살표가 두 개였음 → 뒤의 › 하나만
+              (예전: className="cursor-pointer list-none text-xs font-semibold text-brand-700 [&::-webkit-details-marker]:hidden") */}
+          <summary className="cursor-pointer list-none text-xs font-semibold text-brand-700 before:hidden [&::-webkit-details-marker]:hidden">
             외 {rest.length}일 더 보기 <span className="inline-block transition-transform duration-200 group-open:rotate-90 motion-reduce:transition-none">›</span>
           </summary>
           {rest.map((x) => (
