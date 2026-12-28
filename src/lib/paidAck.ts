@@ -64,8 +64,10 @@ export async function workerPaidAcks(userId: string): Promise<Map<string, PaidAc
  * - acked: 물어볼 공고가 없을 때, 방금(10분 안) '받았어요'를 보낸 공고 (누른 뒤 바로 '알렸어요'가 보이게)
  */
 export type PaidAskJob = { jobId: string; title: string; paidAt: string; ackAt: string | null }
-export async function companyPaidAsk(userId: string, companyId: string): Promise<{ ask: PaidAskJob | null; more: number; acked: PaidAskJob | null }> {
-  const none = { ask: null, more: 0, acked: null }
+// ✏️ 정기 개선 2026-12-28 06:35: just 추가 — 방금(10분 안) '받았어요'를 보낸 공고 (물어볼 공고가 남아 있어도 · 카드 위 '✓ … 알렸어요' 줄)
+//   (예전: Promise<{ ask: PaidAskJob | null; more: number; acked: PaidAskJob | null }> · const none = { ask: null, more: 0, acked: null })
+export async function companyPaidAsk(userId: string, companyId: string): Promise<{ ask: PaidAskJob | null; more: number; acked: PaidAskJob | null; just: PaidAskJob | null }> {
+  const none = { ask: null, more: 0, acked: null, just: null }
   const acks = [...(await workerPaidAcks(userId)).entries()].filter(([, a]) => a.companyId === companyId)
   if (!acks.length) return none
   const ids = acks.map(([id]) => id)
@@ -101,7 +103,50 @@ export async function companyPaidAsk(userId: string, companyId: string): Promise
     .map(([id, a]) => ({ jobId: id, title: title.get(id)!, paidAt: a.paidAt, ackAt: a.ackAt }))
     .sort((a, b) => b.paidAt.localeCompare(a.paidAt))
   const open = list.filter((x) => !x.ackAt)
-  if (open.length) return { ask: open[0], more: open.length - 1, acked: null }
+  // ✏️ 정기 개선 2026-12-28 06:35: 방금 알린 공고를 먼저 찾아 둠 (다음 공고로 넘어가도 '✓ … 알렸어요'가 보이게)
+  //   예전: if (open.length) return { ask: open[0], more: open.length - 1, acked: null } 다음 줄에서 fresh를 찾았음 · 돌려주는 값(ask·more·acked)은 그대로
   const fresh = list.filter((x) => x.ackAt && Date.now() - new Date(x.ackAt).getTime() <= 10 * 60_000).sort((a, b) => b.ackAt!.localeCompare(a.ackAt!))[0]
-  return { ...none, acked: fresh ?? null }
+  if (open.length) return { ask: open[0], more: open.length - 1, acked: null, just: fresh ?? null }
+  return { ...none, acked: fresh ?? null, just: fresh ?? null }
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-28 06:35 (새로 추가): 대화 목록 회사 줄 '💸 받았나요?' — 회사별로 '받았어요'를 물어볼 공고 수
+ *
+ * 위 companyPaidAsk와 같은 기준을 회사 여러 곳에 한 번에 — 그 회사가 보낸 마지막 '💸 급여 지급' 뒤에 아직 '받았어요'를 안 보냈고,
+ * 공고 회사 = 알림 보낸 회사, 그 공고 내 기록(같은 회사)이 있고 모두 지급 완료인 것만. 내 대화·내 기록만 읽음.
+ */
+export async function paidAskByCompany(userId: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const acks = [...(await workerPaidAcks(userId)).entries()].filter(([, a]) => a.companyId && !a.ackAt)
+  if (!acks.length) return out
+  const ids = acks.map(([id]) => id)
+  const [jobs, rows] = await Promise.all([
+    db()
+      .from('jobs')
+      .select('id, company_id')
+      .in('id', ids)
+      .then(
+        (r) => ((r.data ?? []) as { id: string; company_id: string | null }[]).filter((j) => ids.includes(j.id)),
+        () => [] as { id: string; company_id: string | null }[],
+      ),
+    db()
+      .from('attendance')
+      .select('job_id, user_id, company_id, paid')
+      .eq('user_id', userId)
+      .in('job_id', ids)
+      .then(
+        (r) => ((r.data ?? []) as { job_id: string; user_id: string; company_id: string; paid: boolean }[]).filter((a) => a.user_id === userId && ids.includes(a.job_id)),
+        () => [] as { job_id: string; user_id: string; company_id: string; paid: boolean }[],
+      ),
+  ])
+  const jobCo = new Map(jobs.map((j) => [j.id, j.company_id]))
+  for (const [id, a] of acks) {
+    const co = a.companyId!
+    if (jobCo.get(id) !== co) continue
+    const mine = rows.filter((r) => r.job_id === id && r.company_id === co)
+    if (!mine.length || !mine.every((r) => r.paid)) continue
+    out.set(co, (out.get(co) ?? 0) + 1)
+  }
+  return out
 }

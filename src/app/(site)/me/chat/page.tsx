@@ -17,6 +17,7 @@ import ReadSync from '@/components/ReadSync'
 import { db, must } from '@/lib/db'
 import { chatDoneKeys } from '@/lib/chatDone' // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
 import { companyPaidAsk } from '@/lib/paidAck' // ✏️ 정기 개선 2026-12-28 05:35: 대화방 '💸 급여를 보냈대요 · 들어왔나요?' 카드 (새로 추가)
+import { paidAskByCompany } from '@/lib/paidAck' // ✏️ 정기 개선 2026-12-28 06:35: 대화 목록 회사 줄 '💸 받았나요?' (새로 추가)
 import { ackPaid } from '@/app/actions/worker' // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
 import { SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
 import { requireUser } from '@/lib/session'
@@ -483,7 +484,9 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           (예전: 대화방에선 지급 알림 말풍선만 보이고, 받았다고 알리려면 '지난 근무'로 가야 했음)
           · 이 회사 공고 · 모든 날 지급 완료 · 같은 회사에 더 있으면 '외 n건 ›'(지난 근무로) · 누르면 그 자리에 '✓ 알렸어요'(10분)
           · 0.25초 떠오름 · 버튼 눌림 0.15초 · 체크 그려짐 (움직임 줄이기면 모두 없음) */}
-      {paidAsk?.ask && <PaidAskCard ask={paidAsk.ask} more={paidAsk.more} companyId={companyId!} />}
+      {/* ✏️ 정기 개선 2026-12-28 06:35: key · just 추가 — '받았어요'를 누르고 같은 회사 다음 공고로 넘어가면 카드가 새로 떠오르고(0.25초) 위에 '✓ ○○ 알렸어요' 줄
+          (예전: <PaidAskCard ask={paidAsk.ask} more={paidAsk.more} companyId={companyId!} /> — 공고 이름만 바뀌어 눌린 건지 알기 어려웠음) */}
+      {paidAsk?.ask && <PaidAskCard key={paidAsk.ask.jobId} ask={paidAsk.ask} more={paidAsk.more} companyId={companyId!} just={paidAsk.just?.jobId !== paidAsk.ask.jobId ? paidAsk.just : null} />}
       {!paidAsk?.ask && paidAsk?.acked && (
         <p
           className="-mt-1 flex animate-[pop_0.25s_var(--ease-spring)_both] items-center justify-center gap-1 text-xs font-semibold text-emerald-700 motion-reduce:animate-none"
@@ -525,13 +528,27 @@ type Thread = { company_id: string; from_admin: boolean; read_at: string | null;
 
 /** ✏️ 정기 개선 2026-12-28 05:35 (새로 추가): 대화방 '💸 급여를 보냈대요 · 들어왔나요?' 카드
  *  '지난 근무'의 같은 줄과 같은 버튼 (ackPaid · ?ask=paywait) · 공고 이름 한 줄 (길면 … ) · 같은 회사에 더 있으면 '외 n건 ›' */
-function PaidAskCard({ ask, more, companyId }: { ask: { jobId: string; title: string; paidAt: string }; more: number; companyId: string }) {
+// ✏️ 정기 개선 2026-12-28 06:35: just 추가 (방금 '받았어요'를 보낸 다른 공고 · 없으면 null) — 예전: ({ ask, more, companyId }: { …; companyId: string })
+function PaidAskCard({ ask, more, companyId, just = null }: { ask: { jobId: string; title: string; paidAt: string }; more: number; companyId: string; just?: { jobId: string; title: string } | null }) {
   const today = kstDate()
   const pdate = kstDate(ask.paidAt)
   const yday = kstDate(new Date(Date.now() - 86_400_000))
   const when = pdate === today ? '오늘' : pdate === yday ? '어제' : fmtDate(pdate).replace(/\(.\)$/, '')
   return (
     <div className="animate-rise space-y-2 rounded-2xl bg-emerald-50/70 p-3 ring-1 ring-emerald-200 [animation-duration:250ms] motion-reduce:animate-none" data-chat-paid-ask={ask.jobId}>
+      {/* ✏️ 정기 개선 2026-12-28 06:35 (새로 추가): 방금 알린 공고 — '✓ ○○ 알렸어요 · 다음 근무예요' (체크 그려짐 · 0.25초 톡 · 움직임 줄이기면 없음 · 10분 동안) */}
+      {just && (
+        <p
+          className="-mt-0.5 flex min-w-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 border-b border-emerald-200/70 pb-2 text-xs font-semibold text-emerald-700 motion-reduce:animate-none"
+          data-chat-paid-just={just.jobId}
+        >
+          <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} className="check-draw" />
+          </svg>
+          <span className="min-w-0 truncate">{just.title}</span>
+          <span className="shrink-0 whitespace-nowrap">알렸어요 · 다음 근무예요</span>
+        </p>
+      )}
       <div className="min-w-0">
         <p className="text-sm font-bold text-emerald-900">
           💸 {when} 급여를 보냈대요 <span className="font-semibold text-emerald-700">· 들어왔나요?</span>
@@ -621,9 +638,12 @@ async function ChatList({
   // 회사 줄 '모집 n': 그 회사에 지금 모집 중인 알바 공고 수 (대화 위 '공고 n개 →'와 같은 기준 · 고객센터·전문가엔 없음)
   //   공고 수는 화면 처음에 출발한 것을 받음 (차례로 기다리지 않게 · 속도 개선 2026-11-22)
   const coIds = companies.filter((c) => !c.support).map((c) => c.id)
-  const [nameRows, open] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-28 06:35: paidBy 추가 (예전: const [nameRows, open] = await Promise.all([ 이름, 모집 공고 ]) · 두 줄은 그대로)
+  const [nameRows, open, paidBy] = await Promise.all([
     others.length ? db().from('users').select('id, name').in('id', others).then((r) => (r.data ?? []) as { id: string; name: string }[]) : Promise.resolve([] as { id: string; name: string }[]),
     coIds.length && !pro ? openRows.then((r) => r.filter((j) => coIds.includes(j.company_id))) : Promise.resolve([] as { company_id: string }[]),
+    // 회사별 '받았어요'를 물어볼 공고 수 (대화방 카드와 같은 기준 · 내 대화·내 기록만 · 전문가·외주 업체는 없음)
+    coIds.length && !pro ? paidAskByCompany(userId).catch(() => new Map<string, number>()) : Promise.resolve(new Map<string, number>()),
   ])
   const names = new Map(nameRows.map((u) => [u.id, u.name]))
   const openBy = new Map<string, number>()
@@ -635,7 +655,8 @@ async function ChatList({
   }
   // ✏️ 정기 개선 2026-12-11 03:35: today — 오늘 이 회사·단체방에서 일함 ('live' 지금 근무 중 · 'work' 오늘 근무 날) → 목록 맨 위
   //   (예전 Row 끝: … work?: string)
-  type Row = { key: string; href: string; kind: 'room' | 'company'; title: string; icon: 'room' | 'company' | 'support'; who: string; body: string | null; at: string | null; unread: number; ended?: boolean; co?: string; open?: number; work?: string /* ✏️ 정기 개선 2026-12-06 17:35 */; today?: 'live' | 'work' }
+  // ✏️ 정기 개선 2026-12-28 06:35: paid 추가 — 그 회사에서 '받았어요'를 물어볼 공고 수 (예전 Row 끝: … today?: 'live' | 'work' })
+  type Row = { key: string; href: string; kind: 'room' | 'company'; title: string; icon: 'room' | 'company' | 'support'; who: string; body: string | null; at: string | null; unread: number; ended?: boolean; co?: string; open?: number; work?: string /* ✏️ 정기 개선 2026-12-06 17:35 */; today?: 'live' | 'work'; paid?: number }
   const todayKst = kstDate() // ✏️ 정기 개선 2026-12-11 03:35
   const pinRank = (r: Row) => (r.today === 'live' ? 0 : r.today === 'work' ? 1 : 2) // ✏️ 정기 개선 2026-12-11 03:35
   // 여러 회사 일을 하면 단체방 줄에 어느 회사 방인지 (공고 이름만으로는 헷갈리지 않게 · 한 회사면 그대로)
@@ -679,6 +700,8 @@ async function ChatList({
         work: c.support ? undefined : liveCos?.has(c.id) ? todayKst : nextWork?.get(c.id),
         // ✏️ 정기 개선 2026-12-11 03:35: 지금 이 회사에서 근무 중 / 오늘 이 회사 근무 날 (고객센터 줄은 없음)
         today: c.support ? undefined : liveCos?.has(c.id) ? 'live' : nextWork?.get(c.id) === todayKst ? 'work' : undefined,
+        // ✏️ 정기 개선 2026-12-28 06:35 (새로 추가): 이 회사가 급여를 보냈다는데 아직 '받았어요'를 안 누른 공고 수 (고객센터 줄은 없음)
+        paid: c.support ? undefined : paidBy.get(c.id),
       }
     }),
     // ✏️ 정기 개선 2026-12-11 03:35: 오늘 일하는 회사·단체방을 맨 위에 (지금 근무 중 → 오늘 근무 날 → 나머지 · 그 안에서는 최근 대화 순)
@@ -792,6 +815,21 @@ async function ChatList({
           </span>
           <span className="mt-0.5 flex items-center gap-2">
             <span className={`flex min-w-0 flex-1 items-center text-sm ${r.unread > 0 ? 'font-semibold text-ink' : 'text-sub'}`}>
+              {/* ✏️ 정기 개선 2026-12-28 06:35 (새로 추가): '💸 받았나요?' — 이 회사가 급여를 보냈다는데 아직 답하지 않음 (들어가면 대화 아래 '✓ 받았어요' 카드)
+                  · 2건 이상이면 '2건' · 마지막 말 미리보기 앞에 짧게 (긴 글은 … 로 줄어듦) · 0.25초 톡 (움직임 줄이기면 없음) */}
+              {!!r.paid && (
+                <>
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] font-semibold whitespace-nowrap text-emerald-700 motion-reduce:animate-none"
+                    data-chat-co-paid={r.paid}
+                  >
+                    💸 받았나요?{r.paid > 1 && <span className="tabular-nums"> {r.paid}건</span>}
+                  </span>
+                  <span aria-hidden className="shrink-0 px-1 text-mute">
+                    ·
+                  </span>
+                </>
+              )}
               {/* 어느 회사 단체방인지 (여러 회사일 때만 · 긴 이름은 줄임) */}
               {r.co && (
                 <>
