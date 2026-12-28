@@ -911,6 +911,28 @@ export default async function AttTab({
         ))}
       </datalist>
 
+      {/* ✏️ 사용자 요청 2026-12-28 "여러 일 한탭에서 여러일자 / 여러사람 동시에 다르게 조정가능하게 해줘" (새로 추가):
+          여러 날·여러 명 근무 시간을 한 화면에서 고치는 표로 가는 입구 (기록이 있을 때 · 출석 체크 보기에서는 숨김 · 예전: 한 사람씩 '기록 보기 · 수정'만) */}
+      {atts.length > 0 && view !== 'check' && (
+        <Link
+          href={`/admin/jobs/${job.id}?tab=att&view=sheet&date=${date}`}
+          className="card-link flex items-center gap-3 !py-3"
+          data-att-sheet-link
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-600">
+            <Icon name="pen" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <b className="block truncate text-[15px]">근무 시간 한 번에 고치기</b>
+            <span className="block truncate text-xs text-mute">
+              여러 날 · 여러 명을 한 화면에서 · 기록 {atts.length}건
+            </span>
+          </span>
+          <span aria-hidden className="shrink-0 text-lg text-mute">
+            ›
+          </span>
+        </Link>
+      )}
       {/* 보기: 자세한 목록 / 얼굴 명단 (입구에서 얼굴로 확인) / 출석 체크 (오늘: 체크 → 한 번에 시작·종료) */}
       {roster.length > 0 && (
         <div className="flex gap-1 rounded-xl bg-white p-1 text-sm font-semibold ring-1 ring-line" data-att-views>

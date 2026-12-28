@@ -1391,6 +1391,155 @@ export async function bulkAdjustTimes(jobId: string, date: string, _: FormState,
   return { ok: `${done}명 시간을 고쳤어요. 정산 금액에 바로 반영돼요.${told ? ` 바뀐 ${fixTexts.size}명에게 알렸어요.` : ''}${skip ? ` (${skip}은 그대로)` : ''}${finished ? FINISHED_NOTE : ''}` }
 }
 
+/**
+ * ✏️ 사용자 요청 2026-12-28 "여러 일 한탭에서 여러일자 / 여러사람 동시에 다르게 조정가능하게 해줘" (새로 추가):
+ * 근무 시간 표(출석 체크 탭 '한 번에 고치기')에서 여러 날·여러 사람의 출근·종료·휴게·추가지급·공제·메모를 줄마다 다르게 고쳐 한 번에 저장.
+ * 한 사람 '수정'(saveAttendance)과 같은 규칙 — 원래 기록은 두고 1분 이상 다를 때만 보정값 · 종료를 안 누른 기록은 넣은 시각을 퇴근 기록으로 ·
+ * 아직 오지 않은 종료 시각은 근무 중 그대로 · 지급 완료 기록은 그대로 · 종료가 출근보다 이르면 다음 날(밤샘).
+ * 이 회사·이 공고 기록만 (회사 확인은 다른 저장과 같음) · 보낸 칸만 바꿈 · 급여 계산 규칙은 그대로
+ */
+const SHEET_MAX = 300
+type SheetRow = { id: string; in?: string; out?: string; brk?: string | number | null; extra?: string | number; ded?: string | number; note?: string }
+export async function saveTimeSheet(jobId: string, _: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireAdmin()
+  const job = isUuid(jobId) ? await companyJob(admin, jobId) : null
+  if (!job) return { error: '공고를 찾을 수 없습니다.' }
+  let raw: unknown = null
+  try {
+    raw = JSON.parse(str(form, 'rows', 200_000) || '[]')
+  } catch {
+    raw = null
+  }
+  if (!Array.isArray(raw)) return { error: '고친 내용을 읽지 못했어요. 새로고침 후 다시 해 주세요.' }
+  const byId = new Map<string, SheetRow>()
+  for (const r of raw.slice(0, SHEET_MAX)) if (r && typeof r === 'object' && typeof r.id === 'string' && isUuid(r.id)) byId.set(r.id, r as SheetRow)
+  if (!byId.size) return { error: '고친 기록이 없어요.' }
+  const rows = must(
+    await db()
+      .from('attendance')
+      .select('id, user_id, work_date, clock_in, clock_out, adj_in, adj_out, paid, company_id, job_id')
+      .eq('company_id', admin.companyId)
+      .eq('job_id', jobId)
+      .in('id', [...byId.keys()]),
+  ) as Pick<Attendance, 'id' | 'user_id' | 'work_date' | 'clock_in' | 'clock_out' | 'adj_in' | 'adj_out' | 'paid' | 'company_id' | 'job_id'>[]
+  const num = (v: unknown): number | null => {
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v.replace(/,/g, '')) : NaN
+    return Number.isFinite(n) ? Math.round(n) : null
+  }
+  const differs = (a: Date, b: string | null) => !b || Math.abs(a.getTime() - new Date(b).getTime()) >= 60_000
+  let done = 0
+  let paidSkip = 0
+  let badSkip = 0
+  let futureSkip = 0
+  const people = new Set<string>()
+  const days = new Set<string>()
+  const closedDays = new Set<string>()
+  // 사람마다 바뀐 날의 '출근 06:00 → 09:00' 줄 (알리기가 켜져 있으면 한 사람에게 한 번만 · 여러 날이면 줄을 이어서)
+  const fixLines = new Map<string, string[]>()
+  const seen = new Set<string>()
+  for (const a of rows.filter((r) => r.company_id === admin.companyId && r.job_id === jobId && byId.has(r.id))) {
+    if (seen.has(a.id)) continue
+    seen.add(a.id)
+    const r = byId.get(a.id)!
+    if (a.paid) {
+      paidSkip++
+      continue
+    }
+    const inT = typeof r.in === 'string' && r.in ? r.in : ''
+    let outT = typeof r.out === 'string' && r.out ? r.out : ''
+    if ((inT && !isTime(inT)) || (outT && !isTime(outT))) {
+      badSkip++
+      continue
+    }
+    const inBefore = a.adj_in ?? a.clock_in
+    const outBefore = a.adj_out ?? a.clock_out
+    // 출근 시각은 지금 기록된 출근 날짜 기준 (밤샘 다음 날 기록도 그 날짜 그대로)
+    const inAt = inT ? kstAt(kstDate(inBefore), inT) : new Date(inBefore)
+    let outAt: Date | null = outT ? kstAt(kstDate(inAt), outT) : outBefore ? new Date(outBefore) : null
+    if (outT && outAt && outAt <= inAt) outAt = new Date(outAt.getTime() + 86_400_000)
+    if (outAt && outAt <= inAt) {
+      badSkip++
+      continue
+    }
+    // 근무 중인 사람에게 아직 오지 않은 종료 시각은 넣지 않음 (근무 중 그대로 · 나머지 칸은 저장)
+    if (!a.clock_out && outT && outAt && outAt.getTime() > Date.now() + 60_000) {
+      futureSkip++
+      outT = ''
+      outAt = null
+    }
+    const closeNow = !a.clock_out && !!outT && !!outAt
+    const patch: Record<string, string | number | null> = {}
+    if (inT) patch.adj_in = differs(inAt, a.clock_in) ? inAt.toISOString() : null
+    if (outT && outAt) {
+      if (closeNow) {
+        patch.clock_out = outAt.toISOString()
+        patch.adj_out = null
+      } else patch.adj_out = differs(outAt, a.clock_out) ? outAt.toISOString() : null
+    }
+    if ('brk' in r) {
+      const b = r.brk === null || r.brk === '' ? null : num(r.brk)
+      patch.break_override = b === null ? null : clamp(b, 0, 600)
+    }
+    if ('extra' in r) {
+      const n = num(r.extra)
+      if (n !== null) patch.extra_pay = clamp(n, -10_000_000, 10_000_000)
+    }
+    if ('ded' in r) {
+      const n = num(r.ded)
+      if (n !== null) patch.deduction = clamp(n, 0, 10_000_000)
+    }
+    if (typeof r.note === 'string') patch.note = r.note.trim().slice(0, 300) || null
+    if (!Object.keys(patch).length) continue
+    must(await db().from('attendance').update(patch).eq('id', a.id).eq('company_id', admin.companyId))
+    done++
+    people.add(a.user_id)
+    days.add(a.work_date)
+    if (closeNow) closedDays.add(a.work_date)
+    await audit(admin.id, 'attendance.edit', a.user_id, `${a.work_date} ${inT || '-'}~${outT || '-'} (한 번에 고치기)`, admin.companyId)
+    if (inT || outT) {
+      const inAfter = inT ? (differs(inAt, a.clock_in) ? inAt : new Date(a.clock_in)) : new Date(inBefore)
+      const outAfter = outT && outAt ? (closeNow || differs(outAt, a.clock_out) ? outAt : new Date(a.clock_out!)) : outBefore ? new Date(outBefore) : null
+      const t = timeFixText({ in: kstTime(inBefore), out: outBefore ? kstTime(outBefore) : null }, { in: kstTime(inAfter), out: outAfter ? kstTime(outAfter) : null })
+      if (t) fixLines.set(a.user_id, [...(fixLines.get(a.user_id) ?? []), `${fmtDate(a.work_date)} 근무 · ${t}`])
+    }
+  }
+  if (!done)
+    return {
+      error: paidSkip
+        ? '고른 기록이 모두 지급 완료라 고치지 않았어요.'
+        : futureSkip
+          ? '종료 시각이 아직 오지 않았어요. 근무 중인 사람은 끝난 뒤에 넣어 주세요.'
+          : badSkip
+            ? '시각이 맞지 않아 고치지 못했어요. 출근·종료 시각을 확인해 주세요.'
+            : '바뀐 내용이 없어요.',
+    }
+  let told = 0
+  if (bool(form, 'tell') && fixLines.size) {
+    try {
+      await tellWorkers([...fixLines.keys()], {
+        senderId: admin.id,
+        companyId: admin.companyId,
+        jobId,
+        title: TIME_FIX_HEAD,
+        text: (uid) => (fixLines.get(uid) ?? []).join('\n'),
+        url: '/me/history',
+        tag: `timefix-${jobId}-sheet`,
+        button: 'history',
+      })
+      told = fixLines.size
+    } catch {
+      told = 0
+    }
+  }
+  let finished = false
+  for (const d of [...closedDays].sort()) if (await finishIfAllOut(jobId, d)) finished = true
+  revalidatePath(`/admin/jobs/${jobId}`)
+  const skip = [paidSkip && `지급 완료 ${paidSkip}건`, badSkip && `시각이 맞지 않는 ${badSkip}건`, futureSkip && `아직 안 끝난 ${futureSkip}건의 종료 시각`].filter(Boolean).join(' · ')
+  return {
+    ok: `${done}건 저장했어요 (${people.size}명 · ${days.size}일). 정산 금액에 바로 반영돼요.${told ? ` 바뀐 시각을 ${told}명에게 알렸어요.` : ''}${skip ? ` (${skip}은 그대로)` : ''}${finished ? FINISHED_NOTE : ''}`,
+  }
+}
+
 export async function addAttendance(jobId: string, form: FormData) {
   const admin = await requireAdmin()
   const job = await companyJob(admin, jobId)
