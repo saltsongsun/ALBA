@@ -31,6 +31,7 @@ import { phoneFmt } from '@/lib/format'
 import { siteConditions } from '@/lib/conditions'
 import type { JobCondition } from '@/lib/types'
 import { paydayLabel } from '@/lib/payday'
+import { paydayDate } from '@/lib/payday' // ✏️ 정기 개선 2026-12-28 03:35: 이름 아래 '지급 전' 줄의 '정산 예정일 지남' (새로 추가)
 import { isUuid } from '@/lib/validate'
 import { fmtDate, hhmm, kstAt, kstDate } from '@/lib/time'
 import { kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-18 02:35
@@ -588,6 +589,35 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
       }
     }
   }
+  // ✏️ 정기 개선 2026-12-28 03:35 (새로 추가 · 예전: 근무자와의 대화엔 지급 이야기를 할 때 볼 줄이 없었음 — 외주 업체만 '지급 전 n건'):
+  //   근무자와의 대화 이름 아래 '지급 전 n일 · 행사명 (외 n개)' 한 줄 + 정산 예정일이 지났으면 둘째 줄 '정산 예정일 지남 · M/D' (빨강)
+  //   누르면 그 공고 정산 탭에서 이 사람 '미지급' 버튼으로 바로 (?tab=pay&pay= · 지급 완료로 바꾸면 '대화로 돌아가기')
+  //   이 회사 출퇴근 기록만 (company_id 조건 + 한 번 더 확인) · 퇴근까지 찍힌 날만 (근무 중은 뺌) · 공고도 이 회사 것만 · 못 읽으면 줄 없음
+  let payLine: { jobId: string; title: string; days: number; more: number; late: string | null; asked: boolean } | null = null
+  if (!isPro) {
+    const { data: owed } = await db().from('attendance').select('job_id, work_date, paid, clock_out, company_id').eq('company_id', admin.companyId).eq('user_id', userId).eq('paid', false)
+    const rows = ((owed ?? []) as { job_id: string; work_date: string; paid: boolean; clock_out: string | null; company_id: string }[]).filter((r) => r.company_id === admin.companyId && !r.paid && r.clock_out)
+    const jobIds = [...new Set(rows.map((r) => r.job_id))]
+    if (jobIds.length) {
+      const { data: js } = await db().from('jobs').select('id, title, pay_day, end_date, company_id').eq('company_id', admin.companyId).in('id', jobIds)
+      const owedJobs = ((js ?? []) as { id: string; title: string; pay_day: string | null; end_date: string; company_id: string }[])
+        .filter((j) => j.company_id === admin.companyId)
+        .map((j) => {
+          const mine = rows.filter((r) => r.job_id === j.id)
+          // 알린 정산 예정일(💸 정산 예정일 알림)이 있으면 그 날, 없으면 공고 지급일로 (위 답장 제안과 같은 순서)
+          const told = messages.filter((m) => m.from_admin && m.body.startsWith(SIGNAL.payday) && m.body.includes(j.title)).at(-1)
+          const label = (told && parsePayday(told.body)) || paydayLabel(j.pay_day, j.end_date)
+          const due = paydayDate(label, j.end_date)
+          return { j, days: new Set(mine.map((r) => r.work_date)).size, first: mine.map((r) => r.work_date).sort()[0] ?? '', late: due && due < today ? label : null }
+        })
+        // 예정일 지난 공고 먼저, 그다음 오래된 근무부터
+        .sort((a, b) => Number(!!b.late) - Number(!!a.late) || a.first.localeCompare(b.first))
+      const top = owedJobs[0]
+      // 근무자가 돈 이야기를 물어보고 아직 답하지 않았으면(대화 맨 끝이 근무자 글) 줄을 노랗게 — 답장 전에 정산부터 보게
+      const asked = !!askOpen && messages.at(-1)?.from_admin === false && /정산|입금|급여|월급|돈|지급|언제 들어/.test(askOpen.body)
+      if (top) payLine = { jobId: top.j.id, title: top.j.title, days: top.days, more: owedJobs.length - 1, late: top.late, asked }
+    }
+  }
   const chatDone = await chatDoneP // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
   const sibWork = await sibP // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가): 위에서 이미 출발해 있음
 
@@ -685,6 +715,33 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
             <span aria-hidden className="shrink-0 font-bold text-mute">
               ›
             </span>
+          </Link>
+        )}
+        {/* ✏️ 정기 개선 2026-12-28 03:35 (새로 추가 · 예전: 없음): 근무자 '지급 전' 한 줄 — 외주 대금 줄과 같은 모양 · 이 회사 미지급 근무가 있을 때만
+            누르면 정산 탭 그 사람 '미지급' 버튼으로 (↑ 눌러서 지급 완료로) · 나타날 때 0.25초 떠오름 (움직임 줄이기면 없음) */}
+        {payLine && (
+          <Link
+            href={`/admin/jobs/${payLine.jobId}?tab=pay&pay=${worker.id}`}
+            className={`flex min-w-0 basis-full animate-rise items-center gap-2 rounded-xl px-3 py-2 text-xs text-sub transition-colors duration-200 [animation-duration:250ms] hover:bg-brand-50 motion-reduce:animate-none motion-reduce:transition-none ${payLine.asked ? 'bg-amber-50 ring-1 ring-amber-200' : 'bg-bg'}`}
+            data-thread-pay={payLine.late ? 'late' : 'due'}
+            data-pay-asked-line={payLine.asked ? '' : undefined}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0" data-pay-due>
+                <span className="shrink-0">
+                  지급 전 <b className="font-bold text-ink tabular-nums">{payLine.days}일</b>
+                  <span className="text-mute"> ·&nbsp;</span>{/* ✏️ 정기 개선 2026-12-28 03:35: 칸 끝 띄어쓰기가 사라져 '·정리'처럼 붙어 보여 고정 공백으로 (예전: ' · ') */}
+                </span>
+                <span className="min-w-0 truncate">{payLine.title}</span>
+                {payLine.more > 0 && <span className="shrink-0 text-mute">&nbsp;외 {payLine.more}개</span>}
+              </span>
+              {payLine.late && (
+                <span className="block truncate font-semibold text-rose-600" data-pay-late>
+                  정산 예정일 지남 · {payLine.late}
+                </span>
+              )}
+            </span>
+            <span className="shrink-0 font-bold text-brand-600">정산 ›</span>
           </Link>
         )}
       </div>

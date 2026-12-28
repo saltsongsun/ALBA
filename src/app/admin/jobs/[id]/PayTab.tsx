@@ -45,7 +45,8 @@ import SitTile, { SIT_RANK, SIT_WRAP, type SitTone } from '@/components/SitTile'
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 // ✏️ 정기 개선 2026-12-28 02:35: unpay 추가 (출석 체크 탭 '🔒 지급 완료 · 정산 탭 ›'에서 온 사람 · 그 사람 '지급완료' 버튼으로 데려가고, 미지급으로 바꾸면 '기록 고치러 가기' · 예전: peekUser 까지)
-export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser, unpay }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string; unpay?: { uid: string; date?: string } }) {
+// ✏️ 정기 개선 2026-12-28 03:35: pay 추가 (문의 대화 '지급 전 n일 · 정산 ›'에서 온 사람 · 그 사람 '미지급' 버튼으로 데려가고, 지급 완료로 바꾸면 '대화로 돌아가기' · 예전: unpay 까지)
+export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser, unpay, pay }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string; unpay?: { uid: string; date?: string }; pay?: string }) {
   const userIds = [...new Set(atts.map((a) => a.user_id))]
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전: 외주 비용 → 업체 이름 → 주휴 → 계좌 요청 → 정산일 안내를 차례로)
   const noAccountIds = userIds.filter((uid) => !users.get(uid)?.bank_account_enc)
@@ -866,6 +867,22 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                           기록 고치러 가기 ›
                         </Link>
                       ) : null)}
+                    {/* ✏️ 정기 개선 2026-12-28 03:35 (새로 추가): 문의 대화 '지급 전 n일 · 정산 ›'에서 온 사람만 (위 '미지급으로' 안내를 보는 중이면 그쪽만) —
+                        미지급이면 '↑ 눌러서 지급 완료로' (그 줄·칸으로 데려감 + 버튼 테두리 한 번) / 지급 완료로 바꿨으면 '✓ 대화로 돌아가기 ›' (답장 칸에 '급여는 지급했어요' 제안이 떠 있음)
+                        다른 사람 줄·평소 정산 탭은 예전 그대로 */}
+                    {pay === r.uid &&
+                      unpay?.uid !== r.uid &&
+                      (r.paid ? (
+                        <Link
+                          href={`/admin/chat/${r.uid}`}
+                          className="mt-1 flex w-fit animate-pop items-center gap-0.5 whitespace-nowrap rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none"
+                          data-pay-chat-back
+                        >
+                          ✓ 대화로 돌아가기 ›
+                        </Link>
+                      ) : (
+                        <PayLand to="paid" />
+                      ))}
                   </td>
                   <td className="whitespace-nowrap">
                     <Link href={`/print/payslip/${job.id}/${r.uid}`} className="text-xs font-semibold text-brand-600">

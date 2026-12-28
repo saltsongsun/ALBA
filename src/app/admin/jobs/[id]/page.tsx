@@ -762,7 +762,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
         ) : (
           // ✏️ 정기 개선 2026-12-04 22:36: ?acc=근무자 → 그 사람 '새 계좌' 칩을 저절로 한 번 (예전: peekUser 없음)
           // ✏️ 정기 개선 2026-12-28 02:35: ?unpay=근무자&date=날 → 그 사람 '지급완료' 칸으로 데려감 (출석 체크 탭 '🔒 지급 완료 · 정산 탭 ›') · 예전: unpay 없음
-          <PayTab company={admin.companyName} job={job} atts={atts} users={users} origin={origin} filesOpen={payFilesOpen} filesLeft={payFilesLeft} peekUser={typeof sp.acc === 'string' && isUuid(sp.acc) ? sp.acc : undefined} unpay={typeof sp.unpay === 'string' && isUuid(sp.unpay) ? { uid: sp.unpay, date: typeof sp.date === 'string' && isDate(sp.date) ? sp.date : undefined } : undefined} />
+          // ✏️ 정기 개선 2026-12-28 03:35: ?pay=근무자 → 그 사람 '미지급' 버튼으로 데려감 (문의 대화 '지급 전 n일 · 정산 ›') · 예전: pay 없음 (나머지 그대로)
+          <PayTab company={admin.companyName} job={job} atts={atts} users={users} origin={origin} filesOpen={payFilesOpen} filesLeft={payFilesLeft} peekUser={typeof sp.acc === 'string' && isUuid(sp.acc) ? sp.acc : undefined} unpay={typeof sp.unpay === 'string' && isUuid(sp.unpay) ? { uid: sp.unpay, date: typeof sp.date === 'string' && isDate(sp.date) ? sp.date : undefined } : undefined} pay={typeof sp.pay === 'string' && isUuid(sp.pay) ? sp.pay : undefined} />
         ))}
       {/* worked: 이 공고에 출근 기록이 있는 사람 (서명 안 하고 일한 사람을 서류 탭에서 빨갛게 — 정기 개선 2026-11-23 20:35) */}
       {tab === 'docs' && <DocsTab company={admin.companyName} job={job} approved={approved} docs={docs} templates={templates} users={users} origin={origin} lastNudge={lastSignNudge} missing={docsMissing} gaps={tplGaps} changes={docChanges} flashKey={typeof sp.m === 'string' ? sp.m : ''} worked={new Set(atts.map((a) => a.user_id))} />}
