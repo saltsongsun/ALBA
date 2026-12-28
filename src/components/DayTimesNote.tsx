@@ -40,6 +40,22 @@ function TodayChip({ corner = false }: { corner?: boolean }) {
   )
 }
 
+// ✏️ 정기 개선 2026-12-28 08:35 (새로 더함): 날짜 줄의 시간 글자 — 밤샘(끝 ≤ 시작)이면 '22:00 ~' · '다음날 06:00' 두 덩어리 (각각 안 꺾임) + '다음날' 작은 남색 글자
+//   글자 자체는 spanText와 똑같이 나옴 ('22:00 ~ 다음날 06:00') · 밤샘이 아니면 예전처럼 spanText 한 덩어리
+function OverSpan({ start, end }: { start: string; end: string }) {
+  const text = spanText(start, end)
+  const at = text.indexOf('다음날 ')
+  if (at < 0) return <span className="min-w-0 text-ink tabular-nums">{text}</span>
+  return (
+    <span className="min-w-0 text-ink tabular-nums" data-day-time-over>
+      <span className="whitespace-nowrap">{text.slice(0, at).trimEnd()}</span>{' '}
+      <span className="whitespace-nowrap">
+        <span className="text-[11px] font-semibold text-indigo-600">다음날</span> {text.slice(at + 4)}
+      </span>
+    </span>
+  )
+}
+
 // ✏️ 정기 개선 2026-12-26 20:35: today 더함 — 오늘 줄은 흰 바탕 테두리 + 끝에 '오늘' 칩, 지난 날은 흐리게 (글자·순서는 예전 그대로)
 //   예전: function Line({ d, start, end }) … <span className="flex items-baseline gap-2" data-day-time={d}>
 function Line({ d, start, end, today }: { d: string; start: string; end: string; today: string }) {
@@ -57,7 +73,10 @@ function Line({ d, start, end, today }: { d: string; start: string; end: string;
       <span className={`w-[4.25rem] shrink-0 font-semibold tabular-nums ${w === 6 ? 'text-sky-600' : w === 0 ? 'text-rose-600' : 'text-ink'}`}>
         {md(d)}({WD[w]})
       </span>
-      <span className="min-w-0 text-ink tabular-nums">{spanText(start, end)}</span>
+      {/* ✏️ 정기 개선 2026-12-28 08:35: 밤샘 근무(끝이 다음날)는 '시작 ~'과 '다음날 끝'을 각각 한 덩어리로 — 360px에서 꺾이면 '다음날' 앞에서만 꺾임 (예전엔 '다음날'과 끝 시각 사이가 끊길 수 있었음)
+          '다음날'은 작은 남색 글자 (밤 근무 색 · 글자는 예전과 같은 '22:00 ~ 다음날 06:00') · 밤샘이 아니면 예전 그대로
+          예전: <span className="min-w-0 text-ink tabular-nums">{spanText(start, end)}</span> */}
+      <OverSpan start={start} end={end} />
       {isToday && <TodayChip corner />}
     </span>
   )

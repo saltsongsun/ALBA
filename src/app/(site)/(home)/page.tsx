@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import Icon from '@/components/Icon'
+import JobFind from '@/components/JobFind' // ✏️ 정기 개선 2026-12-28 08:35: 홈 '공고 찾기' 칸 (새 부품)
 import Empty from '@/components/Empty'
 import Flash from '@/components/Flash'
 import JobCard from '@/components/JobCard'
@@ -1126,6 +1127,10 @@ export default async function HomePage(props: PageProps<'/'>) {
         </Empty>
       ) : (
         <>
+          {/* ✏️ 정기 개선 2026-12-28 08:35 — 새로 추가: '공고 찾기' 칸 (공고가 6개 이상일 때만 · 화면에 있는 카드를 글자·초성으로 바로 줄임 · 서버에서 새로 읽지 않음) */}
+          {live.length + done.length >= 6 && (
+            <JobFind sig={`${live.length}.${done.length}.${sort ?? 'date'}.${when ?? ''}.${avail}.${good}.${known}.${area ?? ''}.${trait ?? ''}`} more={hasMore} co={!!company} />
+          )}
           {/* 지난번에 본 뒤로 새로 올라온 모집 중 공고 (이 휴대폰 기준) */}
           <NewJobsChip createdAts={jobs.filter((j) => j.status === 'open').map((j) => j.created_at)} />
           {/* 지원할 수 있는 공고가 없고 끝난 공고만 남음 (회사 공고 모음은 위 카드가 이미 '모집 중인 공고가 없어요'라고 말함) */}
@@ -1154,7 +1159,8 @@ export default async function HomePage(props: PageProps<'/'>) {
             </p>
           )}
           {/* ✏️ 정기 개선 2026-12-21 01:35: key(정렬) 추가 — 정렬을 바꾸면 카드가 새 순서로 차례차례 올라옴 (rise · 동작 줄이기면 끔) · 예전: key 없음 */}
-          <div key={sort ?? 'date'} className="stagger space-y-3">
+          {/* ✏️ 정기 개선 2026-12-28 08:35: data-job-list 더함 ('공고 찾기'가 거를 카드 묶음 표시 · 모양은 그대로) — 예전: <div key={sort ?? 'date'} className="stagger space-y-3"> */}
+          <div key={sort ?? 'date'} className="stagger space-y-3" data-job-list>
             {live.map(jobCard)}
           </div>
           {hasMore && <MoreJobs href={moreHref} />}
@@ -1166,7 +1172,8 @@ export default async function HomePage(props: PageProps<'/'>) {
                 오늘 근무가 끝난 공고 {done.length}
                 <span className="h-px flex-1 bg-line" aria-hidden />
               </h3>
-              <div className="space-y-3 opacity-80 transition-opacity duration-200 hover:opacity-100">
+              {/* ✏️ 정기 개선 2026-12-28 08:35: data-job-list 더함 ('공고 찾기'가 거를 카드 묶음 · 모양은 그대로) — 예전: <div className="space-y-3 opacity-80 transition-opacity duration-200 hover:opacity-100"> */}
+              <div className="space-y-3 opacity-80 transition-opacity duration-200 hover:opacity-100" data-job-list>
                 {done.map(jobCard)}
               </div>
             </section>
