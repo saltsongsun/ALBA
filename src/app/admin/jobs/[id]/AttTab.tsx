@@ -45,6 +45,7 @@ import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-
 import { OT_REMIND_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-14 18:35
 import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 00:35: 서명 요청 보낸 때 (새로 추가)
 import { remindSignOne } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-26 00:35: '서명 안 함' 한 명 알림 (새로 추가)
+import ChipRowMore from '@/components/ChipRowMore' // ✏️ 정기 개선 2026-12-28 09:35: 할 일 버튼 줄 '+n ›' (새로 추가)
 import { fixTime } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 12:35: 정정·시간 인정 요청대로 고치면 근무가 얼마나 바뀌는지 (새로 추가)
 import { attendanceClashes, type AttClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 이 회사 다른 공고 기록과 겹침 // ✏️ 사용자 요청 2026-12-12: '종료 취소함' 배지
 
@@ -738,8 +739,10 @@ export default async function AttTab({
       </div>
 
       {/* 할 일: 한 줄로 (넘치면 옆으로 넘김) */}
+      {/* ✏️ 정기 개선 2026-12-28 09:35: 줄을 ChipRowMore로 감쌈 — 좁은 휴대폰에서 가려진 버튼 수를 오른쪽 끝 '+n ›'로 알려 주고 누르면 옆으로 밀림 (줄 모양·버튼·순서 그대로)
+          예전: <div className="fade-x flex gap-1.5 overflow-x-auto pb-1"> … </div> */}
       {roster.length > 0 && (
-        <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">
+        <ChipRowMore className="fade-x flex gap-1.5 overflow-x-auto pb-1">
           {/* ✏️ 정기 개선 2026-12-15 09:35: 출근 확인 요청이 2명 이상이면 맨 앞에 '모두 처리' (두 번 눌러 처리 · 각자 요청한 시각으로) — 새로 추가
               예전: 사람마다 카드 안 '출근 처리'를 하나씩 눌러야 했음 (한 명일 때는 카드 버튼 그대로) */}
           {askers.length >= 2 && (
@@ -839,7 +842,7 @@ export default async function AttTab({
               </SubmitButton>
             </form>
           )}
-        </div>
+        </ChipRowMore>
       )}
 
       {/* 근로시간 일괄 조정 (사용자 요청 2026-11-07): 이날 기록이 있는 사람을 골라 출근·종료 시각을 한 번에 */}

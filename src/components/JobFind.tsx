@@ -4,6 +4,10 @@
 // · 행사 이름·장소·회사·역할·특징 등 카드에 보이는 글자로 찾음 (띄어쓰기·대소문자 무시) · 한글 초성만 쳐도 찾음 (ㅇㅎ → 음향)
 // · 맞는 공고 수 '‘음향’ 공고 n개' (0.2초 톡) · 없으면 '맞는 공고가 없어요 · 지우기' (0.2초 내려옴) · 움직임 줄이기면 그냥 보임
 // · 엔터(검색): 자판을 닫고 첫 공고로 · Esc/✕: 지우기 · '더 보기'로 카드가 늘어나도(sig) 다시 거름
+// ✏️ 정기 개선 2026-12-28 09:35 (더함): 공고를 열어 보고 '뒤로' 오면 찾던 글자와 보던 공고가 그대로
+// · 화면(주소+거르기)마다 찾던 글자·마지막으로 누른 공고 주소만 이 탭에 30분 기억 (sessionStorage · 이름·번호 같은 개인 정보 없음)
+// · '뒤로'로 돌아왔을 때만 되살림 — 홈 탭을 새로 누르거나 새로 고치면 빈 칸으로 시작 (예전 기억은 지움)
+// · 되살리면 보던 공고 카드로 바로 가고 테두리가 짧게 한 번 반짝 (0.3초 · 움직임 줄이기면 반짝임 없음) · 글자를 지우면 기억도 지움
 import { useEffect, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
 
@@ -28,12 +32,47 @@ export function jobFindMatch(text: string, raw: string) {
   return isCho(q) && toCho(t).includes(q)
 }
 
+// ✏️ 정기 개선 2026-12-28 09:35 (새로 추가): '뒤로'로 돌아왔는지 알기 — 찾는 중에 공고를 누르면 지금 화면의 방문 기록 칸(history.state)에 표시를 남김
+// · 뒤로 오면 그 칸이 그대로 돌아와서 표시가 보임 · 홈 탭·주소로 새로 들어오면 새 칸이라 표시 없음 (Next 길잡이 값은 그대로 둠)
+const MARK = 'jobFindBack'
+function setMark(on: boolean) {
+  try {
+    const st = { ...(history.state ?? {}) }
+    if (on) st[MARK] = true
+    else delete st[MARK]
+    history.replaceState(st, '')
+  } catch {}
+}
+type Saved = { q: string; href?: string }
+const KEEP_MS = 30 * 60e3
+const keyOf = () => `job-find:${location.pathname}${location.search}`
+/** 이 화면에 기억해 둔 찾던 글자 (30분 지나면 없음) */
+function readSaved(): Saved | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(keyOf()) ?? 'null')
+    return v && typeof v.q === 'string' && typeof v.at === 'number' && Date.now() - v.at < KEEP_MS ? { q: v.q, href: typeof v.href === 'string' ? v.href : undefined } : null
+  } catch {
+    return null
+  }
+}
+/** 찾던 글자가 있으면 기억, 비었으면 지움 (저장이 막힌 브라우저면 그냥 넘어감) */
+function writeSaved(v: Saved | null) {
+  try {
+    if (v?.q.trim()) sessionStorage.setItem(keyOf(), JSON.stringify({ q: v.q, href: v.href, at: Date.now() }))
+    else sessionStorage.removeItem(keyOf())
+  } catch {}
+}
+
 // co = 회사 공고 모음(?co=)이면 카드에 회사 이름이 안 보이니 안내 글에서 '회사'를 뺌
 export default function JobFind({ sig, more = false, co = false }: { sig: string; more?: boolean; co?: boolean }) {
   const [q, setQ] = useState('')
   const [hit, setHit] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  // ✏️ 정기 개선 2026-12-28 09:35 (새로 추가): 기억할 글자·누른 공고 / 돌아와서 내려갈 공고 / 처음 그릴 때는 기억을 안 건드림
+  const saved = useRef<Saved>({ q: '' })
+  const land = useRef<string | null>(null)
+  const mounted = useRef(false)
 
   // 같은 화면의 공고 카드들 (이 칸과 같은 부모 아래 [data-job-list]의 바로 아래 카드)
   const cards = () => {
@@ -57,7 +96,60 @@ export default function JobFind({ sig, more = false, co = false }: { sig: string
       sec.style.display = any ? '' : 'none'
     })
     setHit(term ? n : null)
+    // ✏️ 정기 개선 2026-12-28 09:35 (더함): '뒤로' 돌아와 글자를 되살렸으면 보던 공고 카드로 바로 내려가 테두리 한 번 (화면 맨 위로 가는 기본 동작 뒤에)
+    const href = land.current
+    if (term && href) {
+      land.current = null
+      const card = list.find((el) => el.style.display !== 'none' && (el.getAttribute('href') === href || el.querySelector(`a[href="${CSS.escape(href)}"]`)))
+      if (card) {
+        const t = window.setTimeout(() => {
+          card.scrollIntoView({ block: 'center', behavior: 'auto' })
+          card.setAttribute('data-ring-once', '')
+          card.setAttribute('data-job-find-back', '')
+          window.setTimeout(() => card.removeAttribute('data-ring-once'), 700)
+        }, 60)
+        return () => window.clearTimeout(t)
+      }
+    }
   }, [q, sig])
+
+  // ✏️ 정기 개선 2026-12-28 09:35 (새로 추가): 처음 그릴 때 — '뒤로'로 왔으면 찾던 글자를 되살리고, 새로 들어왔으면 예전 기억을 지움
+  useEffect(() => {
+    const back = history.state?.[MARK] === true
+    // 표시는 한 번 쓰면 지움 (되살린 뒤 새로 고치면 빈 칸으로)
+    if (back) setMark(false)
+    const v = back ? readSaved() : null
+    if (v?.q.trim()) {
+      saved.current = v
+      land.current = v.href ?? null
+      setQ(v.q)
+    } else writeSaved(null)
+  }, [])
+
+  // ✏️ 정기 개선 2026-12-28 09:35 (새로 추가): 글자가 바뀌면 기억도 바꿈 (다른 글자를 치면 예전에 누른 공고는 잊음 · 다 지우면 기억도 지움)
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true
+      return
+    }
+    if (q !== saved.current.q) saved.current = { q }
+    writeSaved(saved.current)
+  }, [q])
+
+  // ✏️ 정기 개선 2026-12-28 09:35 (새로 추가): 찾는 중에 공고 카드를 누르면 그 공고 주소를 기억 (돌아왔을 때 그 카드로)
+  useEffect(() => {
+    const root = box.current?.parentElement
+    if (!root) return
+    const on = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('[data-job-list] a[href]')
+      if (!a || !saved.current.q.trim()) return
+      saved.current = { ...saved.current, href: a.getAttribute('href') ?? undefined }
+      writeSaved(saved.current)
+      setMark(true)
+    }
+    root.addEventListener('click', on, true)
+    return () => root.removeEventListener('click', on, true)
+  }, [])
 
   // 화면을 떠날 때 숨긴 카드를 되돌림 (같은 카드가 다시 쓰일 때 안 보이는 일이 없게)
   useEffect(
