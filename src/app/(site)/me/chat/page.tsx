@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ASK_CONFIRM, ASK_DOCS, ASK_INVOICE, ASK_MISSED, ASK_NOEND, ASK_PAYDUE, ASK_PAYLATE, invoiceTag } from '@/lib/signals'
+import { ASK_PAYWAIT } from '@/lib/signals' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가 ('평소보다 늦어요 · 물어보기')
 import { partnerCompanyIds, partnerPayments } from '@/lib/partners' // ✏️ 정기 개선 2026-12-11 12:35: partnerCompanyIds (회사 번호로 견줌) · 예전: import { partnerCompanies, partnerPayments } from '@/lib/partners'
 import { won } from '@/lib/format'
 import { sendInquiry } from '@/app/actions/chat'
@@ -68,6 +69,8 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
   const askDocs = sp.ask === 'docs'
   // '지난 근무'에서 정산일이 지난 입금 대기 → 첫 빠른 답이 '정산일이 지났는데 급여가 아직…'
   const askPayLate = sp.ask === 'paylate'
+  // ✏️ 정기 개선 2026-12-27 21:35 (새로 추가): '지난 근무'에서 정산일 안내 없이 평소보다 늦은 입금 → 첫 빠른 답이 '급여가 아직 안 들어왔어요…'
+  const askPayWait = sp.ask === 'paywait'
   // 명세서·확인서의 '종료 기록 없음 · 담당자에게 알리기' → 첫 빠른 답이 '근무 종료 기록이 빠진 날이 있어요… (11/20(목))' (날짜는 형식이 맞는 것만 · 5개까지)
   const noEndDays = sp.ask === 'noend' && typeof sp.d === 'string' ? sp.d.split(',').filter(isDate).slice(0, 5) : []
   const noEndAsk = sp.ask === 'noend' ? `${ASK_NOEND}${noEndDays.length ? ` (${noEndDays.map(fmtDate).join(', ')})` : ''}` : null
@@ -474,7 +477,8 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           action={sendInquiry.bind(null, companyId ?? '', job?.id ?? null)}
           placeholder={support(companyId) ? '고객센터에 보낼 내용' : '담당자에게 보낼 내용'}
           answers={quickAnswers /* ✏️ 정기 개선 2026-12-06 14:35 */}
-          quickReplies={paydueAsk ? [paydueAsk] : invoiceAsk ? [invoiceAsk] : noEndAsk ? [noEndAsk, ...QUICK_DONE] : askInfo ? [ASK_INFO, ...(support(companyId) ? QUICK_SUPPORT : QUICK_DAY).filter((q) => !q.startsWith('계좌·전화번호'))] : askMissed ? [ASK_MISSED, ...QUICK_DAY] : askDocs && job ? [ASK_DOCS, ...QUICK_JOB.filter((q) => q !== '아직 지원할 수 있나요?')] : askPayLate ? [ASK_PAYLATE, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askConfirm && job ? QUICK_WAIT : job ? QUICK_JOB : support(companyId) ? QUICK_SUPPORT : onlyWaiting ? QUICK_WAIT : quickDay}
+          // ✏️ 정기 개선 2026-12-27 21:35: 아래 줄에 'askPayWait ? [ASK_PAYWAIT, …]' 한 갈래 더함 (askPayLate 바로 뒤 · 나머지는 그대로)
+          quickReplies={paydueAsk ? [paydueAsk] : invoiceAsk ? [invoiceAsk] : noEndAsk ? [noEndAsk, ...QUICK_DONE] : askInfo ? [ASK_INFO, ...(support(companyId) ? QUICK_SUPPORT : QUICK_DAY).filter((q) => !q.startsWith('계좌·전화번호'))] : askMissed ? [ASK_MISSED, ...QUICK_DAY] : askDocs && job ? [ASK_DOCS, ...QUICK_JOB.filter((q) => q !== '아직 지원할 수 있나요?')] : askPayLate ? [ASK_PAYLATE, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askPayWait ? [ASK_PAYWAIT, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askConfirm && job ? QUICK_WAIT : job ? QUICK_JOB : support(companyId) ? QUICK_SUPPORT : onlyWaiting ? QUICK_WAIT : quickDay}
           context={
             job && (
               <p className="flex items-center gap-1.5 text-xs font-semibold text-sub">

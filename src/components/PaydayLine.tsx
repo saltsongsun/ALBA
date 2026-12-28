@@ -12,13 +12,45 @@ import { daysUntil } from '@/lib/worker-payday'
 // ✏️ 정기 개선 2026-12-27 17:35: typical 추가 — 정산일 안내가 아직 없으면(label 없음) 빈칸 대신 '💰 이 회사는 보통 근무 3일 뒤 입금해요' 흐린 한 줄
 //   (그 회사 지급 기록 중간값 · 약속이 아니라 지난 기록이라는 걸 흐린 글씨로) · 없으면 예전처럼 아무것도 안 보임
 //   (예전: { jobId, companyId, label, due, asked, today } · if (!label) return null)
-export default function PaydayLine({ jobId, companyId, label, due, asked, today, typical }: { jobId: string; companyId: string | null; label: string | null; due: string | null; asked: boolean; today: string; typical?: number | null }) {
+// ✏️ 정기 개선 2026-12-27 21:35: last·waitAsked 추가 — 정산일 안내가 없는데 마지막 근무일부터 '보통 n일'보다 3일 넘게 지났으면
+//   위 흐린 한 줄은 그대로 두고 아래에 주황 '평소보다 n일 늦어요 · 물어보기 ›' 한 줄 (그 회사 담당자에게 '급여가 아직 안 들어왔어요…' 빠른 답장으로)
+//   물어본 뒤면 '✓ 물어봄 ›' (답 보러 그 회사 문의함) · 0.25초 톡 · 움직임 줄이기면 없음 · last를 안 주면 예전과 똑같음
+//   (예전: { jobId, companyId, label, due, asked, today, typical } · typical 한 줄만 돌려줌)
+export default function PaydayLine({ jobId, companyId, label, due, asked, today, typical, last, waitAsked }: { jobId: string; companyId: string | null; label: string | null; due: string | null; asked: boolean; today: string; typical?: number | null; last?: string | null; waitAsked?: boolean }) {
   if (!label) {
     if (typical == null) return null
-    return (
+    // 마지막 근무일부터 오늘까지 며칠 − 이 회사가 보통 걸린 날 (3일 넘게 늦으면 안내 · 주말·공휴일로 하루 이틀 밀리는 건 그냥 둠)
+    const late = last ? -daysUntil(last, today) - Math.max(0, typical) : 0
+    const typicalLine = (
       <p className="animate-pop text-xs text-mute [animation-duration:250ms] motion-reduce:animate-none" data-payday-typical={typical} title="이 회사의 최근 지급 기록 기준이에요. 정확한 날은 담당자가 알려 줘요.">
         💰 이 회사는 보통 <b className="font-semibold text-sub">{typical <= 0 ? '근무한 날' : `근무 ${typical}일 뒤`}</b> 입금해요
       </p>
+    )
+    if (late < 3) return typicalLine
+    return (
+      <>
+        {typicalLine}
+        {waitAsked ? (
+          <Link
+            href={`/me/chat?co=${companyId ?? ''}`}
+            className="relative z-10 inline-flex animate-pop items-center gap-1 rounded-md text-xs font-semibold text-sub transition [animation-duration:250ms] active:scale-95 motion-reduce:animate-none motion-reduce:transition-none"
+            data-payday-late="asked"
+            data-payday-late-days={late}
+          >
+            <span className="text-amber-700">평소보다 {late}일 늦어요</span> · ✓ 물어봄 ›
+          </Link>
+        ) : (
+          <Link
+            href={`/me/chat?job=${jobId}&ask=paywait`}
+            className="relative z-10 inline-flex animate-pop items-center gap-1 rounded-md text-xs font-bold text-amber-700 transition [animation-duration:250ms] active:scale-95 motion-reduce:animate-none motion-reduce:transition-none"
+            data-payday-late="ask"
+            data-payday-late-days={late}
+            title="담당자에게 급여가 언제 들어오는지 물어봐요"
+          >
+            평소보다 {late}일 늦어요 · 물어보기 ›
+          </Link>
+        )}
+      </>
     )
   }
   if (due && due < today) {

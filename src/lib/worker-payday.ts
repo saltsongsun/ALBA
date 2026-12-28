@@ -1,6 +1,7 @@
 import { db } from './db'
 import { paydayDate, paydayGuess, paydayLabel } from './payday'
 import { ASK_PAYLATE, parsePayday, SIGNAL } from './signals'
+import { ASK_PAYWAIT } from './signals' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가 ('평소보다 늦어요' 문의를 보냈는지)
 import { kstDate } from './time'
 import type { Job } from './types'
 
@@ -14,6 +15,11 @@ export type WorkerPaydays = {
   due: (job: PJob) => string | null
   /** 그 정산일 뒤에 '급여가 아직…' 문의를 보냈는지 (같은 문의를 또 보내지 않게) */
   asked: (job: PJob) => boolean
+  /**
+   * ✏️ 정기 개선 2026-12-27 21:35 (새로 추가): 그날(YYYY-MM-DD) 뒤로 그 공고 급여를 물어봤는지 — '평소보다 늦어요' 문의 또는 '정산일 지남' 문의
+   * (정산일 안내가 없는 근무: 마지막 근무일 뒤에 물어봤으면 '✓ 물어봄'으로 · 같은 문의를 또 보내지 않게)
+   */
+  askedSince: (job: PJob, since: string) => boolean
 }
 
 /**
@@ -28,7 +34,9 @@ export async function workerPaydays(userId: string, companyId?: string): Promise
     const q = db().from('messages').select('job_id, body, created_at').eq('thread_user_id', userId).eq('from_admin', fromAdmin)
     return companyId ? q.eq('company_id', companyId) : q
   }
-  const [told, askedOn] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-27 21:35: waitOn 더함 — 근무자가 보낸 '급여가 아직 안 들어왔어요…' 문의의 공고별 마지막 날 (예전: [told, askedOn] 두 가지만)
+  const waitHead = ASK_PAYWAIT.slice(0, 12)
+  const [told, askedOn, waitOn] = await Promise.all([
     base(true)
       .like('body', `${SIGNAL.payday}%`)
       .order('created_at', { ascending: false })
@@ -60,6 +68,22 @@ export async function workerPaydays(userId: string, companyId?: string): Promise
         },
         () => new Map<string, string>(),
       ),
+    // ✏️ 정기 개선 2026-12-27 21:35 (새로 추가): 내 대화의 '급여가 아직 안 들어왔어요…' 문의 (위와 같은 방식 · 내가 보낸 글만)
+    base(false)
+      .like('body', `${waitHead}%`)
+      .order('created_at', { ascending: false })
+      .limit(50)
+      .then(
+        (r) => {
+          const last = new Map<string, string>()
+          for (const m of (r.data ?? []) as M[]) {
+            const d = kstDate(new Date(m.created_at))
+            if (m.job_id && m.body.startsWith(waitHead) && d > (last.get(m.job_id) ?? '')) last.set(m.job_id, d)
+          }
+          return last
+        },
+        () => new Map<string, string>(),
+      ),
   ])
   const due = (job: PJob) => (told.has(job.id) ? (told.get(job.id)!.date ?? null) : (paydayGuess(job.pay_day, job.end_date)?.date ?? null))
   return {
@@ -69,6 +93,8 @@ export async function workerPaydays(userId: string, companyId?: string): Promise
       const d = due(job)
       return !!d && (askedOn.get(job.id) ?? '') >= d
     },
+    // ✏️ 정기 개선 2026-12-27 21:35 (새로 추가)
+    askedSince: (job, since) => !!since && ((waitOn.get(job.id) ?? '') >= since || (askedOn.get(job.id) ?? '') >= since),
   }
 }
 

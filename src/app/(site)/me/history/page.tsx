@@ -671,7 +671,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                         )}
                         {/* 정산 예정일: 담당자가 알린 날짜, 없으면 공고의 지급일 */}
                         {/* ✏️ 정기 개선 2026-12-27 17:35: typical 더함 — 정산일 안내가 없으면 '이 회사는 보통 근무 n일 뒤 입금해요' (예전: typical 없음) */}
-                        {!paid && !(live > 0 && s.days === 0) && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} typical={typicalBy.get(job.company_id ?? '') ?? null} />}
+                        {/* ✏️ 정기 개선 2026-12-27 21:35: last·waitAsked 더함 — 정산일 안내 없이 평소보다 3일 넘게 늦으면 '평소보다 n일 늦어요 · 물어보기' (예전: last·waitAsked 없음) */}
+                        {!paid && !(live > 0 && s.days === 0) && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} typical={typicalBy.get(job.company_id ?? '') ?? null} last={last} waitAsked={pd.askedSince(job, last)} />}
                         {s.incomplete - live > 0 && <p className="text-xs text-amber-600">종료 기록 없음 {s.incomplete - live}일</p>}
                       </div>
                       <div className="shrink-0 text-right">

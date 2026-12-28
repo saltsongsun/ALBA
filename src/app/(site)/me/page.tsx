@@ -2895,9 +2895,12 @@ export default async function MePage(props: PageProps<'/me'>) {
           {/* ✏️ 정기 개선 2026-12-11 21:35: 입금 대기 요약 (회사별 · 정산일 지남 먼저) — 새로 추가 */}
           <OwedSummary rows={owedRows} today={today} filterable={owedFilterable} />
           <div className="stagger space-y-2">
-            {history.slice(0, 3).map(({ job, s, live, liveOver, paid }) => {
+            {/* ✏️ 정기 개선 2026-12-27 21:35: rows 더 꺼냄 — 마지막 근무일('평소보다 n일 늦어요' 기준) (예전: ({ job, s, live, liveOver, paid })) */}
+            {history.slice(0, 3).map(({ job, rows, s, live, liveOver, paid }) => {
               // 첫날 근무 중: 오른쪽에 '오늘 근무 중 / 끝나면 계산돼요' 한 번만 (왼쪽에 같은 말 반복 안 함)
               const firstLive = live > 0 && s.days === 0
+              // ✏️ 정기 개선 2026-12-27 21:35 (새로 추가): 이 공고 마지막 근무일 (내 출근 기록 중 가장 늦은 날)
+              const lastDay = rows.reduce((m, r) => (r.work_date > m ? r.work_date : m), '')
               const miss = s.incomplete - live
               return (
               <div key={job.id} className="card space-y-3" data-history-job={job.id}>
@@ -2927,7 +2930,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                     )}
                     {/* 언제 들어오는지 (정산 예정 · D-n / 지났으면 바로 문의) — 지난 근무와 같은 한 줄 */}
                     {/* ✏️ 정기 개선 2026-12-27 17:35: typical 더함 — 정산일 안내가 없으면 '이 회사는 보통 근무 n일 뒤 입금해요' (예전: typical 없음) */}
-                    {!paid && !firstLive && pd && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} typical={typicalBy.get(job.company_id ?? '') ?? null} />}
+                    {/* ✏️ 정기 개선 2026-12-27 21:35: last·waitAsked 더함 — 정산일 안내 없이 평소보다 3일 넘게 늦으면 '평소보다 n일 늦어요 · 물어보기' (예전: last·waitAsked 없음) */}
+                    {!paid && !firstLive && pd && <PaydayLine jobId={job.id} companyId={job.company_id} label={pd.label(job)} due={pd.due(job)} asked={pd.asked(job)} today={today} typical={typicalBy.get(job.company_id ?? '') ?? null} last={lastDay || null} waitAsked={lastDay ? pd.askedSince(job, lastDay) : false} />}
                   </div>
                   <div className="shrink-0 text-right">
                     {firstLive ? (

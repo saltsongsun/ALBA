@@ -14,6 +14,8 @@ import { staffDays, type StaffDay } from '@/lib/fivePlus' // ✏️ 정기 개�
 import { dateList, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
 import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-13 10:35: 새로 추가 (내 회사 한눈에 · 번호 숫자 확인)
 import MyCompanies, { needOf, type CoState } from './MyCompanies' // ✏️ 정기 개선 2026-12-13 10:35: 새로 추가
+import WorkerView, { type CoView } from './WorkerView' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가 (근무자에게 이렇게 보여요)
+import { payDays, replyMinutes } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가
 
 export const metadata: Metadata = { title: '회사 설정' }
 
@@ -101,6 +103,20 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
   // ✏️ 정기 개선 2026-12-13 10:35: 내 회사 한눈에 — 지금 회사가 내 소속(대표·관리자)이고 다른 소속 회사가 있을 때만 (최고 관리자로 들러 본 회사에서는 안 보임 · 새로 추가)
   const hereRole = admin.companies.find((c) => c.id === admin.companyId)?.role
   const cosP = hereRole && hereRole !== 'super' && mine.length ? myCompanyStates(mine.slice(0, 9)) : Promise.resolve(null)
+  // ✏️ 정기 개선 2026-12-27 21:35 (새로 추가): '👀 근무자에게 이렇게 보여요' — 이 회사의 답변 속도·입금까지 걸린 날 (근무자 회사 화면과 같은 계산)
+  //   + 내가 대표·관리자인 다른 회사 값 (지금 회사가 내 소속일 때만 · 최고 관리자로 들러 본 회사에서는 이 회사 값만) · 못 읽으면 그 칸만 '기록 쌓는 중'
+  const viewP = Promise.all([
+    replyMinutes(admin.companyId).catch(() => null),
+    payDays(admin.companyId).catch(() => null),
+    hereRole && hereRole !== 'super'
+      ? Promise.all(
+          mine.slice(0, 6).map(async (c): Promise<CoView> => {
+            const [reply, pay] = await Promise.all([replyMinutes(c.id).catch(() => null), payDays(c.id).catch(() => null)])
+            return { id: c.id, name: c.name, reply, pay }
+          }),
+        )
+      : Promise.resolve([] as CoView[]),
+  ])
   // jobsEver: 이 회사가 올린 공고 수 (0이면 새 회사 → 저장 뒤 '첫 공고 올리기'로 이어 줌)
   const [s, jobsEver, ledger, otherRows] = await Promise.all([
     getSettings(admin.companyId, { seal: true }),
@@ -148,6 +164,7 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
   const myRole = admin.companies.find((c) => c.id === admin.companyId)?.role
   const fillMe = (!s.contact_name?.trim() || !s.contact_phone) && myRole && myRole !== 'super' && admin.phone ? { name: admin.name, phone: admin.phone } : undefined
   const staff = await staffP // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
+  const [viewReply, viewPay, viewOthers] = await viewP // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가
   // ✏️ 정기 개선 2026-12-13 10:35: 지금 회사(저장된 값) 맨 위 + 다른 회사는 확인할 게 많은 순 (새로 추가)
   const otherStates = await cosP
   const cos: CoState[] | null = otherStates?.length
@@ -182,6 +199,8 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
       </div>
       {/* ✏️ 정기 개선 2026-12-13 10:35: 여러 회사를 맡은 대표·관리자 — 내 회사마다 계약서 정보·기본 시급·5인 이상 한눈에 + 그 회사 설정으로 (새로 추가) */}
       {cos && <MyCompanies list={cos} />}
+      {/* ✏️ 정기 개선 2026-12-27 21:35: 근무자가 회사 화면에서 보는 답변 속도·입금까지 걸린 날을 같은 칩으로 (기록이 없으면 안 보임 · 새로 추가) */}
+      <WorkerView reply={viewReply} pay={viewPay} others={viewOthers} />
       {/* 관리자 초대 코드·가입 신청 승인·관리자 목록 */}
       <Team admin={admin} />
       <SettingsForm
