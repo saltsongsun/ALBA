@@ -497,6 +497,43 @@ export default async function AppsTab({
   // 날짜별 확정 인원 (여러 날 행사는 사람마다 가능한 날이 달라서 날마다 셈)
   const dates = dateList(job.start_date, job.end_date)
   const multi = dates.length > 1
+  // ✏️ 사용자 요청 2026-12-28 (새로 추가 · 넓은 화면 표에서만 씀): '가능일 · 한마디' 칸 첫 줄 — 가능일 + 확정 금액을 한 줄로
+  //   · 모든 날을 골랐거나(또는 날을 안 골랐으면) 흐린 '모든 날' · 일부만 골랐으면 그 날짜를 진하게 (4개 넘으면 3개 + '외 n일', 전체는 길게 누르면)
+  //   · 금액: 모든 날 일정과 같으면 보통 글(흐린 색) · 다르면 초록 굵게 — 다른 사람만 눈에 띄게 (계산은 예전 planOf 그대로)
+  const fullPlan = planOf(null)
+  const availLine = (picked: string[] | null) => {
+    if (!picked || dates.every((d) => picked.includes(d)))
+      return (
+        <span className="text-mute" data-app-avail="all">
+          모든 날
+        </span>
+      )
+    const list = [...picked].sort()
+    const shown = list.length > 4 ? list.slice(0, 3) : list
+    return (
+      <span className="font-semibold text-ink" title={list.map(fmtDate).join(', ')} data-app-avail={list.length}>
+        {shown.map(fmtDate).join(', ')}
+        {list.length > shown.length && <span className="font-normal text-mute"> 외 {list.length - shown.length}일</span>}
+      </span>
+    )
+  }
+  const planLine = (plan: ReturnType<typeof planOf>, lead: boolean) => {
+    const same = plan.days === fullPlan.days && plan.gross === fullPlan.gross
+    return (
+      <span
+        className={`animate-pop tabular-nums motion-reduce:animate-none ${same ? 'text-sub' : 'font-semibold text-emerald-700'}`}
+        title={same ? '모든 날 확정 일정 금액 (세전 · 대략)' : '고른 날만 계산한 금액 (세전 · 대략)'}
+        data-app-plan={same ? 'all' : 'part'}
+      >
+        {lead && (
+          <span aria-hidden className="mr-1.5 text-mute">
+            ·
+          </span>
+        )}
+        {plan.days}일 · 약 {won(plan.gross)}
+      </span>
+    )
+  }
   // ✏️ 정기 개선 2026-12-27 08:35: 기본 시간과 다른 날 (날짜 칩 셋째 줄 · 새로 추가) — 날짜별 시간이 없는 공고는 빈 목록이라 칩이 예전 그대로
   const ownTimes = new Map(multi ? dayTimesList(job).map((x) => [x.date, x] as const) : [])
   const byDay = staffByDay(dates, approved)
@@ -767,8 +804,9 @@ export default async function AppsTab({
             </span>
           )}
           {/* 확정한 전체 일정 금액 (확정·되돌리기 하면 숫자가 통 튐) */}
+          {/* ✏️ 사용자 요청 2026-12-28: 넓은 화면(1024px~)에선 요약과 같은 줄에 가는 세로선으로 이어 붙임 (휴대폰은 예전처럼 다음 줄) · 예전: className="block whitespace-nowrap" */}
           {approved.length > 0 && (
-            <span className="block whitespace-nowrap" data-apps-plan-total>
+            <span className="block whitespace-nowrap lg:ml-2 lg:inline lg:border-l lg:border-line lg:pl-2" data-apps-plan-total>
               확정 전체 일정 약 <LiveNumber value={planTotal} className="font-bold text-emerald-700" />원
             </span>
           )}
@@ -783,6 +821,10 @@ export default async function AppsTab({
         <RoleMoveOut rows={moves.out} />
         {/* 마감 직후(#settle)면 '미선발 알림' 버튼으로 — 공고 상태가 바뀌면(모집 중 → 마감) 다시 살펴봄 */}
         {canRejectWaiting && <HashFlash key={job.status} id="settle" />}
+        {/* ✏️ 사용자 요청 2026-12-28 "너무 UIUX 난잡해 깔끔하게 해줘": 넓은 화면(1024px~)에선 할 일 버튼(왼쪽)과 확정자 연락(오른쪽, 가는 세로선으로 나눔)을 한 줄에
+            · 주휴 한 줄은 그 아래 · 휴대폰은 예전 순서·모양 그대로 (할 일 → 주휴 → 연락) · 버튼 내용·색은 그대로
+            예전: 할 일 버튼 줄 / 주휴 한 줄 / 확정자 연락 줄이 각각 따로 (넓은 화면에서도 2~3줄) */}
+        <div className="space-y-2.5 empty:hidden lg:flex lg:flex-wrap lg:items-center lg:gap-x-3 lg:gap-y-2 lg:space-y-0" data-apps-actions>
         {(waiting > 0 || canCloseNotify) && (
           <div className="flex flex-wrap gap-2" data-apps-decide>
             {/* 모집이 끝났거나(마감·끝난 행사·남은 날 인원 다 참) 대기자가 남음: '미선발 알림'이 먼저(파란 버튼) */}
@@ -834,14 +876,21 @@ export default async function AppsTab({
           const n = apps.filter(becomes)
           if (!n.length) return null
           return (
-            <Link href={`/admin/weekly?w=${job.start_date}`} className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900" data-weekly-impact-summary>
+            // ✏️ 사용자 요청 2026-12-28: 넓은 화면에선 버튼 줄 아래 한 줄 전체로 (lg:order-last lg:basis-full · 휴대폰은 예전 그대로)
+            <Link href={`/admin/weekly?w=${job.start_date}`} className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900 lg:order-last lg:basis-full" data-weekly-impact-summary>
               <b className="min-w-0 flex-1 truncate">확정하면 주휴 대상 {n.length}명 · 약 {won(n.reduce((t, a) => t + (impact.get(a.user_id)?.amount ?? 0), 0))}</b>
               <span aria-hidden className="shrink-0">›</span>
             </Link>
           )
         })()}
         {/* 확정자 연락 (문자 · 번호 복사) — 할 일 아래 한 줄 */}
-        <GroupContact phones={approved.map((a) => a.user.phone)} label={`확정 ${approved.length}명에게 문자`} body={`${smsHead(company, job.title)} `} copyClassName="btn-white btn-sm" />
+        {/* ✏️ 사용자 요청 2026-12-28: 넓은 화면에선 할 일 버튼 오른쪽 끝 (할 일 버튼이 있으면 가는 세로선으로 나눔) · 예전: 감싸는 div 없이 GroupContact만 */}
+        {approved.some((a) => (a.user.phone ?? '').replace(/\D/g, '').length >= 9) && (
+          <div className={waiting > 0 || canCloseNotify ? 'lg:ml-auto lg:border-l lg:border-line lg:pl-3' : ''} data-apps-contact>
+            <GroupContact phones={approved.map((a) => a.user.phone)} label={`확정 ${approved.length}명에게 문자`} body={`${smsHead(company, job.title)} `} copyClassName="btn-white btn-sm" />
+          </div>
+        )}
+        </div>
       </div>
       {/* 여러 날 행사: 날짜별 확정 인원 (모자란 날은 빨갛게) · 누르면 그날 가능한 사람만 */}
       {multi && (
@@ -1003,7 +1052,12 @@ export default async function AppsTab({
 
           <MediaOnly query="(min-width: 1024px)">
             <div className={`card hidden overflow-x-auto p-0 lg:block ${SORT_DIM}`}>
-              <table className="table">
+              {/* ✏️ 사용자 요청 2026-12-28 "너무 UIUX 난잡해 깔끔하게 해줘": 넓은 화면 표 — 칸 내용은 그대로 두고 줄을 낮고 가지런하게
+                  · 칸 글을 위쪽에 맞춤 (줄마다 높이가 달라도 첫 줄이 한 줄로 보이게) · '지원' 칸은 '상태' 칸 아래 작은 글로 합침 (7칸 → 6칸)
+                  · 가능일: 모든 날이면 '모든 날', 고른 날만이면 진하게 · 금액은 모두 같으면 흐리게, 다르면 초록 (다른 사람만 눈에 띔)
+                  · 한마디·경력은 한 줄로 자르고 전체는 길게 누르면(title)
+                  예전: <table className="table"> · 칸 7개(이름·연락처·가능일 · 한마디·이력·지원·상태·버튼) · 가능일/금액/한마디/경력이 줄마다 2~4줄 */}
+              <table className="table [&_td]:align-top" data-apps-table>
                 <thead>
                   <tr>
                     <th className="whitespace-nowrap">
@@ -1017,8 +1071,8 @@ export default async function AppsTab({
                     <th>연락처</th>
                     <th>가능일 · 한마디</th>
                     <th>이력</th>
-                    <th>지원</th>
-                    <th>상태</th>
+                    {/* ✏️ 사용자 요청 2026-12-28: '지원' 칸을 '상태' 칸으로 합침 (지원 시각은 상태 아래 작은 글) · 예전: <th>지원</th> <th>상태</th> */}
+                    <th>상태 · 지원</th>
                     <th />
                   </tr>
                 </thead>
@@ -1053,21 +1107,29 @@ export default async function AppsTab({
                           <ContactButtons phone={a.user.phone} name={a.user.name} stack />
                         </td>
                         <td className="min-w-48 text-xs text-sub">
-                          {a.available_dates ? a.available_dates.map(fmtDate).join(', ') : '전체'}
-                          {a.status === 'approved' && (
-                            <div className="mt-0.5 animate-pop font-semibold text-emerald-700 tabular-nums" data-app-plan>
-                              {planOf(a.available_dates).days}일 · 약 {won(planOf(a.available_dates).gross)}
-                            </div>
-                          )}
-                          {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + 다른 역할 가능 · 제안 칩 · 예전: {a.message && <div className="mt-0.5 text-ink">“{a.message}”</div>} */}
-                          {/* ✏️ 정기 개선 2026-12-23 07:35: 넓은 화면 표에도 보낸 역할 제안 상태 칩 (보기만 · 제안 보내기는 카드에서) · 예전: <ApplyNote msg={a.message} block /> */}
-                          <ApplyNote msg={a.message} block options={roleOffers} offers={a.status === 'applied' || a.status === 'approved' ? offerOf.get(a.user_id) : undefined} />
-                          {!!a.user.careers?.length && (
-                            <div className="mt-0.5">
-                              🎪 {careerText(a.user.careers[0])}
-                              {a.user.careers.length > 1 && ` 외 ${a.user.careers.length - 1}건`}
-                            </div>
-                          )}
+                          {/* ✏️ 사용자 요청 2026-12-28: 가능일 · 금액을 한 줄로 (내용은 그대로) — 아래 예전 모양 그대로 적어 둠
+                              예전: {a.available_dates ? a.available_dates.map(fmtDate).join(', ') : '전체'}
+                                    {a.status === 'approved' && <div className="mt-0.5 animate-pop font-semibold text-emerald-700 tabular-nums" data-app-plan>{n}일 · 약 {금액}</div>}
+                              · 하루짜리 공고는 날짜가 하나뿐이라 날짜 글은 뺌 (예전: 모든 줄에 같은 날짜/'전체') */}
+                          <div className="max-w-[20rem] space-y-0.5">
+                            {(multi || a.status === 'approved') && (
+                              <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums" data-app-days>
+                                {multi && availLine(a.available_dates)}
+                                {a.status === 'approved' && planLine(planOf(a.available_dates), multi)}
+                              </div>
+                            )}
+                            {/* ✏️ 사용자 요청 2026-12-22 (#187): 한마디 + 다른 역할 가능 · 제안 칩 · 예전: {a.message && <div className="mt-0.5 text-ink">“{a.message}”</div>} */}
+                            {/* ✏️ 정기 개선 2026-12-23 07:35: 넓은 화면 표에도 보낸 역할 제안 상태 칩 (보기만 · 제안 보내기는 카드에서) · 예전: <ApplyNote msg={a.message} block /> */}
+                            {/* ✏️ 사용자 요청 2026-12-28: clamp 더함 — 한마디는 한 줄로 자르고 전체는 길게 누르면 (예전: clamp 없이 여러 줄) */}
+                            <ApplyNote msg={a.message} block clamp options={roleOffers} offers={a.status === 'applied' || a.status === 'approved' ? offerOf.get(a.user_id) : undefined} />
+                            {/* ✏️ 사용자 요청 2026-12-28: 경력 한 줄 — 흐린 글 · 넘치면 잘라 '…' (line-clamp-1: 1024px에서도 표가 틀 안에 들어가게) · 길게 누르면 경력 전체 (예전: <div className="mt-0.5"> 그대로 꺾여 2줄까지) */}
+                            {!!a.user.careers?.length && (
+                              <div className="line-clamp-1 text-mute" title={a.user.careers.map(careerText).join('\n')} data-app-career>
+                                🎪 {careerText(a.user.careers[0])}
+                                {a.user.careers.length > 1 && ` 외 ${a.user.careers.length - 1}건`}
+                              </div>
+                            )}
+                          </div>
                         </td>
                         <td className="text-xs whitespace-nowrap text-sub">
                           {relText(a.user_id)}
@@ -1089,18 +1151,20 @@ export default async function AppsTab({
                             <Memo uid={a.user_id} />
                           </div>
                         </td>
-                        <td className="text-xs whitespace-nowrap text-mute">
-                          {kstDateTime(a.created_at)}
+                        {/* ✏️ 사용자 요청 2026-12-28: '지원' 칸과 '상태' 칸을 한 칸으로 — 상태 칩 아래 지원 시각(작은 회색) · 기다림 안내는 그 아래 그대로
+                            예전: <td className="text-xs whitespace-nowrap text-mute">{지원 시각}{기다림 안내}</td> <td>{상태 칩}</td> 두 칸 */}
+                        <td className="whitespace-nowrap">
+                          {isHeld(a) ? <span className="badge bg-violet-50 text-violet-700">보류</span> : <span className={`badge ${APP_STATUS[a.status].cls}`}>{adminLabel(a.status)}</span>}
+                          <div className="mt-1 text-[11px] text-mute tabular-nums" title="지원한 시각" data-app-applied-at>
+                            {kstDateTime(a.created_at)} 지원
+                          </div>
                           {a.status === 'applied' && noted.has(a.user_id) && (
-                            <div className="mt-1">
+                            <div className="mt-1 text-xs">
                               <Link href={`/admin/chat/${a.user_id}`} className="badge bg-bg text-mute" title="결과가 늦어 '조금만 기다려 주세요' 안내가 자동으로 갔어요 · 누르면 대화" data-app-noted>
                                 🙏 기다림 안내
                               </Link>
                             </div>
                           )}
-                        </td>
-                        <td>
-                          {isHeld(a) ? <span className="badge bg-violet-50 text-violet-700">보류</span> : <span className={`badge ${APP_STATUS[a.status].cls}`}>{adminLabel(a.status)}</span>}
                         </td>
                         <td className="whitespace-nowrap">
                           <Decide a={a} full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 */}

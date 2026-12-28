@@ -1213,14 +1213,18 @@ export async function addWorkerToJob(jobId: string, form: FormData) {
 export async function saveAttendance(attId: string, form: FormData) {
   const admin = await requireAdmin()
   // ✏️ 정기 개선 2026-11-27 07:35: 고치기 전 시각(adj_in·adj_out)도 읽음 — 바뀐 시각을 근무자에게 알릴 때 '전 → 후'
-  const att = await companyRow<Pick<Attendance, 'id' | 'job_id' | 'user_id' | 'work_date' | 'clock_in' | 'clock_out' | 'adj_in' | 'adj_out' | 'company_id'>>(
+  // ✏️ 사용자 요청 2026-12-28: 지급 완료(paid)도 읽음 — 아래에서 지급 완료 기록은 고치지 않음 (예전: 'paid' 없이 읽고 지급 완료여도 저장됨)
+  const att = await companyRow<Pick<Attendance, 'id' | 'job_id' | 'user_id' | 'work_date' | 'clock_in' | 'clock_out' | 'adj_in' | 'adj_out' | 'paid' | 'company_id'>>(
     admin,
     'attendance',
     attId,
-    'id, job_id, user_id, work_date, clock_in, clock_out, adj_in, adj_out',
+    'id, job_id, user_id, work_date, clock_in, clock_out, adj_in, adj_out, paid',
   )
   if (!att) return
   const path = `/admin/jobs/${att.job_id}?tab=att&date=${att.work_date}`
+  // ✏️ 사용자 요청 2026-12-28 "한 사람씩 고치기에서도 지급 완료 막아줘": 지급 완료한 기록은 시각·휴게·추가지급·메모 모두 그대로 (한 번에 고치기와 같은 규칙)
+  //   고치려면 정산 탭에서 '지급완료'를 눌러 미지급으로 먼저 바꿈 · 예전: 지급 완료여도 저장됨
+  if (att.paid) back(str(form, 'back') === 'pay' ? `/admin/jobs/${att.job_id}?tab=pay` : path, PAID_LOCK_MSG)
   const inV = str(form, 'adj_in')
   const outV = str(form, 'adj_out')
   const inIso = inV ? fromKstInput(inV) : null
@@ -2262,10 +2266,15 @@ export async function sickDayByAdmin(appId: string, date: string, form: FormData
   back(path, `${days} ${reason === '개인 사정으로' ? '개인 사정으로 쉬는 날로' : `${reason} 쉼으로`} 바꿨어요.${plan.cancel ? ' 남은 근무일이 없어 확정을 취소했어요.' : ''} 근무자에게 알렸어요.`)
 }
 
+/** ✏️ 사용자 요청 2026-12-28: 지급 완료 기록을 한 사람씩 고치거나 지울 때 안내 (saveAttendance · deleteAttendance 공통) */
+const PAID_LOCK_MSG = '지급 완료된 기록이라 고칠 수 없어요. 고치려면 정산 탭에서 ‘지급완료’를 눌러 미지급으로 먼저 바꿔 주세요.'
+
 export async function deleteAttendance(attId: string) {
   const admin = await requireAdmin()
-  const att = await companyRow<Pick<Attendance, 'id' | 'job_id' | 'user_id' | 'work_date' | 'company_id'>>(admin, 'attendance', attId, 'id, job_id, user_id, work_date')
+  // ✏️ 사용자 요청 2026-12-28: 지급 완료(paid)도 읽어서 지급 완료 기록은 지우지 않음 (고치기와 같은 규칙) — 예전: 'id, job_id, user_id, work_date'만 읽고 바로 삭제
+  const att = await companyRow<Pick<Attendance, 'id' | 'job_id' | 'user_id' | 'work_date' | 'paid' | 'company_id'>>(admin, 'attendance', attId, 'id, job_id, user_id, work_date, paid')
   if (!att) return
+  if (att.paid) back(`/admin/jobs/${att.job_id}?tab=att&date=${att.work_date}`, PAID_LOCK_MSG)
   must(await db().from('attendance').delete().eq('id', attId))
   await audit(admin.id, 'attendance.delete', att.user_id, att.work_date, admin.companyId)
   revalidatePath(`/admin/jobs/${att.job_id}`)

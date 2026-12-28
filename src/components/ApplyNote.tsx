@@ -15,7 +15,9 @@ import { kstDateTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-23 03:3
 export type RoleOption = { id: string; role: string; label: string }
 
 // ✏️ 정기 개선 2026-12-23 03:35: offers 더함 · 예전: ({ msg, block = false, appId, options = [] }: { …; options?: RoleOption[] })
-export default function ApplyNote({ msg, block = false, appId, options = [], offers = [] }: { msg: string | null; block?: boolean; appId?: string; options?: RoleOption[]; offers?: OfferState[] }) {
+// ✏️ 사용자 요청 2026-12-28: clamp 더함 — 켜면 한마디를 한 줄로 자르고 전체는 길게 누르면(title) · 넓은 화면 지원자 표에서만 씀 (끄면 예전과 똑같음)
+//   예전: ({ msg, block = false, appId, options = [], offers = [] }: { …; offers?: OfferState[] })
+export default function ApplyNote({ msg, block = false, appId, options = [], offers = [], clamp = false }: { msg: string | null; block?: boolean; appId?: string; options?: RoleOption[]; offers?: OfferState[]; clamp?: boolean }) {
   const { text, also, idea } = parseApplyMessage(msg)
   const Tag = block ? 'div' : 'p'
   // ✏️ 정기 개선 2026-12-23 03:35: 보낸 제안 상태 (제안할 수 있는 역할 공고 것만) · 답 기다리는 역할은 고르는 칸에서 뺌
@@ -33,7 +35,12 @@ export default function ApplyNote({ msg, block = false, appId, options = [], off
   if (!text && !also.length && !idea && !can && !sent.length) return null // ✏️ 예전: … && !can) return null
   return (
     <>
-      {text && <Tag className={`${block ? 'mt-0.5 ' : ''}text-ink`}>“{text}”</Tag>}
+      {/* ✏️ 사용자 요청 2026-12-28: clamp면 한 줄(line-clamp-1 · 줄은 꺾일 수 있게 둬서 표 칸이 좁아질 수 있음 — truncate는 1024px 표를 넘치게 했음) + title (예전: <Tag className={`${block ? 'mt-0.5 ' : ''}text-ink`}>“{text}”</Tag>) */}
+      {text && (
+        <Tag className={`${block ? 'mt-0.5 ' : ''}text-ink${clamp ? ' line-clamp-1' : ''}`} title={clamp ? text : undefined} data-note-clamp={clamp ? '' : undefined}>
+          “{text}”
+        </Tag>
+      )}
       {(also.length > 0 || idea) && (
         <div className="mt-1 flex flex-wrap items-center gap-1" data-apply-extra>
           {also.map((r) => (

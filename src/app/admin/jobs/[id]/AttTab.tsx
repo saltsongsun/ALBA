@@ -1887,6 +1887,17 @@ export default async function AttTab({
                             </div>
                           )
                         })()}
+                      {/* ✏️ 사용자 요청 2026-12-28 "한 사람씩 고치기에서도 지급 완료 막아줘": 지급 완료 기록은 고치는 칸 대신 잠금 안내 한 줄 + 정산 탭 바로 가기
+                          (서버 saveAttendance도 막음 · 지급 전 기록은 아래 칸 그대로) — 예전: 지급 완료여도 아래 칸이 열려 저장됨 */}
+                      {a.paid ? (
+                        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-gray-50 px-3 py-2.5 text-sm" data-att-paid-lock>
+                          <span className="font-semibold text-ink">🔒 지급 완료된 기록이에요</span>
+                          <span className="min-w-0 break-keep text-xs text-mute">고치려면 정산 탭에서 미지급으로 먼저 바꿔 주세요</span>
+                          <Link href={`/admin/jobs/${job.id}?tab=pay`} className="ml-auto shrink-0 text-xs font-semibold text-brand-600">
+                            정산 탭 ›
+                          </Link>
+                        </div>
+                      ) : (
                       <form action={saveAttendance.bind(null, a.id)} className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-6" data-att-edit={fix === uid ? 'open' : undefined}>
                         {fromPay && fix === uid && <input type="hidden" name="back" value="pay" />}
                         <label className="col-span-2 sm:col-span-2">
@@ -1933,6 +1944,7 @@ export default async function AttTab({
                           <SubmitButton className="btn-primary btn-sm">저장</SubmitButton>
                         </div>
                       </form>
+                      )}
                       {/* ✏️ 사용자 요청 2026-12-12: 위 줄이 안 보이는 기록(예정 종료 뒤 끝나고 30분 지남)도 여기서 '다시 근무 중으로' (같은 기준 · 두 번 눌러야) — 예전: 없음 */}
                       {canReopen(a) && !likelyMistake(a) && (
                         <form action={reopenAttendance.bind(null, job.id, date)} className="mt-2 text-right" data-att-reopen-fold={uid}>
@@ -1942,11 +1954,14 @@ export default async function AttTab({
                           </ConfirmSubmit>
                         </form>
                       )}
+                      {/* ✏️ 사용자 요청 2026-12-28: 지급 완료 기록은 '기록 삭제'도 숨김 (서버 deleteAttendance도 막음) — 예전: 늘 보임 */}
+                      {!a.paid && (
                       <form action={deleteAttendance.bind(null, a.id)} className="mt-2 text-right">
                         <ConfirmSubmit className="btn-danger btn-sm" confirmText="기록을 삭제할까요?">
                           기록 삭제
                         </ConfirmSubmit>
                       </form>
+                      )}
                     </details>
                   ) : date > today ? (
                     // 아직 오지 않은 날은 수기 등록이 안 됨 (서버도 막음 · 보안 점검 2026-11-25)
