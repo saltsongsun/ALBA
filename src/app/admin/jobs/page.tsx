@@ -29,6 +29,8 @@ import CalendarLink from '@/components/CalendarLink'
 import { adminCalendarJobs } from '@/lib/adminCalendar'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 '내 다른 회사 · 행사' (오늘·내일 · 숫자만 · 줄 누르면 그 회사 공고로)
 import OtherCoJobs from './OtherCoJobs'
+// ✏️ 정기 개선 2026-12-28 10:35 (새로 추가): 찾는 중 탭마다 맞는 수 · 내 다른 회사 공고에서도 찾기
+import SearchOtherCo, { otherCoHits, tabHits, TAB_LABEL } from './SearchElsewhere'
 import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
 import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 목록의 '역할' 칩
 
@@ -124,6 +126,9 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
   // 지난 공고가 PAST_MAX개보다 많음 (목록 끝에 '더 오래된 공고는 찾기로' 한 줄)
   const pastMore = tab === 'past' && !term && all.length > PAST_MAX
   const jobs = (term ? all.filter(hit) : all).slice(0, tab === 'past' ? PAST_MAX : undefined)
+  // ✏️ 정기 개선 2026-12-28 10:35 (새로 더함): 찾는 중이면 탭마다 맞는 수 (이 회사 공고만) + 내 다른 회사 공고 (제목·날짜·상태만) — 못 읽으면 null이라 안 띄움
+  const [tabHit, elsewhere] = term ? await Promise.all([tabHits(admin.companyId, term, today), otherCoHits(admin, term, today)]) : [null, null]
+  const otherTabs = tabHit ? (['active', 'draft', 'past'] as const).filter((k) => k !== tab && tabHit[k] > 0) : []
   const counts = countApps(jobs, 'approved')
   // 지난 공고: 근무는 끝났는데 아직 '지급 완료'로 처리하지 않은 근무자 수 (급여 지급을 빠뜨리지 않게)
   // 공고마다 지급총액(세전, 정산 탭과 같은 계산): 출퇴근 기록이 있는 공고만
@@ -554,8 +559,25 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                 ['past', '지난 공고'],
               ] as const
             ).map(([k, label]) => (
-              <Link key={k} href={`/admin/jobs?tab=${k}`} className={`rounded-lg px-3 py-1.5 ${tab === k ? 'bg-white shadow-sm' : 'text-mute'}`}>
+              // ✏️ 정기 개선 2026-12-28 10:35: 찾는 중이면 탭을 눌러도 찾는 말이 그대로 + 글자 옆에 맞는 수 (0은 흐리게 · 0.2초 톡 · 움직임 줄이기면 끔) · 좁은 화면에서 한 줄에 들어가게 찾는 중엔 옆 여백 조금 줄임
+              //   예전: href={`/admin/jobs?tab=${k}`} className={`rounded-lg px-3 py-1.5 …`} · 글자만
+              <Link
+                key={k}
+                href={term ? `/admin/jobs?tab=${k}&q=${encodeURIComponent(term)}` : `/admin/jobs?tab=${k}`}
+                className={`rounded-lg py-1.5 whitespace-nowrap ${tabHit ? 'px-2.5' : 'px-3'} ${tab === k ? 'bg-white shadow-sm' : 'text-mute'}`}
+              >
                 {label}
+                {tabHit && (
+                  <span
+                    className={`ml-1 inline-block min-w-[1.25rem] animate-[pop_0.2s_ease-out_both] rounded-full px-1 text-center text-[11px] font-bold tabular-nums motion-reduce:animate-none ${
+                      tabHit[k] > 0 ? 'bg-brand-50 text-brand-700' : 'bg-gray-100 text-mute'
+                    }`}
+                    data-tab-hits={k}
+                    aria-label={`맞는 공고 ${tabHit[k]}개`}
+                  >
+                    {tabHit[k]}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
@@ -587,6 +609,12 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
       {term && (
         <p className="text-sm text-sub">
           ‘{term}’ 검색 결과 {jobs.length}건
+          {/* ✏️ 정기 개선 2026-12-28 10:35 (새로 더함): 결과가 있고 내 다른 회사에도 맞는 공고가 있으면 '· 내 다른 회사 n개 ↓' (목록 아래 카드로) — 앞 글은 그대로 */}
+          {jobs.length > 0 && elsewhere && (
+            <a href="#search-other-co" className="ml-1 font-semibold whitespace-nowrap text-brand-700" data-search-other-co-jump>
+              · 내 다른 회사 {elsewhere.rows.length}개 ↓
+            </a>
+          )}
         </p>
       )}
       {jobs.length === 0 ? (
@@ -595,6 +623,22 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
           {term ? (
             <Empty icon="🔍" title={`‘${term}’에 맞는 공고가 없어요`}>
               <p>제목·행사명·장소로 찾아요.</p>
+              {/* ✏️ 정기 개선 2026-12-28 10:35 (새로 더함): 다른 탭에 맞는 공고가 있으면 '지난 공고에서 n개 보기 ›' (찾는 말 그대로 · 0.2초 톡 · 움직임 줄이기면 끔) — 아래 '검색 지우기'는 그대로 */}
+              {otherTabs.length > 0 && (
+                <div className="mt-3 flex flex-wrap justify-center gap-2" data-search-tabs-hint>
+                  {otherTabs.map((k, i) => (
+                    <Link
+                      key={k}
+                      href={`/admin/jobs?tab=${k}&q=${encodeURIComponent(term)}`}
+                      className="btn-primary btn-sm animate-[pop_0.2s_ease-out_both] motion-reduce:animate-none"
+                      style={{ animationDelay: `${i * 60}ms` }}
+                      data-search-tabs-hint-go={k}
+                    >
+                      {TAB_LABEL[k]}에서 {tabHit?.[k]}개 보기 ›
+                    </Link>
+                  ))}
+                </div>
+              )}
               <Link href={`/admin/jobs?tab=${tab}`} className="btn-gray btn-sm mt-3 inline-flex">
                 검색 지우기
               </Link>
@@ -639,6 +683,12 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
           {tab === 'active' && !term && !firstTime && (
             <div className="mt-3">
               <OtherCoJobs admin={admin} today={today} tomorrow={tomorrow} />
+            </div>
+          )}
+          {/* ✏️ 정기 개선 2026-12-28 10:35 (새로 더함): 이 회사에 맞는 공고가 없어도 내 다른 회사에 있으면 바로 아래 카드 (줄 누르면 그 회사로 바꾸고 그 공고 열기) */}
+          {term && elsewhere && (
+            <div className="mt-3">
+              <SearchOtherCo data={elsewhere} term={term} />
             </div>
           )}
         </div>
@@ -727,6 +777,8 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
           {/* ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 아래 '내 다른 회사 · 행사' (오늘·내일 · 근무 중·확정 인원 숫자만 · 줄 누르면 그 회사로 바꾸고 그 공고 열기)
               검색 중이면 안 띄움 · 다른 회사에 오늘·내일 행사가 없으면 칸 자체가 없음 (예전: 이 자리에 달력 넣기 줄만) */}
           {tab === 'active' && !term && <OtherCoJobs admin={admin} today={today} tomorrow={tomorrow} />}
+          {/* ✏️ 정기 개선 2026-12-28 10:35 (새로 더함): 찾는 중 · 내 다른 회사에도 맞는 공고가 있으면 목록 아래 카드 (위 결과 줄 '· 내 다른 회사 n개 ↓'로 바로 옴) */}
+          {term && elsewhere && <SearchOtherCo data={elsewhere} term={term} />}
           {/* ✏️ 정기 개선 2026-12-19 07:35 — 새로 추가: 진행·예정 행사를 휴대폰 달력에 한 번에 (내 다른 회사 행사도 같이 · 날마다 1시간 30분 전 알림)
               누르면 '✓ n일 달력 여는 중' (0.25초 톡 · 움직임 줄이기면 끔) · 근무자 이름·번호는 안 넣음 (행사·인원 숫자만) */}
           {calDays > 0 && (
