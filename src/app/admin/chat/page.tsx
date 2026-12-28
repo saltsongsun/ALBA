@@ -22,6 +22,8 @@ import { ASK_INVOICE, askTag, isQuietNotice, needsReply, paidAfterAsk, SIGNAL } 
 // ✏️ 정기 개선 2026-12-12 11:35: 문의 줄마다 '오늘 근무' 한 줄 (대화 머리와 같은 기준) · '오늘 근무' 거르기
 import { todayCrew } from '@/lib/todayCrew'
 import { todayWorkLine, type WorkLine, type WorkMsg } from '@/lib/todayWork'
+// ✏️ 정기 개선 2026-12-28 11:35: 찾기 아래 '내 다른 회사 대화에서도 찾았어요' 카드 (맡은 다른 회사 · 이름·번호로만)
+import SearchOtherCo, { otherCoThreads } from './SearchOtherCo'
 
 export const metadata: Metadata = { title: '문의' }
 
@@ -36,6 +38,37 @@ type Row = {
   user: { id: string; name: string; phone: string; photo_at: string | null; member_type?: string | null } | null
 }
 
+// ✏️ 정기 개선 2026-12-28 11:35 — 새 함수: 찾은 글자를 옅은 노란 바탕으로 (공고 목록 찾기와 같은 모양)
+//   이름·찾은 말 줄에서 왜 나왔는지 바로 보이게 · 0.25초 서서히 나타남 (움직임 줄이기면 그대로)
+function Hit({ text, term }: { text: string; term: string }) {
+  const i = term ? text.toLowerCase().indexOf(term.toLowerCase()) : -1
+  if (i < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, i)}
+      {/* 글자처럼 이어 붙임 (한 줄 끝에서 잘려도 표시가 통째로 사라지지 않게) · 0.25초 서서히 나타남 */}
+      <mark className="animate-[pop_0.25s_ease-out_both] rounded-[3px] bg-amber-100 px-px text-inherit motion-reduce:animate-none" data-hit>
+        {text.slice(i, i + term.length)}
+      </mark>
+      {text.slice(i + term.length)}
+    </>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-28 11:35 — 새 함수: 긴 메시지에서 찾은 말이 뒤쪽에 있으면 찾은 말 앞 8자 근처부터 보여 줌
+//   (360px 한 줄에서 잘려 안 보이는 일 없게 · 앞은 '…' · 앞쪽 12자 안에 있으면 처음부터 그대로)
+//   앞 8자가 낱말 한가운데서 시작하면 그 안의 다음 낱말부터 (예: '…혹시 주차장664' · '…[버튼] 서류 서명하러')
+function nearHit(text: string, low: string) {
+  const i = low ? text.toLowerCase().indexOf(low) : -1
+  if (i <= 12) return text
+  let s = i - 8
+  if (!/\s/.test(text[s - 1])) {
+    const sp = text.slice(s, i).search(/\s/)
+    if (sp >= 0) s += sp + 1
+  }
+  return `…${text.slice(s)}`
+}
+
 export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   const admin = await requireAdmin()
   const sp = await props.searchParams
@@ -47,6 +80,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   const today = kstDate()
   // ✏️ 정기 개선 2026-12-12 11:35: 이 회사에서 오늘 근무하는 사람 (확정 · 오늘 공고 · 오늘 출근 기록) — 아래 목록 읽기와 함께 출발
   const crewP = todayCrew(admin.companyId, today)
+  // ✏️ 정기 개선 2026-12-28 11:35: 찾는 말이 있으면 내 다른 회사 문의 대화에서도 이름·번호로 찾기 — 아래 읽기와 함께 출발 (못 읽으면 칸 없음)
+  const otherCoP = typeof sp.q === 'string' && sp.q.trim() ? otherCoThreads(admin, sp.q.trim().slice(0, 50)).catch(() => null) : Promise.resolve(null)
   // 단체방 목록 · 1:1 문의 · 지금 근무 중인 사람을 한 번에 출발 (예전에는 단체방을 다 읽은 뒤에야 문의를 읽기 시작했음)
   const [{ rooms, senderName }, rows, workingIds, otherCos] = await Promise.all([
     adminRooms(admin.companyId, admin.id).then(async (rooms) => {
@@ -153,6 +188,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
     (digits.length >= 3 && (t.last.user!.phone ?? '').replace(/\D/g, '').includes(digits)) ||
     hitOf.has(t.last.thread_user_id)
   const found = all.filter(matches)
+  // ✏️ 정기 개선 2026-12-28 11:35: 내 다른 회사 대화에서 찾은 사람 (위에서 함께 출발 · 없으면 null)
+  const otherCo = term ? await otherCoP : null
   // 답장 전: 근무자가 마지막으로 보낸 글을 읽기만 하고 답하지 않은 대화 (최근 7일 · 알리기만 하는 글은 빼고) — 읽고 나면 빨간 숫자가 사라져 묻히기 쉬움
   const noReplySince = Date.now() - 7 * 86_400_000
   const noReply = (t: { last: Row; unread: number; paid?: boolean }) => !t.last.from_admin && !t.paid && t.unread === 0 && needsReply(t.last.body) && Date.parse(t.last.created_at) >= noReplySince
@@ -250,6 +287,15 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
       {term && (
         <p className="text-sm text-sub" data-chat-search-result>
           ‘{term}’ 검색 결과 · 대화 {found.length}개{rooms.length > 0 ? ` · 단체방 ${roomHits.length}개` : ''}
+          {/* ✏️ 정기 개선 2026-12-28 11:35: 내 다른 회사 대화에서도 찾았으면 그 카드로 내려가는 링크 (예전: 이 회사 결과 수만) */}
+          {otherCo && (
+            <>
+              {' '}
+              <a href="#chat-search-other-co" className="font-semibold whitespace-nowrap text-brand-700" data-chat-other-co-jump>
+                · 내 다른 회사 {otherCo.rows.length}명 ↓
+              </a>
+            </>
+          )}
         </p>
       )}
       {(() => {
@@ -473,7 +519,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="truncate font-bold">
-                    {last.user!.name}{' '}
+                    {/* ✏️ 정기 개선 2026-12-28 11:35: 찾는 중이면 이름에서 맞은 글자 표시 (예전: {last.user!.name}) */}
+                    {term ? <Hit text={last.user!.name} term={term} /> : last.user!.name}{' '}
                     {/* 외주 업체·전문가가 보낸 문의는 근무자 문의와 구분되게 (계산서·견적 이야기) */}
                     {(last.user!.member_type === 'vendor' || last.user!.member_type === 'expert') && (
                       <span className="mr-1 rounded bg-violet-50 px-1 align-[1px] text-[11px] font-bold text-violet-700" data-inbox-member={last.user!.member_type}>
@@ -508,7 +555,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                             </span>{' '}
                           </>
                         )}
-                        {rest || plainBody(m.body)}
+                        {/* ✏️ 정기 개선 2026-12-28 11:35: 메시지 내용으로 찾았으면 찾은 말 근처부터 + 맞은 글자 표시 (예전: {rest || plainBody(m.body)}) */}
+                        {hit ? <Hit text={nearHit(plainBody(m.body), low)} term={term} /> : rest || plainBody(m.body)}
                       </p>
                     )
                   })()}
@@ -550,6 +598,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
           ))}
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-28 11:35: 찾기 결과 아래 '내 다른 회사 대화에서도 찾았어요' (이 회사 결과가 없어도 보임 · 맡은 다른 회사만) */}
+      {otherCo && <SearchOtherCo data={otherCo} term={term} />}
       {/* 우리가 보낸 자동 안내(확정·미선발·정산일·공지 등)만 있는 대화: 문의 목록을 덮지 않게 맨 아래에 접어 둠 · 근무자가 답하면 위 목록으로 올라감 */}
       {autoShown.length > 0 && (
         <details className="group" data-inbox-auto open={!!term || undefined}>
