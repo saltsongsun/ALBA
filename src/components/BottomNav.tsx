@@ -83,7 +83,10 @@ const VENDOR_TABS: Tab[] = [
 ]
 
 /** 휴대폰 아래쪽 탭 (로그인한 회원). 아르바이트·전문가·외주 업체마다 탭이 다름 (아르바이트: 알바 찾기·내 근무·커뮤니티·문의·내 정보) */
-export default function BottomNav({ unread = 0, todo = 0, communityNew = false, mode = 'worker' }: { unread?: number; todo?: number; communityNew?: boolean; mode?: 'worker' | 'expert' | 'vendor' }) {
+// ✏️ 정기 개선 2026-12-28 07:35: admin 더함 — 관리자 계정이면 '회사로 시작하기'(/start · /start/wait)에서는 아래 탭을 숨김
+// (근무자 탭(알바 찾기·내 근무…)이 회사 정보 칸을 가리고, 관리자에게는 맞지 않는 메뉴라서 · 관리자 화면은 머리줄 '관리자'로 감 · 다른 화면은 예전 그대로)
+// 예전: export default function BottomNav({ unread = 0, todo = 0, communityNew = false, mode = 'worker' }: { unread?: number; todo?: number; communityNew?: boolean; mode?: 'worker' | 'expert' | 'vendor' }) {
+export default function BottomNav({ unread = 0, todo = 0, communityNew = false, mode = 'worker', admin = false }: { unread?: number; todo?: number; communityNew?: boolean; mode?: 'worker' | 'expert' | 'vendor'; admin?: boolean }) {
   const path = usePathname()
   // 이번에 커뮤니티를 한 번 열었으면 새 글 점을 끔 (화면을 옮겨도 아래 탭은 다시 그려지지 않으므로)
   const [cmSeen, setCmSeen] = useState(false)
@@ -97,6 +100,8 @@ export default function BottomNav({ unread = 0, todo = 0, communityNew = false, 
   const current = tabs.findIndex((t) => t.on(path))
   // 이미 보고 있는 탭을 맨 위에서 또 누르면 '지금 이 화면' 말풍선 (사용자 요청 2026-11-16 "내근무를 두번이상 누르는거는 내가 내근무에 있는지 모르는거 같아")
   const [here, tapSame] = useTabHere(path)
+  // ✏️ 정기 개선 2026-12-28 07:35: 관리자가 회사로 시작하기 화면을 볼 때는 아래 탭 없음 (훅은 다 부른 뒤에 · 새로 추가)
+  if (admin && (path === '/start' || path.startsWith('/start/'))) return null
   return (
     // 화면 아래에 떠 있는 유리 탭 (iOS 26 느낌): 뒤 내용이 흐리게 비치고, 누른 탭 표시가 미끄러지듯 옮겨 감
     <nav aria-label="주요 메뉴" data-bottom-nav data-vv="pin" className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:hidden">

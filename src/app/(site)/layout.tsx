@@ -46,7 +46,8 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         {overdue && <ClockOutPrompt endText={overdue.endText} title={overdue.title} askedAt={overdue.askedAt} askedIso={overdue.askedIso} changeAsk={overdue.changeAsk} jobId={overdue.jobId} />}
         {children}
       </main>
-      {user && <BottomNav unread={unread} todo={todo} communityNew={cmNew} mode={user.role === 'admin' ? 'worker' : user.memberType} />}
+      {/* ✏️ 정기 개선 2026-12-28 07:35: admin 더함 — 관리자는 회사로 시작하기(/start)에서 아래 탭을 숨김 (예전: admin 없이 같은 줄 · 다른 화면은 그대로) */}
+      {user && <BottomNav unread={unread} todo={todo} communityNew={cmNew} mode={user.role === 'admin' ? 'worker' : user.memberType} admin={user.role === 'admin'} />}
       {user && <AppBadge count={unread + todo} />}
       {/* 설치한 앱에서 맨 위에서 당기면 새로 고침 */}
       {user && <PullToRefresh />}

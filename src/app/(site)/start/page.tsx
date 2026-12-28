@@ -8,7 +8,8 @@ import LogoutButton from '@/components/LogoutButton'
 // ✏️ 정기 개선 2026-12-13 07:35: 이미 관리자로 로그인했으면 '지금 맡은 회사'를 보여 주고, 같은 번호·이름을 또 만들려 하면 그 회사로 바로 가게 (새로 추가)
 import { adminCompanies } from '@/lib/session'
 import { db } from '@/lib/db'
-import { CompanyLabel } from '@/components/CompanyMark'
+// ✏️ 정기 개선 2026-12-28 07:35: CompanyLabel은 이제 칩 부품(OwnCompanyChip) 안에서 씀 (예전: import { CompanyLabel } from '@/components/CompanyMark')
+import { OwnCompanyChip } from '@/components/OwnCompanySwitch'
 
 export const metadata: Metadata = { title: '회사로 시작하기' }
 
@@ -129,10 +130,10 @@ export default async function StartPage(props: PageProps<'/start'>) {
               {own.length > 0 && (
                 <div className="flex animate-[rise_0.25s_var(--ease-spring)_both] flex-wrap items-center gap-1.5 text-sm motion-reduce:animate-none" data-start-own={own.length}>
                   <span className="shrink-0 text-xs font-semibold text-mute">지금 맡은 회사</span>
+                  {/* ✏️ 정기 개선 2026-12-28 07:35: 칩을 누르면 그 회사 관리자 화면으로 (OwnCompanyChip · 서버가 다시 확인 · 누르는 동안 도는 표시)
+                      예전: <span key={c.id} className="inline-flex min-w-0 max-w-[10rem] rounded-full border border-line bg-white py-1 pl-1 pr-2.5 font-semibold" data-start-own-chip><CompanyLabel name={c.name} markClass="size-5 rounded-full text-[10px]" /></span> (누를 수 없는 글자) */}
                   {own.slice(0, 3).map((c) => (
-                    <span key={c.id} className="inline-flex min-w-0 max-w-[10rem] rounded-full border border-line bg-white py-1 pl-1 pr-2.5 font-semibold" data-start-own-chip>
-                      <CompanyLabel name={c.name} markClass="size-5 rounded-full text-[10px]" />
-                    </span>
+                    <OwnCompanyChip key={c.id} id={c.id} name={c.name} />
                   ))}
                   {own.length > 3 && <span className="shrink-0 text-xs font-semibold text-sub">외 {own.length - 3}곳</span>}
                 </div>
