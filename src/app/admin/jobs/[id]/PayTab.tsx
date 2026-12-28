@@ -34,6 +34,7 @@ import { SwipeHint } from '@/components/SwipeHint'
 // ✏️ 정기 개선 2026-12-04 19:36: 최근 계좌를 넣거나 바꾼 사람 '새 계좌' 칩
 import AccountPeek from '@/components/AccountPeek'
 import PayLand from '@/components/PayLand' // ✏️ 정기 개선 2026-12-28 02:35 (새로 추가)
+import { isPaidAck, PAID_ACK } from '@/lib/signals' // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '✓ 받았어요' (새로 추가)
 import { newAccountDate } from '@/lib/newAccount'
 // ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행이 엇갈려 보이는 사람 '⚠ 은행 확인' 칩
 import BankCheck from '@/components/BankCheck'
@@ -64,6 +65,35 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           () => new Set<string>(),
         )
     : Promise.resolve(new Set<string>())
+  // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 근무자가 '지난 근무'에서 '✓ 받았어요'를 누른 사람 → 이름 칸 '✓ 받았대요' 칩
+  //   이 공고 · 우리 회사 문의함 · 근무자 글만 · 그 사람에게 보낸 마지막 '💸 급여 지급' 알림 뒤에 보낸 것만 (지급을 취소했다가 다시 하면 새로 받아야 함)
+  type AckMsg = { thread_user_id: string; company_id: string | null; body: string; created_at: string }
+  const ackRead = (fromAdmin: boolean, head: string) =>
+    db()
+      .from('messages')
+      .select('thread_user_id, company_id, body, created_at')
+      .eq('company_id', job.company_id)
+      .eq('job_id', job.id)
+      .eq('from_admin', fromAdmin)
+      .like('body', `${head}%`)
+      .limit(500)
+      .then(
+        (r) => ((r.data ?? []) as AckMsg[]).filter((m) => m.company_id === job.company_id && m.body.startsWith(head)),
+        () => [] as AckMsg[],
+      )
+  const paidAckP: Promise<Map<string, string>> = userIds.length
+    ? Promise.all([ackRead(true, SIGNAL.paid), ackRead(false, PAID_ACK)]).then(([sent, acks]) => {
+        const lastSent = new Map<string, string>()
+        for (const m of sent) if ((lastSent.get(m.thread_user_id) ?? '') < m.created_at) lastSent.set(m.thread_user_id, m.created_at)
+        const out = new Map<string, string>()
+        for (const m of acks) {
+          const at = lastSent.get(m.thread_user_id)
+          if (!at || m.created_at < at || !isPaidAck(m.body)) continue
+          if ((out.get(m.thread_user_id) ?? '') < m.created_at) out.set(m.thread_user_id, m.created_at)
+        }
+        return out
+      })
+    : Promise.resolve(new Map<string, string>())
   const [{ vpays, vnames }, weekly, accountAt, lastPayday, payAsked, ledger] = await Promise.all([
     // 이 행사의 외주 비용 (협력업체 대금) → 인건비와 합쳐 행사 비용 합계
     db()
@@ -126,6 +156,7 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
     // 대금 시트(거래장부) 연동: 장부 회사의 관리자 화면에만 · 이 공고에서 장부에 올린 사람 / 장부 입금확인으로 지급 완료가 된 사람
     ledgerStatusIfOn(job.company_id, job.id), // 회사 확인·기록 읽기를 함께 (속도 개선 2026-11-22)
   ])
+  const paidAcked = await paidAckP // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가)
   const wk = (a: Attendance) => ({ ...a, weekly_pay: weekly.get(a.id) ?? 0 })
   const rows = userIds
     .map((uid) => {
@@ -781,6 +812,16 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                       <Link href={`/admin/chat/${r.uid}`} className="mt-0.5 flex w-fit animate-pop items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-bold text-rose-600" data-pay-asked>
                         💬 급여 문의
                       </Link>
+                    )}
+                    {/* ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 지급 완료 뒤 근무자가 '✓ 받았어요'를 누름 → '✓ 받았대요' (언제 알렸는지는 칩에 손을 대면) · 0.25초 톡 (움직임 줄이기면 없음) · 칸 너비는 그대로 */}
+                    {r.paid && paidAcked.has(r.uid) && (
+                      <span
+                        className="mt-0.5 flex w-fit animate-pop items-center gap-0.5 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none"
+                        title={`근무자가 ${kstDateTime(paidAcked.get(r.uid)!)}에 '급여 잘 받았어요'라고 알렸어요`}
+                        data-pay-acked
+                      >
+                        ✓ 받았대요
+                      </span>
                     )}
                     {/* 대금 시트: 장부에 올라간 사람 · 장부에서 입금확인해 지급 완료가 된 사람 */}
                     {ledger && (ledger.exported.has(r.uid) || (r.paid && ledger.paid.has(r.uid))) && (

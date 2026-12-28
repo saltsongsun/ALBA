@@ -23,6 +23,13 @@ export const ASK_PAYLATE = '정산일이 지났는데 급여가 아직 안 들�
  */
 export const ASK_PAYWAIT = '급여가 아직 안 들어왔어요. 언제쯤 들어올까요?'
 /**
+ * ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 근무자 '지난 근무'에서 '💸 급여 지급' 알림을 받은 공고에 '✓ 받았어요'를 누르면 그 회사 문의함에 남는 글의 첫 줄
+ * (알리기만 · 답장 필요 없음 · 관리자 정산 탭 '✓ 받음 확인' 칩이 이 글을 읽음 · '💸 급여 지급'으로 시작하지 않게 — 지급 알림을 찾는 곳들과 섞이지 않게)
+ */
+export const PAID_ACK = '💸 급여 받음'
+/** ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 위 '급여 받았어요' 글인지 */
+export const isPaidAck = (body: string) => body.startsWith(PAID_ACK)
+/**
  * 근무자 명세서·확인서에서 '종료 기록이 없는 날'(그날은 계산에서 빠짐) → 그 공고 회사 담당자에게 (뒤에 날짜가 붙음 · 문의함 '종료 기록' 표시)
  * 정기 개선 2026-11-22 23:35
  */
@@ -203,6 +210,7 @@ export function needsReply(body: string): boolean {
     head.startsWith(SIGNAL.coming) ||
     head.startsWith(SIGNAL.accountDone) ||
     head.startsWith(SIGNAL.accountChanged) || // ✏️ 정기 개선 2026-12-04 22:36: 계좌 변경 알림도 답장할 일 아님
+    isPaidAck(head) || // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '급여 받았어요'도 답장할 일 아님 (한 줄 새로 추가)
     head.startsWith('⚠️') ||
     head.startsWith('🕒 근무 종료 늦게 입력')
   )
@@ -222,6 +230,7 @@ export function askTag(body: string): { label: string; urgent: boolean } | null 
   if (head.startsWith(ASK_PAYDUE)) return { label: '대금 문의', urgent: false }
   // ✏️ 정기 개선 2026-12-28 02:35: isPayLateAsk → isPayAsk (근무자 '급여가 아직 안 들어왔어요…'도 '급여 문의' · 예전: if (isPayLateAsk(head)) …)
   if (isPayAsk(head)) return { label: '급여 문의', urgent: true }
+  if (isPaidAck(head)) return { label: '급여 받음', urgent: false } // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '✓ 받았어요' — 문의함 목록에서 알림인 줄 바로 알게 (한 줄 새로 추가)
   return null
 }
 

@@ -23,6 +23,7 @@ import { requireAdmin } from '@/lib/session'
 import { workerInCompany } from '@/lib/company'
 // ✏️ 정기 개선 2026-12-28 02:35: isPayAsk 더함 (아래 사과 답장 제안) · 더는 안 쓰는 ASK_PAYLATE는 뺌 (예전: …ASK_PAYDUE, ASK_PAYLATE, invoiceTag…)
 import { ASK_CONFIRM, ASK_INVOICE, ASK_MISSED, ASK_PAYDUE, invoiceTag, isDocsAsk, isNoEndAsk, isPayAsk, isRequestAnswer, parsePayday, SIGNAL } from '@/lib/signals'
+import { isPaidAck } from '@/lib/signals' // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '💸 급여 받음' (새로 추가)
 import { markInvoice, markVendorPaid } from '@/app/actions/vendor'
 import { agreedShiftFor } from '@/lib/shift'
 import { won } from '@/lib/format'
@@ -54,6 +55,8 @@ function repliesFor(last: ChatMessage | undefined): string[] {
   if (head.startsWith('⚠️ 근무일 취소') || head.startsWith('⚠️ 확정 취소')) return ['알려 줘서 고마워요. 다음에 또 함께해요.', '혹시 일정이 되면 다시 알려 주세요.']
   if (head.startsWith('⚠️ 근무시간')) return ['알겠어요. 원래 시간에 마쳐 주세요.', '괜찮아요. 일정은 따로 상의해요.']
   if (head.startsWith('🕒 근무 종료 늦게 입력')) return ['확인했어요. 다음엔 근무 종료를 꼭 눌러 주세요.']
+  // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 근무자가 '지난 근무'에서 '✓ 받았어요'를 누름 → 고맙다는 답장만 제안 (돈 이야기로 보지 않음)
+  if (isPaidAck(head)) return ['확인해 줘서 고마워요. 다음에도 함께해요!']
   if (head.startsWith(ASK_MISSED.slice(0, 20))) return ['출근 기록을 넣었어요. 확인해 주세요.', '몇 시에 도착했는지 알려 주세요.']
   // 명세서·확인서에서 '근무 종료 기록이 빠진 날이 있어요' (정기 개선 2026-11-22 23:35)
   if (isNoEndAsk(head)) return ['종료 기록을 넣었어요. 명세서를 다시 확인해 주세요.', '그날 몇 시에 끝났는지 알려 주세요.']
@@ -196,7 +199,8 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
   // 그 요청(정정·출근 확인)을 이미 버튼으로 처리했으면 그 요청에 맞춘 답장('확인해 보고 다시 알려 드릴게요' 등)은 권하지 않음
   const askOpen = lastAsk && !messages.some((m) => m.from_admin && isRequestAnswer(m) && m.created_at > lastAsk.created_at) ? lastAsk : undefined
   let payReply: string | null = null
-  if (lastAsk && /정산|입금|급여|월급|돈|지급|언제 들어/.test(lastAsk.body)) {
+  // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '💸 급여 받음'(받았다고 알림)은 '급여' 글자가 있어도 정산 답장을 제안하지 않음 (예전: !isPaidAck 조건 없음)
+  if (lastAsk && !isPaidAck(lastAsk.body) && /정산|입금|급여|월급|돈|지급|언제 들어/.test(lastAsk.body)) {
     const { data: worked } = await db()
       .from('attendance')
       .select('job_id, work_date, paid, job:jobs(title, pay_day, end_date)')
@@ -614,7 +618,8 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
         .sort((a, b) => Number(!!b.late) - Number(!!a.late) || a.first.localeCompare(b.first))
       const top = owedJobs[0]
       // 근무자가 돈 이야기를 물어보고 아직 답하지 않았으면(대화 맨 끝이 근무자 글) 줄을 노랗게 — 답장 전에 정산부터 보게
-      const asked = !!askOpen && messages.at(-1)?.from_admin === false && /정산|입금|급여|월급|돈|지급|언제 들어/.test(askOpen.body)
+      // ✏️ 정기 개선 2026-12-28 04:35: '💸 급여 받음'(받았다고 알림)은 물어본 것이 아니라 노랗게 하지 않음 (예전: !isPaidAck 조건 없음)
+      const asked = !!askOpen && messages.at(-1)?.from_admin === false && !isPaidAck(askOpen.body) && /정산|입금|급여|월급|돈|지급|언제 들어/.test(askOpen.body)
       if (top) payLine = { jobId: top.j.id, title: top.j.title, days: top.days, more: owedJobs.length - 1, late: top.late, asked }
     }
   }

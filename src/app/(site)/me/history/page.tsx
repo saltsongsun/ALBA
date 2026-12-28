@@ -13,6 +13,9 @@ import type { Attendance, Job, SignedDoc } from '@/lib/types'
 import { canOpenJobDocs, docInquiryHref } from '@/lib/doc-access'
 import { canWrite, myReviewedJobs } from '@/lib/community'
 import { workerPaydays } from '@/lib/worker-payday'
+import { workerPaidAcks } from '@/lib/paidAck' // ✏️ 정기 개선 2026-12-28 04:35: '💸 급여 지급' 알림 받은 공고 · '받았어요' 보냈는지 (새로 추가)
+import { ackPaid } from '@/app/actions/worker' // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가)
+import { SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가)
 import { payDays } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 17:35: 정산일 안내 전 근무 '이 회사는 보통 근무 n일 뒤 입금해요' (새로 추가)
 import PaydayLine from '@/components/PaydayLine'
 import { FIX_DAYS, parseFix, pendingFix } from '@/lib/signals'
@@ -82,7 +85,10 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
     )
   // 공고별 정산일 (담당자가 알린 날 · 없으면 공고 지급일로) · 정산일 지나 물어봤는지 — 내 근무 홈과 같은 계산
   const pdP = workerPaydays(user.id)
+  // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 공고별 마지막 '💸 급여 지급' 알림과 그 뒤 '받았어요' (내 대화만 · 못 읽어도 화면은 그대로)
+  const paidAcksP = workerPaidAcks(user.id).catch(() => new Map<string, import('@/lib/paidAck').PaidAck>())
   const pd = await pdP
+  const paidAcks = await paidAcksP // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가)
   // 이날 보낸 정정 요청 중 담당자가 아직 답하지 않은 것 (공고 · 근무 날)
   const fixMsgs = await fixMsgsP
   const fixSentOf = (jobId: string, date: string) => {
@@ -719,6 +725,56 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                         <span aria-hidden className="font-semibold text-amber-600">›</span>
                       </Link>
                     )}
+                    {/* ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 담당자가 '💸 급여 지급'을 알린 공고 → '들어왔나요?' 한 줄 + [✓ 받았어요] / [아직 안 들어왔어요]
+                        (예전: 지급완료 배지만 있고, 받았는지 알릴 곳이 없어 담당자는 들어갔는지 몰랐음)
+                        · 모든 날이 지급 완료 · 그 공고 회사가 보낸 알림일 때만 (다른 회사 알림은 안 씀) · 받았다고 알린 뒤엔 하루 동안 '✓ 받았다고 알렸어요'만 작게
+                        · 줄 0.25초 떠오름 · 버튼 누르면 살짝 눌림 0.15초 · 알린 줄 체크 그려짐 (움직임 줄이기면 모두 없음) · 위 금액·배지는 그대로 */}
+                    {(() => {
+                      const pa = paid ? paidAcks.get(job.id) : undefined
+                      if (!pa || !job.company_id || pa.companyId !== job.company_id) return null
+                      if (pa.ackAt) {
+                        if (Date.now() - new Date(pa.ackAt).getTime() > 86_400_000) return null
+                        return (
+                          <p className="flex animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 text-xs font-semibold text-emerald-700 motion-reduce:animate-none" data-paid-acked={job.id}>
+                            <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                              <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} className="check-draw" />
+                            </svg>
+                            받았다고 담당자에게 알렸어요
+                            <span className="font-normal text-emerald-600">{' '}· {kstDate(pa.ackAt) === today ? kstTime(pa.ackAt) : fmtDate(kstDate(pa.ackAt))}</span>
+                          </p>
+                        )
+                      }
+                      const pdate = kstDate(pa.paidAt)
+                      const yday = kstDate(new Date(Date.now() - 86_400_000))
+                      const [, pm, pdd] = pdate.split('-').map(Number)
+                      const when = pdate === today ? '오늘' : pdate === yday ? '어제' : `${pm}/${pdd}`
+                      return (
+                        <div className="animate-rise space-y-2 rounded-xl bg-emerald-50/70 p-2.5 ring-1 ring-emerald-200 [animation-duration:250ms] motion-reduce:animate-none" data-paid-ask={job.id}>
+                          <p className="text-sm font-bold text-emerald-900">
+                            💸 {when} 급여를 보냈대요 <span className="font-semibold text-emerald-700">· 들어왔나요?</span>
+                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <form action={ackPaid.bind(null, job.id)}>
+                              <SubmitButton
+                                className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-emerald-600 text-sm font-bold whitespace-nowrap text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-70 motion-reduce:transition-none"
+                                pendingText="알리는 중…"
+                                track="지난 근무 · 급여 받았어요"
+                              >
+                                ✓ 받았어요
+                              </SubmitButton>
+                            </form>
+                            <Link
+                              href={`/me/chat?job=${job.id}&ask=paywait`}
+                              data-track="지난 근무 · 급여 아직 안 들어옴"
+                              className="flex h-10 items-center justify-center rounded-lg bg-white text-sm font-bold whitespace-nowrap text-emerald-800 ring-1 ring-emerald-200 transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none"
+                              data-paid-notyet
+                            >
+                              아직 안 들어왔어요
+                            </Link>
+                          </div>
+                        </div>
+                      )
+                    })()}
                     {/* 날짜별 기록: 접어 둠 (며칠·몇 시간이 어떻게 나왔는지 눌러서 확인) */}
                     <details className="group border-t border-line pt-2" data-history-days>
                       <summary className="tap cursor-pointer text-xs font-semibold text-sub">

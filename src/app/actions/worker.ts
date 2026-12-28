@@ -37,6 +37,7 @@ import { approvedClashes, attendanceClashes, clashText } from '@/lib/busy' // �
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { cleanRole, joinApplyMessage, roleOf } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 지원할 때 다른 역할·제안
 import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187)
+import { isPaidAck, PAID_ACK } from '@/lib/signals' // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '급여 받았어요' (새로 추가)
 
 function back(path: string, msg: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`)
@@ -1463,4 +1464,42 @@ export async function saveProInfo(_: FormState, form: FormData): Promise<FormSta
   revalidatePath('/me/profile')
   revalidatePath('/pro')
   return { ok: '저장했어요.' }
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 근무자 '지난 근무' → '✓ 받았어요' (담당자가 '💸 급여 지급'을 알린 공고)
+ * - 내 근무 중 지급 완료된 기록이 있는 공고만 · 그 공고 회사가 내 문의함에 보낸 지급 알림이 있을 때만
+ * - 그 알림 뒤에 이미 보냈으면 또 보내지 않음 (여러 번 눌러도 한 번)
+ * - 그 공고 회사 문의함에만 남김 (다른 회사에는 안 감) · 담당자 휴대폰 알림은 보내지 않음 (답장할 일이 아니라서)
+ */
+export async function ackPaid(jobId: string) {
+  const user = await requireUser()
+  if (!isUuid(jobId)) return
+  const { data: job } = await db().from('jobs').select('id, title, company_id').eq('id', jobId).maybeSingle()
+  const j = job as { id: string; title: string; company_id: string | null } | null
+  if (!j || j.id !== jobId || !j.company_id) return
+  // 내 근무 · 지급 완료된 기록이 있어야 (한 번 더 확인: 그 공고 · 나 · 지급 완료)
+  const { data: rows } = await db().from('attendance').select('job_id, user_id, paid').eq('job_id', jobId).eq('user_id', user.id).eq('paid', true).limit(5)
+  if (!((rows ?? []) as { job_id: string; user_id: string; paid: boolean }[]).some((r) => r.job_id === jobId && r.user_id === user.id && r.paid)) return
+  // 그 회사가 보낸 마지막 지급 알림 · 그 뒤 내가 보낸 '받았어요'
+  const { data: msgs } = await db()
+    .from('messages')
+    .select('job_id, company_id, from_admin, body, created_at')
+    .eq('thread_user_id', user.id)
+    .eq('job_id', jobId)
+    .order('created_at', { ascending: false })
+    .limit(200)
+  const mine = ((msgs ?? []) as { job_id: string | null; company_id: string | null; from_admin: boolean; body: string; created_at: string }[]).filter(
+    (m) => m.job_id === jobId && m.company_id === j.company_id,
+  )
+  const paid = mine.filter((m) => m.from_admin && m.body.startsWith(SIGNAL.paid)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  if (!paid) return
+  if (!mine.some((m) => !m.from_admin && isPaidAck(m.body) && m.created_at >= paid.created_at)) {
+    must(
+      await db()
+        .from('messages')
+        .insert({ thread_user_id: user.id, sender_id: user.id, from_admin: false, company_id: j.company_id, job_id: jobId, body: `${PAID_ACK}\n${j.title} 급여 잘 받았어요. 감사합니다.` }),
+    )
+  }
+  revalidatePath('/me/history')
 }
