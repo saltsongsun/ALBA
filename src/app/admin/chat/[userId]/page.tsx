@@ -21,7 +21,8 @@ import { db, must } from '@/lib/db'
 import { chatDoneKeys } from '@/lib/chatDone' // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
 import { requireAdmin } from '@/lib/session'
 import { workerInCompany } from '@/lib/company'
-import { ASK_CONFIRM, ASK_INVOICE, ASK_MISSED, ASK_PAYDUE, ASK_PAYLATE, invoiceTag, isDocsAsk, isNoEndAsk, isRequestAnswer, parsePayday, SIGNAL } from '@/lib/signals'
+// ✏️ 정기 개선 2026-12-28 02:35: isPayAsk 더함 (아래 사과 답장 제안) · 더는 안 쓰는 ASK_PAYLATE는 뺌 (예전: …ASK_PAYDUE, ASK_PAYLATE, invoiceTag…)
+import { ASK_CONFIRM, ASK_INVOICE, ASK_MISSED, ASK_PAYDUE, invoiceTag, isDocsAsk, isNoEndAsk, isPayAsk, isRequestAnswer, parsePayday, SIGNAL } from '@/lib/signals'
 import { markInvoice, markVendorPaid } from '@/app/actions/vendor'
 import { agreedShiftFor } from '@/lib/shift'
 import { won } from '@/lib/format'
@@ -220,7 +221,8 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
         ? '급여는 지급했어요. 통장을 확인해 주세요.'
         : acctChanged
           ? `새 계좌 확인했어요. ${label ? `${label}에 ` : ''}새 계좌로 보내 드릴게요.`
-          : lastAsk.body.startsWith(ASK_PAYLATE.slice(0, 12))
+          : // ✏️ 정기 개선 2026-12-28 02:35: 근무자 '급여가 아직 안 들어왔어요…'(평소보다 늦어요 · 물어보기)도 같은 사과 답장 (isPayAsk · 예전: lastAsk.body.startsWith(ASK_PAYLATE.slice(0, 12)) 만)
+            isPayAsk(lastAsk.body)
             ? '늦어져서 죄송해요. 바로 확인해서 입금해 드릴게요.'
             : label
               ? `정산 예정일은 ${label}이에요.`

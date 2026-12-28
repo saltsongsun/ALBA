@@ -1103,6 +1103,18 @@ html[data-text='lg'] [data-lg-wrap-row] {
     background-color: rgb(254 243 199);
   }
 }
+/* ✏️ 정기 개선 2026-12-28 02:35: 출석 체크 탭 '🔒 지급 완료 · 정산 탭 ›'에서 온 사람의 '지급완료' 버튼 — 그 칸으로 밀린 뒤 테두리가 한 번 퍼짐
+   (0.3초 · components/PayLand.tsx) · 움직임 줄이기면 퍼지지 않고 노란 테두리만 잠깐 — 새로 추가 */
+[data-pay-land] {
+  animation: flash-ring 0.3s ease-out 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-pay-land] {
+    animation: none;
+    outline: 3px solid rgb(251 191 36);
+    outline-offset: 2px;
+  }
+}
 @keyframes acc-flash {
   0% {
     background-color: var(--acc-flash);

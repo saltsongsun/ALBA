@@ -37,6 +37,12 @@ export const isNoEndAsk = (body: string) => body.startsWith(ASK_NOEND.slice(0, 1
 /** 근무자의 '정산일 지남' 급여 문의인지 (앞부분만 보고 · 뒤에 말을 덧붙여도) */
 export const isPayLateAsk = (body: string) => body.startsWith(ASK_PAYLATE.slice(0, 12))
 /**
+ * ✏️ 정기 개선 2026-12-28 02:35 (새로 추가): 관리자 쪽에서 '급여 문의'로 볼 글 — 위 '정산일 지남' 문의 + 근무자 '평소보다 n일 늦어요 · 물어보기'(ASK_PAYWAIT)
+ * (예전: 관리자 문의함·정산 탭·답장 제안은 '정산일 지남' 문의만 알아봄 → '급여가 아직 안 들어왔어요…'는 일반 문의로 보임)
+ * isPayLateAsk는 예전 뜻 그대로 둠 (근무자 '✓ 물어봄' 등은 따로 셈)
+ */
+export const isPayAsk = (body: string) => isPayLateAsk(body) || body.startsWith(ASK_PAYWAIT.slice(0, 12))
+/**
  * 급여 문의 뒤에 그 공고 급여를 '💸 급여 지급'으로 알렸으면 답한 것으로 — 지급하고 나서도 문의함·홈 '답장 전'에 남지 않게.
  * 문의한 공고를 모르면(공고 없이 보낸 글) 어느 공고 지급이든
  */
@@ -44,7 +50,8 @@ export function paidAfterAsk(
   ask: { from_admin: boolean; body: string; created_at: string; job_id?: string | null },
   msgs: readonly { from_admin: boolean; body: string; created_at: string; job_id?: string | null }[],
 ): boolean {
-  if (ask.from_admin || !isPayLateAsk(ask.body)) return false
+  // ✏️ 정기 개선 2026-12-28 02:35: isPayLateAsk → isPayAsk ('급여가 아직 안 들어왔어요…' 문의도 지급 알림 뒤엔 답한 것으로 · 예전: if (ask.from_admin || !isPayLateAsk(ask.body)) return false)
+  if (ask.from_admin || !isPayAsk(ask.body)) return false
   return msgs.some((m) => m.from_admin && m.body.startsWith(SIGNAL.paid) && m.created_at > ask.created_at && (!ask.job_id || !m.job_id || m.job_id === ask.job_id))
 }
 /** 위 문구 뒤에 붙는 대금 표시 ('개막식 음향 · 1,500,000원') */
@@ -213,7 +220,8 @@ export function askTag(body: string): { label: string; urgent: boolean } | null 
   if (isDocsAsk(head)) return { label: '서류 요청', urgent: false }
   if (head.startsWith(ASK_INVOICE)) return { label: '계산서', urgent: false }
   if (head.startsWith(ASK_PAYDUE)) return { label: '대금 문의', urgent: false }
-  if (isPayLateAsk(head)) return { label: '급여 문의', urgent: true }
+  // ✏️ 정기 개선 2026-12-28 02:35: isPayLateAsk → isPayAsk (근무자 '급여가 아직 안 들어왔어요…'도 '급여 문의' · 예전: if (isPayLateAsk(head)) …)
+  if (isPayAsk(head)) return { label: '급여 문의', urgent: true }
   return null
 }
 

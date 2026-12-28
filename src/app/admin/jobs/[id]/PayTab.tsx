@@ -14,7 +14,7 @@ import { OT_ASK_MIN } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (�
 import { fmtDate, kstAt, kstDate, kstDateTime, minutesText } from '@/lib/time'
 import { kstTime } from '@/lib/time' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1) (새로 추가)
 import { paydayDate, paydayGuess } from '@/lib/payday'
-import { ASK_PAYLATE, isPayLateAsk, parsePayday, SIGNAL } from '@/lib/signals'
+import { ASK_PAYLATE, ASK_PAYWAIT, isPayAsk, parsePayday, SIGNAL } from '@/lib/signals' // ✏️ 정기 개선 2026-12-28 02:35: ASK_PAYWAIT·isPayAsk (예전: ASK_PAYLATE, isPayLateAsk, parsePayday, SIGNAL)
 import type { Attendance, Job, VendorPayment } from '@/lib/types'
 import { db } from '@/lib/db'
 import { payState } from '@/lib/vendors'
@@ -33,6 +33,7 @@ import { ledgerStatusIfOn } from '@/lib/ledger'
 import { SwipeHint } from '@/components/SwipeHint'
 // ✏️ 정기 개선 2026-12-04 19:36: 최근 계좌를 넣거나 바꾼 사람 '새 계좌' 칩
 import AccountPeek from '@/components/AccountPeek'
+import PayLand from '@/components/PayLand' // ✏️ 정기 개선 2026-12-28 02:35 (새로 추가)
 import { newAccountDate } from '@/lib/newAccount'
 // ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행이 엇갈려 보이는 사람 '⚠ 은행 확인' 칩
 import BankCheck from '@/components/BankCheck'
@@ -43,7 +44,8 @@ import { EMERGENCY_MEMO } from '@/lib/emergency' // ✏️ 정기 개선 2026-12
 import SitTile, { SIT_RANK, SIT_WRAP, type SitTone } from '@/components/SitTile' // ✏️ 사용자 요청 2026-12-22: 정산 탭 위쪽 상황 버튼 (새로 추가)
 
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
-export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string }) {
+// ✏️ 정기 개선 2026-12-28 02:35: unpay 추가 (출석 체크 탭 '🔒 지급 완료 · 정산 탭 ›'에서 온 사람 · 그 사람 '지급완료' 버튼으로 데려가고, 미지급으로 바꾸면 '기록 고치러 가기' · 예전: peekUser 까지)
+export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser, unpay }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string; unpay?: { uid: string; date?: string } }) {
   const userIds = [...new Set(atts.map((a) => a.user_id))]
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전: 외주 비용 → 업체 이름 → 주휴 → 계좌 요청 → 정산일 안내를 차례로)
   const noAccountIds = userIds.filter((uid) => !users.get(uid)?.bank_account_enc)
@@ -99,19 +101,26 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
           })
       : Promise.resolve(null),
     // 근무자가 '지난 근무'에서 보낸 급여 문의 (정산일이 지났는데 안 들어왔어요) — 이 공고 · 우리 회사 문의함에서만
+    // ✏️ 정기 개선 2026-12-28 02:35: 근무자 '급여가 아직 안 들어왔어요…'(평소보다 늦어요 · 물어보기 · ASK_PAYWAIT)도 같은 '💬 급여 문의' 칩
+    //   앞부분 두 가지를 따로 찾아 합침 (회사·공고·근무자 글 조건은 그대로 · isPayAsk로 한 번 더 확인)
+    //   예전: .like('body', `${ASK_PAYLATE.slice(0, 12)}%`) 한 번 + .filter((m) => isPayLateAsk(m.body))
     userIds.length
-      ? db()
-          .from('messages')
-          .select('thread_user_id, body')
-          .eq('company_id', job.company_id)
-          .eq('job_id', job.id)
-          .eq('from_admin', false)
-          .like('body', `${ASK_PAYLATE.slice(0, 12)}%`)
-          .limit(500)
-          .then(
-            (r) => new Set(((r.data ?? []) as { thread_user_id: string; body: string }[]).filter((m) => isPayLateAsk(m.body)).map((m) => m.thread_user_id)),
-            () => new Set<string>(),
-          )
+      ? Promise.all(
+          [ASK_PAYLATE, ASK_PAYWAIT].map((head) =>
+            db()
+              .from('messages')
+              .select('thread_user_id, body')
+              .eq('company_id', job.company_id)
+              .eq('job_id', job.id)
+              .eq('from_admin', false)
+              .like('body', `${head.slice(0, 12)}%`)
+              .limit(500)
+              .then(
+                (r) => (r.data ?? []) as { thread_user_id: string; body: string }[],
+                () => [] as { thread_user_id: string; body: string }[],
+              ),
+          ),
+        ).then((lists) => new Set(lists.flat().filter((m) => isPayAsk(m.body)).map((m) => m.thread_user_id)))
       : Promise.resolve(new Set<string>()),
     // 대금 시트(거래장부) 연동: 장부 회사의 관리자 화면에만 · 이 공고에서 장부에 올린 사람 / 장부 입금확인으로 지급 완료가 된 사람
     ledgerStatusIfOn(job.company_id, job.id), // 회사 확인·기록 읽기를 함께 (속도 개선 2026-11-22)
@@ -143,6 +152,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
   // 마지막 '계좌 등록 요청' 앱 알림 때 (같은 알림을 금방 또 보내지 않게) — 이 공고 · 우리 회사 문의함에서만
   const accountAgo = noAccount.length ? nudgeAgo(accountAt) : null
   const unpaid = rows.filter((r) => r.done > 0 && !r.paid)
+  // ✏️ 정기 개선 2026-12-28 02:35 (새로 추가): 출석 체크 탭에서 온 그 사람·그날 기록 (그날 기록이 정말 미지급이 됐을 때만 '기록 고치러 가기' · 일부만 지급된 사람은 안내 없음)
+  const unpayDay = unpay?.date ? atts.find((a) => a.user_id === unpay.uid && a.work_date === unpay.date && a.clock_out) : undefined
   // 계약 종료 시각 이후 기록이 있는데 아직 서로 확인이 안 끝난 근무 (금액에서 빠져 있음)
   const otWaiting = atts.filter((a) => a.clock_out && calcDay(job, a).otOpen).length
   // 오늘 아직 근무 중(퇴근 전)은 따로: 고칠 일이 아니라 퇴근하면 금액에 들어감
@@ -840,6 +851,21 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                         </SubmitButton>
                       )}
                     </form>
+                    {/* ✏️ 정기 개선 2026-12-28 02:35: 출석 체크 탭 '🔒 지급 완료 · 정산 탭 ›'에서 온 사람만 —
+                        지급 완료면 '↑ 눌러서 미지급으로' (그 줄·칸으로 데려감 + 버튼 테두리 한 번) / 미지급으로 바꿨으면 '기록 고치러 가기 ›' (그날 그 사람 기록 칸 · 저장하면 정산 탭으로)
+                        다른 사람 줄·평소 정산 탭은 예전 그대로 */}
+                    {unpay?.uid === r.uid &&
+                      (r.paid ? (
+                        <PayLand />
+                      ) : unpayDay && !unpayDay.paid ? (
+                        <Link
+                          href={`/admin/jobs/${job.id}?tab=att&date=${unpay.date}&fix=${r.uid}&from=pay#att-${r.uid}`}
+                          className="mt-1 flex w-fit animate-pop items-center gap-0.5 whitespace-nowrap rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none"
+                          data-pay-unpaid-back
+                        >
+                          기록 고치러 가기 ›
+                        </Link>
+                      ) : null)}
                   </td>
                   <td className="whitespace-nowrap">
                     <Link href={`/print/payslip/${job.id}/${r.uid}`} className="text-xs font-semibold text-brand-600">

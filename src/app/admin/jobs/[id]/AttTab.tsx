@@ -1893,7 +1893,9 @@ export default async function AttTab({
                         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-gray-50 px-3 py-2.5 text-sm" data-att-paid-lock>
                           <span className="font-semibold text-ink">🔒 지급 완료된 기록이에요</span>
                           <span className="min-w-0 break-keep text-xs text-mute">고치려면 정산 탭에서 미지급으로 먼저 바꿔 주세요</span>
-                          <Link href={`/admin/jobs/${job.id}?tab=pay`} className="ml-auto shrink-0 text-xs font-semibold text-brand-600">
+                          {/* ✏️ 정기 개선 2026-12-28 02:35: 정산 탭의 이 사람 '지급완료' 버튼으로 바로 (unpay=사람 · date=이 기록 날 → 미지급으로 바꾸면 '기록 고치러 가기')
+                              예전: href={`/admin/jobs/${job.id}?tab=pay`} (정산 탭 맨 위 · 긴 표에서 사람을 찾아야 했음) */}
+                          <Link href={`/admin/jobs/${job.id}?tab=pay&unpay=${uid}&date=${a.work_date}`} className="ml-auto shrink-0 text-xs font-semibold text-brand-600">
                             정산 탭 ›
                           </Link>
                         </div>
