@@ -416,6 +416,28 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
               모두 지급했어요
             </p>
           )}
+          {/* ✏️ 정기 개선 2026-12-28 05:35 (새로 추가): 지급한 사람 중 '✓ 받았어요'를 누른 사람 수 (아래 이름 칸 '✓ 받았대요' 칩을 하나씩 세지 않아도 되게)
+              · 한 명이라도 알렸을 때만 · 모두 알리면 초록 '지급한 n명 모두 받았대요' · 숫자 0.25초 톡 (움직임 줄이기면 없음) · 위 숫자·막대는 그대로 */}
+          {(() => {
+            const ackN = payable.filter((r) => r.paid && paidAcked.has(r.uid)).length
+            if (!ackN || !paidN) return null
+            const all = ackN >= paidN
+            return (
+              <p className={`text-center text-xs ${all ? 'animate-[pop_0.25s_var(--ease-spring)_both] font-semibold text-emerald-700 motion-reduce:animate-none' : 'text-sub'}`} data-paid-ack-sum={`${ackN}/${paidN}`}>
+                {all ? (
+                  <>💬 지급한 {paidN}명 모두 받았대요</>
+                ) : (
+                  <>
+                    💬 지급한 {paidN}명 중{' '}
+                    <b key={ackN} className="inline-block animate-[pop_0.25s_var(--ease-spring)_both] font-bold text-emerald-700 tabular-nums motion-reduce:animate-none">
+                      {ackN}명이
+                    </b>{' '}
+                    받았대요
+                  </>
+                )}
+              </p>
+            )
+          })()}
           {/* 주휴수당이 붙은 사람 (같은 회사 여러 공고를 합쳐 주마다 확인 → 그 주 마지막 근무일 정산에 들어감) */}
           {(() => {
             const wp = rows.filter((r) => r.s.weeklyPay > 0)

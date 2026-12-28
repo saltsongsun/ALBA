@@ -16,6 +16,9 @@ import { getJob, getSettings, platformCompanyId, SUPPORT_NAME } from '@/lib/data
 import ReadSync from '@/components/ReadSync'
 import { db, must } from '@/lib/db'
 import { chatDoneKeys } from '@/lib/chatDone' // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
+import { companyPaidAsk } from '@/lib/paidAck' // ✏️ 정기 개선 2026-12-28 05:35: 대화방 '💸 급여를 보냈대요 · 들어왔나요?' 카드 (새로 추가)
+import { ackPaid } from '@/app/actions/worker' // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
+import { SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
 import { requireUser } from '@/lib/session'
 import { roomEnded, workerRooms, type RoomJob, type RoomLast } from '@/lib/room'
 import { isDate, isUuid } from '@/lib/validate'
@@ -261,6 +264,10 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
   const chatDoneP = companyId
     ? chatDoneKeys(user.id, companyId, messages.filter((m) => m.from_admin).flatMap((m) => [...m.body.matchAll(/::b:([a-z-]+)::/g)].map((x) => x[1]))).catch(() => undefined)
     : Promise.resolve(undefined)
+  // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가): 이 회사가 '💸 급여 지급'을 알린 공고 중 아직 '받았어요'를 안 보낸 것 ('지난 근무'와 같은 기준)
+  //   이 회사 대화방에서만 · 고객센터·전문가·외주 업체 대화엔 없음 · '아직 안 들어왔어요'로 들어온 화면(?ask=paywait)엔 안 보임
+  const paidAskP =
+    companyId && !support(companyId) && !isPro(user.memberType) && !askPayWait ? companyPaidAsk(user.id, companyId).catch(() => null) : Promise.resolve(null)
   // 오늘 이 회사에서: 근무 중 · 마침 · 아직 (빠른 답장을 지금 상황에 맞게) — 이 회사 기록만
   const todayAtts =
     companyId && !support(companyId)
@@ -383,6 +390,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
       ? `${ASK_PAYDUE} ${invoiceTag(askPay.title, won(askPay.amount))} (지급 예정 ${fmtDate(askPay.due_date)})`
       : null
   const chatDone = await chatDoneP // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
+  const paidAsk = await paidAskP // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
 
   return (
     <div className="space-y-4">
@@ -471,6 +479,23 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
         />
       )}
 
+      {/* ✏️ 정기 개선 2026-12-28 05:35 (새로 추가): 담당자가 '💸 급여 지급'을 보낸 공고 → 대화 맨 아래에 '들어왔나요?' + [✓ 받았어요] / [아직 안 들어왔어요]
+          (예전: 대화방에선 지급 알림 말풍선만 보이고, 받았다고 알리려면 '지난 근무'로 가야 했음)
+          · 이 회사 공고 · 모든 날 지급 완료 · 같은 회사에 더 있으면 '외 n건 ›'(지난 근무로) · 누르면 그 자리에 '✓ 알렸어요'(10분)
+          · 0.25초 떠오름 · 버튼 눌림 0.15초 · 체크 그려짐 (움직임 줄이기면 모두 없음) */}
+      {paidAsk?.ask && <PaidAskCard ask={paidAsk.ask} more={paidAsk.more} companyId={companyId!} />}
+      {!paidAsk?.ask && paidAsk?.acked && (
+        <p
+          className="-mt-1 flex animate-[pop_0.25s_var(--ease-spring)_both] items-center justify-center gap-1 text-xs font-semibold text-emerald-700 motion-reduce:animate-none"
+          data-chat-paid-acked={paidAsk.acked.jobId}
+        >
+          <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} className="check-draw" />
+          </svg>
+          받았다고 담당자에게 알렸어요
+        </p>
+      )}
+
       {/* 휴대폰은 아래 탭 위에, 넓은 화면은 화면 아래에 붙어 있음 */}
       <div data-vv="end" className="sticky bottom-[calc(var(--tabbar-space)+6px-var(--vv,0px))] z-10 pt-2 sm:bottom-4">
         <ChatComposer
@@ -497,6 +522,53 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
 }
 
 type Thread = { company_id: string; from_admin: boolean; read_at: string | null; created_at: string; body: string }
+
+/** ✏️ 정기 개선 2026-12-28 05:35 (새로 추가): 대화방 '💸 급여를 보냈대요 · 들어왔나요?' 카드
+ *  '지난 근무'의 같은 줄과 같은 버튼 (ackPaid · ?ask=paywait) · 공고 이름 한 줄 (길면 … ) · 같은 회사에 더 있으면 '외 n건 ›' */
+function PaidAskCard({ ask, more, companyId }: { ask: { jobId: string; title: string; paidAt: string }; more: number; companyId: string }) {
+  const today = kstDate()
+  const pdate = kstDate(ask.paidAt)
+  const yday = kstDate(new Date(Date.now() - 86_400_000))
+  const when = pdate === today ? '오늘' : pdate === yday ? '어제' : fmtDate(pdate).replace(/\(.\)$/, '')
+  return (
+    <div className="animate-rise space-y-2 rounded-2xl bg-emerald-50/70 p-3 ring-1 ring-emerald-200 [animation-duration:250ms] motion-reduce:animate-none" data-chat-paid-ask={ask.jobId}>
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-emerald-900">
+          💸 {when} 급여를 보냈대요 <span className="font-semibold text-emerald-700">· 들어왔나요?</span>
+        </p>
+        <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-emerald-800/80">
+          <span className="min-w-0 truncate" data-chat-paid-title>
+            {ask.title}
+          </span>
+          {more > 0 && (
+            <Link href={`/me/history?co=${companyId}`} className="tap shrink-0 font-semibold whitespace-nowrap text-emerald-700" data-chat-paid-more={more}>
+              외 {more}건 ›
+            </Link>
+          )}
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <form action={ackPaid.bind(null, ask.jobId)}>
+          <SubmitButton
+            className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-emerald-600 text-sm font-bold whitespace-nowrap text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-70 motion-reduce:transition-none"
+            pendingText="알리는 중…"
+            track="문의 · 급여 받았어요"
+          >
+            ✓ 받았어요
+          </SubmitButton>
+        </form>
+        <Link
+          href={`/me/chat?job=${ask.jobId}&ask=paywait`}
+          data-track="문의 · 급여 아직 안 들어옴"
+          className="flex h-10 items-center justify-center rounded-lg bg-white text-sm font-bold whitespace-nowrap text-emerald-800 ring-1 ring-emerald-200 transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none"
+          data-chat-paid-notyet
+        >
+          아직 안 들어왔어요
+        </Link>
+      </div>
+    </div>
+  )
+}
 
 /** ✏️ 정기 개선 2026-12-11 03:35: 초록 점 (live = 지금 근무 중 → 점 둘레가 퍼짐 · 움직임 줄이기면 점만)
  *  점 자체가 첫 aria-hidden span (예전 '오늘 근무' 점과 같은 모양·색) */

@@ -1502,4 +1502,6 @@ export async function ackPaid(jobId: string) {
     )
   }
   revalidatePath('/me/history')
+  // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가): 문의 대화방의 '받았어요' 카드에서 눌러도 그 화면이 바로 바뀌게 (예전: 지난 근무 화면만 새로 고침)
+  revalidatePath('/me/chat')
 }
