@@ -23,6 +23,7 @@ import { monthLabel } from '@/lib/docList'
 import { quoteDue } from '@/lib/due' // ✏️ 정기 개선 2026-11-28 17:36
 // ✏️ 정기 개선 2026-12-04 16:36: 탭 밑줄 미끄러짐
 import TabSlide from '@/components/TabSlide'
+import VendorFind from '@/components/VendorFind' // ✏️ 정기 개선 2026-12-28 12:35: 새로 추가 (업체 찾기 · 내 다른 회사 업체도 함께)
 
 export const metadata: Metadata = { title: '외주 관리' }
 
@@ -577,6 +578,9 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
           >
             <VendorForm existing={vendors.map((v) => ({ id: v.id, name: v.name, phone: v.phone, business_no: v.business_no }))} />
           </Fold>
+          {/* ✏️ 정기 개선 2026-12-28 12:35: 새로 추가 — '업체 찾기' 칸 (이 회사 업체가 있고, 이 회사 업체 + 가져올 수 있는 내 다른 회사 업체가 4곳 이상일 때)
+              상호·분야·담당자·초성으로 아래 카드와 '내 다른 회사 업체 가져오기' 줄을 함께 거름 — 화면에 이미 그린 것만 (새로 읽는 자료 없음) */}
+          {vendors.length > 0 && vendors.length + importable.length >= 4 && <VendorFind />}
           {/* ✏️ 정기 개선 2026-11-28 05:36: 내 다른 회사에 등록한 업체를 한 번에 (상호·분야·담당자·연락처만 · 계좌는 이 회사에서 다시) — 접어 둠 */}
           {importable.length > 0 && (
             <Fold
@@ -594,6 +598,7 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
                     className="flex animate-[rise_0.25s_ease-out_both] items-center justify-between gap-2 py-2.5 motion-reduce:animate-none"
                     style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
                     data-vendor-import-row={o.id}
+                    data-find={[o.name, o.category].filter(Boolean).join(' ')} // ✏️ 정기 개선 2026-12-28 12:35: 새로 추가 (업체 찾기가 거르는 글자: 상호·분야)
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">
@@ -618,7 +623,8 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
               const vp = payments.filter((p) => p.vendor_id === v.id)
               const due = vp.filter((p) => !p.paid_at).reduce((s, p) => s + p.amount, 0)
               return (
-                <div key={v.id} className={`card space-y-2 p-4 ${v.active ? '' : 'opacity-60'}`}>
+                // ✏️ 정기 개선 2026-12-28 12:35: data-vendor-card · data-find 더함 (업체 찾기가 거르는 글자: 상호·분야·담당자 — 번호·계좌는 안 넣음)
+                <div key={v.id} className={`card space-y-2 p-4 ${v.active ? '' : 'opacity-60'}`} data-vendor-card={v.id} data-find={[v.name, v.category, v.contact_name].filter(Boolean).join(' ')}>
                   <div className="flex items-start justify-between gap-2">
                     <Link href={`/admin/vendors/${v.id}`} className="min-w-0">
                       <p className="font-bold">
@@ -633,8 +639,12 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
                       정보 →
                     </Link>
                   </div>
+                  {/* ✏️ 정기 개선 2026-12-28 12:35: 0인 숫자(견적 0건·선정 0건·지급 0원)는 흐리게 — 글자는 그대로, 색만 (예전: 한 줄 모두 같은 색)
+                      (예전: 견적 {vq.filter((q) => q.amount != null).length}건 · 선정 {vq.filter((q) => q.status === 'selected').length}건 · 지급 {won(vp.filter((p) => p.paid_at).reduce((s, p) => s + p.amount, 0))}) */}
                   <p className="text-xs text-mute">
-                    견적 {vq.filter((q) => q.amount != null).length}건 · 선정 {vq.filter((q) => q.status === 'selected').length}건 · 지급 {won(vp.filter((p) => p.paid_at).reduce((s, p) => s + p.amount, 0))}
+                    <VendorStat k="quotes" n={vq.filter((q) => q.amount != null).length}>견적 {vq.filter((q) => q.amount != null).length}건</VendorStat> ·{' '}
+                    <VendorStat k="picked" n={vq.filter((q) => q.status === 'selected').length}>선정 {vq.filter((q) => q.status === 'selected').length}건</VendorStat> ·{' '}
+                    <VendorStat k="paid" n={vp.filter((p) => p.paid_at).reduce((s, p) => s + p.amount, 0)}>지급 {won(vp.filter((p) => p.paid_at).reduce((s, p) => s + p.amount, 0))}</VendorStat>
                     {due > 0 && <b className="text-amber-700"> · 미지급 {won(due)}</b>}
                   </p>
                   {v.phone && <ContactButtons phone={v.phone} name={v.contact_name ? `${v.name} ${v.contact_name}` : v.name} />}
@@ -645,6 +655,15 @@ export default async function VendorsPage(props: PageProps<'/admin/vendors'>) {
         </div>
       )}
     </div>
+  )
+}
+
+/** ✏️ 정기 개선 2026-12-28 12:35 — 새로 추가: 업체 카드 아래 줄의 숫자 한 칸 (0이면 흐리게 · 글자는 그대로 · 색만 0.2초에 걸쳐 바뀜) */
+function VendorStat({ k, n, children }: { k: string; n: number; children: React.ReactNode }) {
+  return (
+    <span className={`transition-colors duration-200 motion-reduce:transition-none ${n === 0 ? 'text-mute/60' : ''}`} data-vendor-stat={k} data-zero={n === 0 ? '' : undefined}>
+      {children}
+    </span>
   )
 }
 
