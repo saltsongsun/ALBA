@@ -16,7 +16,7 @@ export async function todayCrew(companyId: string, today: string): Promise<Crew>
       ((
         await db()
           .from('jobs')
-          .select('id, title, start_date, end_date, start_time, end_time, day_times, status, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
+          .select('id, title, start_date, end_date, start_time, end_time, day_times, status, conditions, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음 · ✏️ 정기 개선 2026-12-29 20:35: conditions도 읽음 ('행사 끝날 때까지' 공고면 예정 종료 3시간 안은 '행사 진행 중')
           .eq('company_id', companyId)
           .lte('start_date', today)
           .gte('end_date', today)

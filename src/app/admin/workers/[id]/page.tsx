@@ -30,6 +30,8 @@ import type { Application, Attendance, Job, SignedDoc, UserRow, WorkerRating } f
 import { isUuid } from '@/lib/validate'
 import { careerText } from '@/lib/careers'
 import { signalOf } from '@/lib/signals'
+import { endOpenCalm } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 20:35: '행사 끝날 때까지' 공고 예정 종료 뒤 3시간 (새로 추가)
+import { OUT_ASK_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-29 20:35: 근무 종료 버튼을 보냈는지 (새로 추가)
 import { companyLevels } from '@/lib/xpCompany'
 import { workerPaydays } from '@/lib/worker-payday'
 import { todayWorkLine, type WorkMsg } from '@/lib/todayWork' // ✏️
@@ -91,6 +93,22 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
       .order('created_at', { ascending: false })
       .limit(50)
       .then((r) => (must(r) as WorkMsg[]).filter((m) => kstDate(m.created_at) === today)),
+  )
+  // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: 오늘 이 회사가 이 사람에게 보낸 근무 종료 버튼 (🏁 근무 종료 확인) — '행사 끝날 때까지' 공고에서
+  //   아직 안 보냈으면 '종료 안 누름' 대신 '행사 진행 중' (관리자 홈 카드와 같은 기준) · 이 회사 대화만 · 못 읽으면 null → 예전처럼 '종료 안 누름'
+  const outAskMsgsP = Promise.resolve(
+    db()
+      .from('messages')
+      .select('job_id, body, created_at, from_admin, company_id')
+      .eq('company_id', admin.companyId)
+      .eq('thread_user_id', id)
+      .eq('from_admin', true)
+      .order('created_at', { ascending: false })
+      .limit(100)
+      .then(
+        (r) => ((r.data ?? []) as (WorkMsg & { company_id: string | null })[]).filter((m) => m.company_id === admin.companyId && m.from_admin && kstDate(m.created_at) === today && m.body?.startsWith(OUT_ASK_HEAD)),
+        () => null,
+      ),
   )
   const batchP = Promise.all([
     db().from('users').select('*').eq('id', id).maybeSingle(),
@@ -170,6 +188,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
   batchP.catch(() => {})
   askedP.catch(() => {})
   todayMsgsP.catch(() => {})
+  outAskMsgsP.catch(() => {}) // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가
   // 보안: 명단은 관리자 본인 비밀번호를 한 번 더 넣어야 열림 (10분)
   const rosterLeft = await rosterUnlockedFor(admin.id)
   if (!rosterLeft) return <RosterLock next={`/admin/workers/${id}`} minutes={ROSTER_MINUTES} />
@@ -214,6 +233,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
   const account = decrypt(u.bank_account_enc)
   const age = u.birth_date ? ageOn(u.birth_date, kstDate()) : null
   const jobs = new Map(apps.map((a) => [a.job_id, a.job]))
+  // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: 이 회사가 오늘 보낸 근무 종료 버튼 (못 읽으면 null → 예전처럼 '종료 안 누름')
+  const outAsk = related ? await outAskMsgsP.catch(() => null) : null
   // 주휴수당 포함 (정산 탭과 같은 금액 · 위에서 함께 읽음)
   const perJob = [...new Set(atts.map((a) => a.job_id))]
     .map((jid) => {
@@ -224,12 +245,19 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
       const over = rows.find((r) => !!r.clock_in && !r.clock_out && r.work_date === today && Date.now() >= scheduledEnd(shiftOf(job, r), r.work_date).getTime())
       // ✏️ 사용자 요청 2026-12-12: 더 늦게 끝나는 근무시간 변경에 답을 기다리면 '종료 안 누름'이 아니라 '변경 동의 기다림' (관리자 홈 카드와 같은 기준)
       const wait = over ? waitingAsk(waitAsks, jid, id, today) : undefined
+      // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: '행사 끝날 때까지' 공고 · 예정 종료 + 3시간 안 · 출근 뒤 근무 종료 버튼 안 보냄 → '행사 진행 중' (위 오늘 근무 줄·관리자 홈과 같은 기준)
+      const calm =
+        over && !wait && outAsk
+          ? endOpenCalm(job, scheduledEnd(shiftOf(job, over), over.work_date).getTime(), outAsk.some((m) => m.job_id === jid && !!over.clock_in && m.created_at > over.clock_in), Date.now())
+          : false
       return {
         job,
         s: settle(job, rows.map((r) => calcDay(job, r))),
         live: workingToday(rows, today),
         // ✏️ 사용자 요청 2026-12-12: 변경 동의 기다리면 null · 예전: over ? … : null
-        liveOver: over && !wait ? shiftOf(job, over).end_time.slice(0, 5) : null,
+        // ✏️ 정기 개선 2026-12-29 20:35: '행사 진행 중'이면 null (예전: over && !wait ? … : null)
+        liveOver: over && !wait && !calm ? shiftOf(job, over).end_time.slice(0, 5) : null,
+        liveCalm: calm && over ? shiftOf(job, over).end_time.slice(0, 5) : null, // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가
         liveWait: wait ? wait.end_time.slice(0, 5) : null, // ✏️ 사용자 요청 2026-12-12 — 새로 추가
         // ✏️ 정기 개선 2026-12-03 07:36: 오늘 근무 중인 줄의 끝 시각 (오른쪽 '근무 중'과 같은 말을 한 번 더 쓰지 않고 '18:00까지')
         liveEnd: (() => {
@@ -252,15 +280,17 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
   const pendingDocs = docs.filter((d) => d.status === 'pending').length
   // ✏️ 이 회사 오늘 근무 한 줄 (문의 대화 머리와 같은 기준: 근무 중 · 퇴근 · 출근 전 · 미출근(+늦어요 HH:MM 도착/현장 확인 요청) · 다음 근무)
   //   이 회사에 확정된 공고 · 이 회사 출퇴근 기록 · 이 회사 문의함만 — 정기 개선 2026-11-26 17:35
+  // ✏️ 정기 개선 2026-12-29 20:35: 보낸 근무 종료 버튼(outAsk)도 함께 넘김 · 못 읽었으면 calmOff (예전처럼 '종료 안 누름')
+  //   예전: todayWorkLine(…, await todayMsgsP.catch(() => []), today, Date.now(), { asks: waitAsks, userId: id })
   const workLine = related
     ? todayWorkLine(
         apps.filter((a) => a.status === 'approved').map((a) => ({ job: a.job, available_dates: a.available_dates })),
         atts.filter((a) => a.work_date === today),
-        await todayMsgsP.catch(() => [] as WorkMsg[]),
+        [...(await todayMsgsP.catch(() => [] as WorkMsg[])), ...(outAsk ?? [])],
         today,
         // ✏️ 정기 개선 2026-12-17 21:35: Date.now(), { asks, userId } 더함 — 근무 중인데 종료 시각이 지나면 '종료 안 누름'/'변경 동의 기다림' (아래 근무 이력 줄과 같은 기준 · 이 회사 요청만)
         Date.now(),
-        { asks: waitAsks, userId: id },
+        { asks: waitAsks, userId: id, calmOff: !outAsk },
       )
     : null
   return (
@@ -549,7 +579,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           //   한 줄 모양·글자는 그대로 · 한 달뿐이면 예전 그대로 (예전: 달 구분 없이 한 목록)
           (() => {
             // ✏️ 사용자 요청 2026-12-12: liveWait 추가 (예전: { job, s, live, liveOver, liveEnd, paid })
-            const workRow = ({ job, s, live, liveOver, liveWait, liveEnd, paid }: (typeof perJob)[number]) => (
+            // ✏️ 정기 개선 2026-12-29 20:35: liveCalm 추가 (예전: { job, s, live, liveOver, liveWait, liveEnd, paid })
+            const workRow = ({ job, s, live, liveOver, liveWait, liveCalm, liveEnd, paid }: (typeof perJob)[number]) => (
               <li key={job.id} className="flex items-start gap-3 py-3">
                 <div className="min-w-0 flex-1">
                   <Link href={`/admin/jobs/${job.id}?tab=pay`} className="line-clamp-2 font-semibold">
@@ -560,6 +591,9 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
                     {live > 0 && s.days === 0 ? (
                       liveOver ? (
                         <span className="font-semibold text-amber-700"> · {liveOver} 끝 · 종료 안 누름</span>
+                      ) : liveCalm ? (
+                        // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: '행사 끝날 때까지' 공고 · 예정이 지났지만 아직 재촉하지 않음
+                        <span className="font-semibold text-brand-700" data-live-calm> · 행사 진행 중 · 예정 {liveCalm} 지남</span>
                       ) : liveWait ? (
                         // ✏️ 사용자 요청 2026-12-12 — 새로 추가: 지금 시간은 끝났지만 더 늦게 끝나는 변경에 답을 기다리는 중
                         <span className="font-semibold text-brand-700" data-live-wait> · {liveWait}까지로 변경 동의 기다림</span>

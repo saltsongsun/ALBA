@@ -64,7 +64,8 @@ export default function ChatComposer({
    * ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 오늘 근무 줄로 고른 '지금 보낼 버튼' (관리자 문의 대화)
    * key = 보낼 버튼 · label = 칩 글자 · lead = 입력칸이 비었을 때 함께 보낼 한 줄 · sent = 오늘 그 시각 뒤에 이미 보냈으면 보낸 시각·읽음
    */
-  suggest?: { key: string; label: string; lead: string; sent: { at: string; read: boolean } | null }
+  // ✏️ 정기 개선 2026-12-29 20:35: calm 더함 ('행사 끝날 때까지' 공고 · 예정 종료 3시간 안 → 파란 칩 · 고르기 칸 모서리 '끝나면') · 예전: { key, label, lead, sent }
+  suggest?: { key: string; label: string; lead: string; sent: { at: string; read: boolean } | null; calm?: boolean }
   /** ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 글 → 공고에 적힌 답 (누르면 입력칸 위에 먼저 보여 줌) */
   answers?: Record<string, QuickAnswer>
   action: (state: FormState, form: FormData) => Promise<FormState>
@@ -145,15 +146,18 @@ export default function ChatComposer({
       data-suggest-again={again ? '' : undefined}
       aria-label={suggest.sent ? (again ? '한 번 더 누르면 다시 보내요' : `${suggest.sent.at}에 ${suggest.sent.read ? '보냈고 읽었어요' : '보냈어요'} · 다시 보내기`) : suggest.label}
       className={`flex shrink-0 animate-pop items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-bold ring-1 transition-[background-color,color,transform] duration-200 [animation-duration:250ms] active:scale-95 disabled:opacity-60 motion-reduce:animate-none ${
-        again ? 'bg-amber-500 text-white ring-amber-500' : suggest.sent ? 'bg-white text-sub ring-line' : 'bg-amber-50 text-amber-800 ring-amber-200'
+        // ✏️ 정기 개선 2026-12-29 20:35: calm이면 파란 칩 (급하지 않음) · 예전: 늘 주황 'bg-amber-50 text-amber-800 ring-amber-200'
+        again ? 'bg-amber-500 text-white ring-amber-500' : suggest.sent ? 'bg-white text-sub ring-line' : suggest.calm ? 'bg-brand-50 text-brand-800 ring-brand-200' : 'bg-amber-50 text-amber-800 ring-amber-200'
       }`}
+      data-suggest-calm={suggest.calm ? '' : undefined}
     >
       {sending ? (
         <span aria-hidden className="inline-block size-3 animate-spin rounded-full border-2 border-current border-r-transparent" />
       ) : suggest.sent && !again ? (
         <span aria-hidden className={`font-black ${suggest.sent.read ? 'text-emerald-600' : 'text-mute'}`}>✓</span>
       ) : (
-        <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${again ? 'bg-white' : 'bg-amber-500'}`} />
+        // ✏️ 정기 개선 2026-12-29 20:35: calm이면 파란 점 (예전: 늘 bg-amber-500)
+        <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${again ? 'bg-white' : suggest.calm ? 'bg-brand-500' : 'bg-amber-500'}`} />
       )}
       {again ? (
         '한 번 더 누르면 다시 보내요'
@@ -462,13 +466,14 @@ export default function ChatComposer({
                   data-button-option={b.key}
                   data-button-now={now ? '' : undefined}
                   onClick={() => sendButton(b, now ? suggest!.lead : undefined)}
-                  className={`relative flex min-w-0 items-center gap-1.5 rounded-xl px-2.5 py-2.5 text-left text-[13px] font-semibold text-ink transition active:scale-95 ${now ? 'bg-amber-50 ring-2 ring-amber-300' : 'bg-bg'}`}
+                  // ✏️ 정기 개선 2026-12-29 20:35: calm이면 파란 테두리 · 모서리 '끝나면' (예전: 늘 주황 · '지금')
+                  className={`relative flex min-w-0 items-center gap-1.5 rounded-xl px-2.5 py-2.5 text-left text-[13px] font-semibold text-ink transition active:scale-95 ${now ? (suggest?.calm ? 'bg-brand-50 ring-2 ring-brand-200' : 'bg-amber-50 ring-2 ring-amber-300') : 'bg-bg'}`}
                 >
-                  <Icon name={b.icon} className={`shrink-0 ${now ? 'text-amber-600' : 'text-brand-600'}`} />
+                  <Icon name={b.icon} className={`shrink-0 ${now && !suggest?.calm ? 'text-amber-600' : 'text-brand-600'}`} />
                   <span className="min-w-0 truncate">{b.label}</span>
                   {now && (
-                    <span className="absolute -top-1.5 -right-1 animate-pop rounded-full bg-amber-500 px-1.5 py-px text-[10px] leading-4 font-bold text-white [animation-duration:250ms] motion-reduce:animate-none">
-                      지금
+                    <span className={`absolute -top-1.5 -right-1 animate-pop rounded-full px-1.5 py-px text-[10px] leading-4 font-bold text-white [animation-duration:250ms] motion-reduce:animate-none ${suggest?.calm ? 'bg-brand-600' : 'bg-amber-500'}`} data-button-now-word>
+                      {suggest?.calm ? '끝나면' : '지금'}
                     </span>
                   )}
                 </button>

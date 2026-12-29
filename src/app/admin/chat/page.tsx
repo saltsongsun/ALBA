@@ -171,6 +171,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   const TODAY_RANK: Record<WorkLine['state'], number> = { absent: 0, noRecord: 1, before: 2, working: 3, done: 4, next: 5 }
   // ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 근무 중인데 종료 시각이 지나 '종료 안 누름'이면 기록 없음 다음 (처리할 일이라 출근 전·근무 중보다 위)
   const rankOf = (w: WorkLine) => (w.over === 'noEnd' ? 1.5 : TODAY_RANK[w.state])
+  // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: 상태 칸 이름 (아래 막대 segOf와 같은 기준) · 목록에서 칸마다 맨 위 사람 줄에 id → 범례를 누르면 그 줄로 바로
+  const segKeyOf = (w: WorkLine) => (w.over === 'noEnd' ? 'noEnd' : w.state)
   const unreadCount = all.filter((t) => t.unread > 0).length
   // 검색: 근무자 이름 · 전화번호(숫자 3자리 이상) · 주고받은 메시지 내용 / 단체방은 공고 이름
   const term = typeof sp.q === 'string' ? sp.q.trim().slice(0, 50) : ''
@@ -206,6 +208,17 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
         ? // ✏️ 정기 개선 2026-12-17 21:35: rankOf (종료 안 누름 → 기록 없음 다음) · 예전: TODAY_RANK[….state] - TODAY_RANK[….state]
           [...todayFound].sort((a, b) => rankOf(todayOf.get(a.last.thread_user_id)!) - rankOf(todayOf.get(b.last.thread_user_id)!))
         : found
+  // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: '오늘 근무'로 거렀을 때 칸마다 맨 위 줄 (userId → 칸 이름)
+  const segFirst = new Map<string, string>()
+  if (onlyToday) {
+    const seen = new Set<string>()
+    for (const t of list) {
+      const k = segKeyOf(todayOf.get(t.last.thread_user_id)!)
+      if (seen.has(k)) continue
+      seen.add(k)
+      segFirst.set(t.last.thread_user_id, k)
+    }
+  }
   // 알림만 보낸 대화: 안 읽음·답장 전으로 거를 때는 숨김 (근무자 글이 없어 해당 없음) · 검색하면 거기서도 찾음
   // ✏️ 정기 개선 2026-12-12 11:35: '오늘 근무'로 거를 때도 숨김 (예전: onlyUnread || onlyNoReply ? [] : …)
   const autoShown = onlyUnread || onlyNoReply || onlyToday ? [] : autoOnly.filter(matches)
@@ -438,12 +451,20 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                   />
                 ))}
               </div>
+              {/* ✏️ 정기 개선 2026-12-29 20:35: 범례를 누르면 목록에서 그 칸 맨 위 사람 줄로 내려가 테두리가 한 번 반짝 (0.3초 · 움직임 줄이기면 바로·반짝임 없음)
+                  예전: <span className="inline-flex items-center gap-1 whitespace-nowrap"> (누를 수 없는 글자) */}
               <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-sub">
                 {segs.map((g) => (
-                  <span key={g.key} className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <a
+                    key={g.key}
+                    href={`#today-seg-${g.key}`}
+                    className="-mx-1 -my-0.5 inline-flex items-center gap-1 rounded px-1 py-0.5 whitespace-nowrap underline decoration-line decoration-dotted underline-offset-[3px] transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+                    aria-label={`${g.label} ${g.n}명 · 목록에서 보기`}
+                    data-inbox-today-jump={g.key}
+                  >
                     <span aria-hidden className={`size-1.5 rounded-full ${g.bg}`} />
                     {g.label} <b className="text-ink tabular-nums">{g.n}</b>
-                  </span>
+                  </a>
                 ))}
               </p>
               {todayAbsent > 0 && <p className="mt-1 text-xs font-semibold text-rose-600" data-inbox-today-first>미출근인 사람을 맨 위에 두었어요.</p>}
@@ -511,7 +532,16 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
       ) : (
         <div className="stagger space-y-2">
           {list.map(({ last, unread, paid }) => (
-            <Link key={last.thread_user_id} data-inbox-row={last.thread_user_id} href={`/admin/chat/${last.thread_user_id}`} className="card-link flex items-center gap-3 p-4">
+            // ✏️ 정기 개선 2026-12-29 20:35: '오늘 근무' 칸마다 맨 위 줄이면 id·data-target-land·scroll-mt-20 더함 (위 범례에서 바로 내려옴)
+            //   예전: <Link key=… data-inbox-row=… href=… className="card-link flex items-center gap-3 p-4">
+            <Link
+              key={last.thread_user_id}
+              data-inbox-row={last.thread_user_id}
+              href={`/admin/chat/${last.thread_user_id}`}
+              id={segFirst.has(last.thread_user_id) ? `today-seg-${segFirst.get(last.thread_user_id)}` : undefined}
+              data-target-land={segFirst.has(last.thread_user_id) ? '' : undefined}
+              className={`card-link flex items-center gap-3 p-4 ${segFirst.has(last.thread_user_id) ? 'scroll-mt-20' : ''}`}
+            >
               <span className="relative shrink-0">
                 <Avatar id={last.user!.id} name={last.user!.name} photoAt={last.user!.photo_at} zoom={false} />
                 {workingNow.has(last.thread_user_id) && (

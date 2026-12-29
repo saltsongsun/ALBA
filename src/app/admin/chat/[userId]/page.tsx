@@ -89,7 +89,7 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
     db()
       .from('applications')
       // ✏️ 근무일(available_dates)도 함께 — 오늘이 그 사람 근무 날일 때만 '오늘' (정기 개선 2026-11-26 17:35)
-      .select('available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
+      .select('available_dates, job:jobs(id, title, start_date, end_date, start_time, end_time, day_times, status, conditions)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음 · ✏️ 정기 개선 2026-12-29 20:35: conditions도 읽음 ('행사 끝날 때까지' 공고 · 예정 종료 3시간 안은 '행사 진행 중')
       .eq('company_id', admin.companyId)
       .eq('user_id', userId)
       .eq('status', 'approved')
@@ -334,8 +334,11 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
   //   · 근무자가 오늘 '시작/종료를 못 눌렀어요'를 이미 보냈으면 제안 안 함 (그 말풍선의 처리 버튼으로)
   //   · 그 시각 뒤에 오늘 이 대화(이 회사)로 같은 버튼을 보냈으면 'HH:MM 보냄/읽음 · 다시 보내기' (근무 종료 확인 알림도 같은 버튼이라 함께 셈)
   //   messages·workLine 모두 이 회사(company_id) 것만 — 다른 회사 대화·근무는 안 봄
-  let suggest: { key: string; label: string; lead: string; sent: { at: string; read: boolean } | null } | null = null
-  const sugKey = workLine?.due ? (workLine.over === 'noEnd' ? 'clock-out' : workLine.state === 'absent' && !workLine.told ? 'clock-in' : null) : null
+  // ✏️ 정기 개선 2026-12-29 20:35: calm 더함 — '행사 끝날 때까지' 공고가 예정 종료 3시간 안이면 (오늘 근무 줄 '행사 진행 중') 같은 근무 종료 버튼을 '끝나면' 말로 · 파란색 (ChatComposer)
+  //   예전: { key, label, lead, sent } · 종료 안 누름(noEnd)일 때만 근무 종료 버튼
+  let suggest: { key: string; label: string; lead: string; sent: { at: string; read: boolean } | null; calm?: boolean } | null = null
+  const calmOut = workLine?.over === 'calm'
+  const sugKey = workLine?.due ? (workLine.over === 'noEnd' || calmOut ? 'clock-out' : workLine.state === 'absent' && !workLine.told ? 'clock-in' : null) : null
   if (sugKey && workLine?.due) {
     const from = kstAt(today, workLine.due).getTime()
     const after = (m: ChatMessage) => kstDate(m.created_at) === today && new Date(m.created_at).getTime() >= from
@@ -344,12 +347,15 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
       const sentMsg = messages.filter((m) => m.from_admin && after(m) && m.body.includes(buttonToken(sugKey))).at(-1)
       suggest = {
         key: sugKey,
-        label: sugKey === 'clock-out' ? '근무 종료 버튼 보내기' : '근무 시작 버튼 보내기',
-        lead:
-          sugKey === 'clock-out'
+        // ✏️ 정기 개선 2026-12-29 20:35: calm이면 '끝나면 근무 종료 버튼' · 안내 줄 '행사가 끝나면 …' (서두르지 않는 말) · 예전: 늘 '근무 종료 버튼 보내기' · '종료 시각(…)이 지났어요. …'
+        label: calmOut ? '끝나면 근무 종료 버튼' : sugKey === 'clock-out' ? '근무 종료 버튼 보내기' : '근무 시작 버튼 보내기',
+        lead: calmOut
+          ? '행사가 끝나면 아래 버튼을 눌러 근무 종료를 해 주세요.'
+          : sugKey === 'clock-out'
             ? `종료 시각(${workLine.due})이 지났어요. 일이 끝났으면 아래 버튼을 눌러 근무 종료를 해 주세요.`
             : `시작 시각(${workLine.due})이 지났어요. 현장에 도착했으면 아래 버튼을 눌러 근무 시작을 해 주세요.`,
         sent: sentMsg ? { at: kstTime(sentMsg.created_at), read: !!sentMsg.read_at } : null,
+        calm: calmOut || undefined, // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가
       }
     }
   }

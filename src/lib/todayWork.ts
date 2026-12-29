@@ -11,8 +11,13 @@ import { sickOf } from './signals' // ✏️ 사용자 요청 2026-12-13 (2): �
 import { sickWord } from './signals' // ✏️ 사용자 요청 2026-12-13 (3) "개인사정도 추가해줘": '🙏 사정으로 귀가'
 import { fmtDate, hhmm, kstAt, kstDate, kstTime } from './time'
 import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { scheduledEnd } from './pay' // ✏️ 정기 개선 2026-12-29 20:35: 밤샘 근무는 다음 날 끝나는 시각으로 (새로 추가)
+import { endOpenCalm } from './endOpen' // ✏️ 정기 개선 2026-12-29 20:35: '행사 끝날 때까지' 공고는 예정 종료 3시간 안·버튼 안 받았으면 '행사 진행 중' (새로 추가)
+import { OUT_ASK_HEAD } from './signals' // ✏️ 정기 개선 2026-12-29 20:35: 근무 종료 버튼을 보냈는지 (새로 추가)
+import type { JobCondition } from './types' // ✏️ 정기 개선 2026-12-29 20:35 (새로 추가)
 
-export type WorkJob = { id: string; title: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string }
+// ✏️ 정기 개선 2026-12-29 20:35: conditions 더함 (없으면 예전과 같음 · '행사 끝날 때까지' 표시를 읽음) · 예전: … status: string }
+export type WorkJob = { id: string; title: string; start_date: string; end_date: string; start_time: string; end_time: string; status: string; conditions?: JobCondition[] | null }
 export type WorkApp = { job: WorkJob | null; available_dates?: string[] | null }
 // ✏️ 사용자 요청 2026-12-13 (2): note 더함 (있으면 '아파서 귀가'를 '퇴근'과 다르게 보여 줌) · 예전: note 없음
 export type WorkAtt = {
@@ -44,8 +49,9 @@ export type WorkLine = {
   /**
    * ✏️ 정기 개선 2026-12-17 21:35 — 새로 추가: 근무 중인데 종료 시각이 지남
    * noEnd: 그대로 '종료 안 누름' (주황) · wait: 더 늦게 끝나는 근무시간 변경에 답을 기다림 (관리자 홈 카드·근무자 상세와 같은 기준)
+   * ✏️ 정기 개선 2026-12-29 20:35: calm 더함 — '행사 끝날 때까지' 공고 · 예정 종료 3시간 안 · 근무 종료 버튼 안 받음 → '행사 진행 중' (관리자 홈 카드와 같은 기준 endOpenCalm) · 예전: 'noEnd' | 'wait'
    */
-  over?: 'noEnd' | 'wait'
+  over?: 'noEnd' | 'wait' | 'calm'
   /**
    * ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 지난 시각 (HH:MM) · 관리자 문의 대화 '지금 보낼 버튼' 제안이 씀
    * 종료 안 누름이면 (동의한 변경이 있으면 그) 종료 시각 · 미출근이면 시작 시각 · 나머지는 없음
@@ -71,7 +77,8 @@ export function todayWorkLine(
   msgs: WorkMsg[],
   today = kstDate(),
   now = Date.now(),
-  more: { asks?: WorkAsk[]; userId?: string } = {},
+  // ✏️ 정기 개선 2026-12-29 20:35: calmOff 더함 (근무 종료 버튼 기록을 못 읽었으면 true → 예전처럼 '종료 안 누름') · 예전: { asks?, userId? }
+  more: { asks?: WorkAsk[]; userId?: string; calmOff?: boolean } = {},
 ): WorkLine | null {
   const todays = apps.filter((a) => worksOn(a, today)).map((a) => a.job!) as WorkJob[]
   const attOf = (jobId: string) => atts.find((x) => x.job_id === jobId && (!x.work_date || x.work_date === today))
@@ -102,6 +109,13 @@ export function todayWorkLine(
           .sort((x, y) => y.created_at.localeCompare(x.created_at))[0]
         if (ask && !workOver({ start_time: ask.start_time, end_time: ask.end_time }, today, now)) {
           return { ...base, dot: 'bg-emerald-500', live: true, text: '오늘 근무 중', told: { text: `${hhmm(ask.end_time)}까지로 변경 동의 기다림`, tone: 'text-brand-700' }, state: 'working', over: 'wait' }
+        }
+        // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: '행사 끝날 때까지' 공고 · 예정 종료 3시간 안 · 출근한 뒤 근무 종료 버튼(🏁 근무 종료 확인)을 안 받았으면
+        //   주황 '종료 안 누름' 대신 '오늘 근무 중 · 행사 진행 중 · 예정 18:00 지남' (초록 점 · 파란 덧말 · 관리자 홈 카드 '행사 진행 중'과 같은 기준)
+        //   msgs에 관리자가 보낸 글이 있어야 함 (부르는 쪽에서 이 회사·이 사람 글만) · 버튼을 보냈으면 예전처럼 '종료 안 누름'
+        const asked = msgs.some((m) => m.from_admin && m.job_id === job.id && m.body.startsWith(OUT_ASK_HEAD) && m.created_at > att.clock_in)
+        if (!more.calmOff && endOpenCalm(job, scheduledEnd(shift, today).getTime(), asked, now)) {
+          return { ...base, dot: 'bg-emerald-500', live: true, text: '오늘 근무 중', told: { text: `행사 진행 중 · 예정 ${hhmm(shift.end_time)} 지남`, tone: 'text-brand-700' }, state: 'working', over: 'calm', due: hhmm(shift.end_time) }
         }
         return {
           ...base,
