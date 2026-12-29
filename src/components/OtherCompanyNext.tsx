@@ -8,6 +8,7 @@
  */
 import { companyParts } from './CompanyMark'
 import { fmtDate } from '@/lib/time'
+import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가 (지원자 탭 '확정과 겹침'에서 오면 이 상자로)
 
 export type OtherNext = {
   id: string
@@ -29,10 +30,15 @@ export default function OtherCompanyNext({ rows, today }: { rows: OtherNext[]; t
   const more = rows.length - shown.length
   const clashN = rows.filter((r) => r.clash === 'time').length
   return (
+    // ✏️ 정기 개선 2026-12-30 02:35: 지원자 탭 '○○ 확정과 겹침'을 누르고 오면 이 상자를 가운데로 + 테두리 (HashFocus · data-[hash-focus] 0.2초 · 새로 고침·주소로 오면 data-target-land 한 번 퍼짐 · 움직임 줄이기면 퍼짐 없음)
+    //   예전: className="animate-rise rounded-xl bg-bg px-3.5 py-2.5 [animation-duration:250ms] motion-reduce:animate-none" (id·HashFocus 없음)
     <div
-      className="animate-rise rounded-xl bg-bg px-3.5 py-2.5 [animation-duration:250ms] motion-reduce:animate-none"
+      id="other-next"
+      className="scroll-mt-24 animate-rise rounded-xl bg-bg px-3.5 py-2.5 transition-shadow duration-200 [animation-duration:250ms] data-[hash-focus]:ring-2 data-[hash-focus]:ring-amber-300 motion-reduce:animate-none"
       data-worker-other-next={rows.length}
+      data-target-land
     >
+      <HashFocus prefix="other-next" />
       <p className="mb-1 flex items-baseline gap-1.5 text-xs font-bold text-mute">
         <span className="min-w-0 truncate">내 다른 회사 · 앞으로 14일 근무</span>
         <span className="shrink-0 tabular-nums">{rows.length}</span>

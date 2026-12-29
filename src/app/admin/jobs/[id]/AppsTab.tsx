@@ -28,7 +28,9 @@ const adminLabel = (status: keyof typeof APP_STATUS) => (status === 'applied' ? 
 import { scoresByUser, StarAvg } from '@/components/Stars'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { allByIds, byIds, db, must } from '@/lib/db'
-import { overlapDay } from '@/lib/overlap'
+import { overlapAll, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-30 02:35: overlapAll 더함 (내 다른 회사 확정과 겹침 · 예전: overlapDay만)
+import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가 (짧은 회사 이름)
 import { firstClash, type Clash as BusyClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정 근무가 있으면 확정 막기 (서버와 같은 규칙)
 import { reliabilityFor, type Reliability } from '@/lib/reliability'
 import { estimateDay, startedTodayOnly, workOver } from '@/lib/pay'
@@ -237,6 +239,52 @@ export default async function AppsTab({
           () => new Map<string, SibWork[]>(),
         )
       : Promise.resolve(new Map<string, SibWork[]>())
+  // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가: 대기·확정 지원자가 내가 함께 맡은 다른 회사에서 같은 시간에 '확정'된 근무
+  //   위 '내 다른 회사' 배지와 같은 회사만 (내가 소속된 곳 · 최고 관리자로 둘러보는 회사·이 공고 회사는 빼고) · 이 회사만 맡은 관리자에겐 조회도 안 함
+  //   알려 주기만 함 (확정을 막지 않음 · 서버 규칙은 그대로 이 회사 안에서만) · 공고 제목·다른 사람 정보는 안 가져오고 회사 짧은 이름·날짜·시간만
+  type SibClash = { name: string; s: number; e: number; open: boolean; more: number }
+  const sibClashUsers = apps.filter((a) => a.status === 'applied' || a.status === 'approved')
+  const sibClashP: Promise<Map<string, SibClash>> =
+    sibMine.length && sibClashUsers.length
+      ? allByIds<{
+          user_id: string
+          company_id: string
+          status: string
+          available_dates: string[] | null
+          job: (Pick<Job, 'id' | 'company_id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times' | 'conditions'>) | null
+        }>(sibClashUsers.map((a) => a.user_id), (part, a, b) =>
+          db()
+            .from('applications')
+            .select('id, user_id, company_id, status, available_dates, job:jobs(id, company_id, status, start_date, end_date, start_time, end_time, day_times, conditions)')
+            .in('company_id', sibMine.map((c) => c.id))
+            .in('user_id', part)
+            .eq('status', 'approved')
+            .order('id')
+            .range(a, b),
+        ).then(
+          (rows) => {
+            const now = Date.now()
+            const out = new Map<string, SibClash>()
+            for (const me of sibClashUsers) {
+              const wins: { s: number; e: number; name: string; open: boolean }[] = []
+              for (const r of rows) {
+                const j = r.job
+                // 한 번 더 확인: 이 사람 · 확정 · 내가 맡은 다른 회사 · 공고도 같은 회사 · 모집 중/마감 · 안 끝남
+                if (r.user_id !== me.user_id || r.status !== 'approved' || !j || j.company_id !== r.company_id) continue
+                const co = sibMine.find((c) => c.id === r.company_id)
+                if (!co || !['open', 'closed'].includes(j.status) || j.end_date < sibToday) continue
+                for (const w of overlapAll({ ...job, dates: me.available_dates }, { ...j, dates: r.available_dates }, now))
+                  wins.push({ s: w.b[0], e: w.b[1], name: co.name, open: isEndOpen(j) })
+              }
+              if (!wins.length) continue
+              wins.sort((x, y) => x.s - y.s)
+              out.set(me.user_id, { ...wins[0], more: wins.length - 1 })
+            }
+            return out
+          },
+          () => new Map<string, SibClash>(),
+        )
+      : Promise.resolve(new Map<string, SibClash>())
   // ✏️ 정기 개선 2026-12-23 03:35 (새로 추가 · 예전: 없음): 대기·확정 지원자에게 보낸 '역할 제안'의 지금 상태
   //   이 공고 회사 글만 · 같은 행사의 다른 역할 공고(제안할 수 있는 것)만 · 14일 안 → 카드에 '운영 제안 · 답 기다림 / 안 바꿈'
   const offerIds = roleOffers.map((o) => o.id)
@@ -389,6 +437,7 @@ export default async function AppsTab({
   const sib = await sibP // ✏️ 정기 개선 2026-12-18 17:35: 위 조회들과 함께 이미 출발해 있음 (예전: 없음)
   const offerOf = await offerP // ✏️ 정기 개선 2026-12-23 03:35: 역할 제안 상태 (위 조회들과 함께 이미 출발 · 예전: 없음)
   const moves = await moveP // ✏️ 정기 개선 2026-12-23 11:35: 역할 바꾼 사람 (위 조회들과 함께 이미 출발 · 예전: 없음)
+  const sibClash = await sibClashP // ✏️ 정기 개선 2026-12-30 02:35: 내 다른 회사 확정과 겹침 (위 조회들과 함께 이미 출발 · 예전: 없음)
   const today = kstDate()
   const clashOf = new Map<string, { id: string; title: string; at: string }>()
   for (const a of apps) {
@@ -441,6 +490,33 @@ export default async function AppsTab({
     return (
       <Link href={`/admin/jobs/${c.id}`} className="mt-1 inline-block rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
         ⚠️ {fmtDate(kstDate(c.at))} 다른 근무와 겹침 · {c.title}
+      </Link>
+    )
+  }
+  // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가: '⚠ 둘째 확정과 겹침 · 내일 10:00~18:00' (내가 함께 맡은 다른 회사 · 알려 주기만)
+  //   누르면 근무자 정보의 '내 다른 회사 · 앞으로 14일 근무' 상자로 (14일 안일 때만 #other-next · 그 뒤면 근무자 정보 맨 위)
+  const sibUntil = new Date(Date.parse(`${today}T00:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10)
+  const sibTomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const SibClash = ({ uid }: { uid: string }) => {
+    const c = sibClash.get(uid)
+    if (!c) return null
+    const d = kstDate(new Date(c.s))
+    // '외 n건'이 붙으면 요일을 빼서 360px에서 회사 이름이 잘리지 않게 (요일·건수는 설명에 그대로)
+    const day = d === today ? '오늘' : d === sibTomorrow ? '내일' : c.more > 0 ? fmtDate(d).replace(/\(.\)$/, '') : fmtDate(d)
+    const time = c.open ? `${kstTime(new Date(c.s))}부터` : `${kstTime(new Date(c.s))}~${kstTime(new Date(c.e))}`
+    return (
+      <Link
+        href={`/admin/workers/${uid}${d <= sibUntil ? '#other-next' : ''}`}
+        className="mt-1 flex max-w-full animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 motion-reduce:animate-none"
+        title={`내가 함께 맡은 ${c.name}에서 ${fmtDate(d)} ${time}에 확정된 근무가 있어요${c.more > 0 ? ` (외 ${c.more}건)` : ''} · 확정은 막지 않아요 · 누르면 근무자 정보`}
+        data-app-sib-clash={uid}
+      >
+        <span aria-hidden>⚠</span>
+        <b className="min-w-0 truncate">{companyParts(c.name).core}</b>
+        <span className="shrink-0">
+          확정과 겹침 · {day} {time}
+          {c.more > 0 && <span className="font-normal"> 외 {c.more}건</span>}
+        </span>
       </Link>
     )
   }
@@ -699,6 +775,8 @@ export default async function AppsTab({
           )}
         </p>
         <Clash uid={a.user_id} />
+        {/* ✏️ 정기 개선 2026-12-30 02:35: 내 다른 회사 확정과 겹침 (예전: 없음) */}
+        <SibClash uid={a.user_id} />
         {startedNow(a) && (
           <p className="mt-1 truncate rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200" data-app-started>
             {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: hhmm(job.start_time)) */}
@@ -1147,6 +1225,8 @@ export default async function AppsTab({
                           )}
                           <div>
                             <Clash uid={a.user_id} />
+                            {/* ✏️ 정기 개선 2026-12-30 02:35: 내 다른 회사 확정과 겹침 (예전: 없음) */}
+                            <SibClash uid={a.user_id} />
                             <Weekly a={a} />
                             <Memo uid={a.user_id} />
                           </div>
