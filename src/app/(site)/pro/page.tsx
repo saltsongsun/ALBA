@@ -22,6 +22,8 @@ import { DUE_TONE, payDue, quoteDue } from '@/lib/due'
 // ✏️ 정기 개선 2026-12-19 01:35: 받을 대금 회사별 요약 + 회사 줄 첫 글자 표시·부르는 이름 (예전: 없음)
 import ProOwedCos from '@/components/ProOwedCos'
 import { CompanyLabel } from '@/components/CompanyMark'
+// ✏️ 정기 개선 2026-12-29 09:35: 답할 견적 요청을 회사별로 골라 보는 칩 (예전: 없음)
+import ProQuoteCoFilter from '@/components/ProQuoteCoFilter'
 
 export const metadata: Metadata = { title: '전문가·외주 파트너' }
 
@@ -109,12 +111,31 @@ export default async function ProHome(props: PageProps<'/pro'>) {
   const answerOrder = [...toAnswer].sort(
     (a, b) => Number(a.status === 'submitted') - Number(b.status === 'submitted') || (a.request?.due_date ?? '9999').localeCompare(b.request?.due_date ?? '9999'),
   )
+  // ✏️ 정기 개선 2026-12-29 09:35: 답할 견적 요청을 보낸 회사 (요청 많은 순 · 같으면 이름 순) — 3건 이상 · 두 곳 이상이면 회사 칩 줄
+  //   내 견적(내 업체 id로 읽은 것)의 요청 회사만 · 이름은 줄마다 이미 보이는 그 회사 이름
+  const answerCos = [
+    ...toAnswer
+      .reduce((m, q) => {
+        const id = q.request?.company_id
+        if (id) m.set(id, { id, name: q.company || '회사', n: (m.get(id)?.n ?? 0) + 1 })
+        return m
+      }, new Map<string, { id: string; name: string; n: number }>())
+      .values(),
+  ].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'ko'))
+  const answerCoFilter = toAnswer.length >= 3 && answerCos.length >= 2
+  // ✏️ 정기 개선 2026-12-29 09:35: '새 요청' — 아직 안 낸 요청 중 하루 안에 온 것 (여러 회사 요청이 섞여도 새로 온 것을 바로 찾게)
+  const nowMs = Date.now()
+  const isNew = (q: (typeof toAnswer)[number]) => {
+    const at = Date.parse((q as { created_at?: string }).created_at ?? '')
+    return q.status === 'requested' && Number.isFinite(at) && nowMs - at < 864e5 && at <= nowMs + 6e4
+  }
   /** 아직 안 낸 요청만: 마감 지남 · 오늘까지 · 내일까지 (견적 화면과 같은 말) — 그 밖에는 배지 없음 (✏️ 17:36: 같은 규칙을 lib/due quoteDue로 함께 씀) */
   const dueBadge = (q: (typeof toAnswer)[number]) => (q.status === 'requested' ? quoteDue(q.request?.due_date, today) : null)
   const answerRow = (q: (typeof toAnswer)[number]) => {
     const badge = dueBadge(q)
     return (
-      <Link key={q.id} href={`/quote/${q.token}`} className="card-link flex items-center justify-between gap-3 p-4" data-pro-quote={q.status}>
+      // ✏️ 정기 개선 2026-12-29 09:35: data-pq-co(요청 회사 id) 추가 — 회사 칩으로 거를 때 씀 (예전: 없음 · 모양은 그대로)
+      <Link key={q.id} href={`/quote/${q.token}`} className="card-link flex items-center justify-between gap-3 p-4" data-pro-quote={q.status} data-pq-co={q.request?.company_id}>
         <span className="min-w-0">
           {/* ✏️ 정기 개선 2026-12-19 01:35: 회사 줄 → 첫 글자 표시 + 부르는 이름 ('주식회사' 같은 말은 1px 안쪽 · 근무자 화면과 같게)
               예전: <span className="block truncate text-xs font-semibold text-mute">{q.company}</span> */}
@@ -129,6 +150,15 @@ export default async function ProHome(props: PageProps<'/pro'>) {
                 data-pro-quote-due={badge.key}
               >
                 {badge.text}
+              </span>
+            )}
+            {/* ✏️ 정기 개선 2026-12-29 09:35: 하루 안에 온 안 낸 요청에 '새 요청' (0.25초 톡 · 움직임 줄이기면 없음) — 예전: 없음 */}
+            {isNew(q) && (
+              <span
+                className="ml-1.5 inline-block animate-[pop_0.25s_ease-out_both] rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-brand-700 [animation-delay:60ms] motion-reduce:animate-none"
+                data-pro-quote-new
+              >
+                새 요청
               </span>
             )}
           </span>
@@ -251,10 +281,13 @@ export default async function ProHome(props: PageProps<'/pro'>) {
       )}
 
       {toAnswer.length > 0 && (
-        <section>
+        // ✏️ 정기 개선 2026-12-29 09:35: 회사 칩 줄이 있을 때 이 칸에 data-pq-list (칩이 이 칸 안의 줄만 거름) · 예전: <section>
+        <section data-pq-list={answerCoFilter ? '' : undefined}>
           <h2 className="section-title">
             <Icon name="file" className="text-brand-600" /> 답할 견적 요청
           </h2>
+          {/* ✏️ 정기 개선 2026-12-29 09:35: 3건 이상 · 회사 두 곳 이상이면 회사 칩으로 골라 보기 (목록 구조·순서는 그대로) — 예전: 없음 */}
+          {answerCoFilter && <ProQuoteCoFilter cos={answerCos} total={toAnswer.length} />}
           {/* ✏️ 정기 개선 2026-11-28 15:36: 줄 모양은 그대로 (answerRow) · 안 낸 것·마감 가까운 것 먼저 + 마감 배지 · 6번째부터는 접어서 */}
           <div className="stagger space-y-2">{answerOrder.slice(0, 5).map(answerRow)}</div>
           {answerOrder.length > 5 && (
