@@ -1,7 +1,9 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
+  /* ✏️ 사용자 요청 2026-12-29: 페이퍼로지체(Paperlogy)를 맨 앞에 — 없는 글자·불러오기 전에는 Pretendard로
+     (예전: --font-sans: 'Pretendard Variable', Pretendard, -apple-system, …) */
+  --font-sans: 'Paperlogy', 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
     'Malgun Gothic', system-ui, sans-serif;
   --color-brand-50: #eef4ff;
   --color-brand-100: #dbe6fe;
@@ -164,6 +166,16 @@
        anywhere가 아니라 break-word: anywhere는 표 칸을 한 글자 너비까지 줄여 글자가 세로로 쪼개짐 */
     word-break: keep-all;
     overflow-wrap: break-word;
+  }
+  /* ✏️ 사용자 요청 2026-12-29: 직접 적는 칸(입력칸·긴 글 칸·고르는 칸)은 Pretendard 그대로 — 페이퍼로지체 숫자가 약 30% 넓어서
+     360px 좁은 칸에서 적은 글자 끝이 잘림 (회사 설정 '회사 전화'·'문의 연락처', 공고 수정 조건 '12:00~13:00 점심').
+     제목·버튼·본문 등 나머지 화면 글자는 페이퍼로지체 (새로 추가) */
+  input,
+  textarea,
+  select {
+    font-family:
+      'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic',
+      system-ui, sans-serif;
   }
   /* 제목은 줄 길이를 고르게 (카드의 공고 제목 h3도: '…행사장 안내 / 스태프' 대신 '…대축전 / 행사장 안내 스태프') */
   h1,

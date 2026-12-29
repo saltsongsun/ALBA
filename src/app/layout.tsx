@@ -7,6 +7,8 @@ import NavProgress from '@/components/NavProgress'
 import OfflineBar from '@/components/OfflineBar'
 // Pretendard 가변 폰트를 앱에 포함 (외부 CDN 없이, 화면에 쓰인 글자 묶음만 내려받음)
 import '@/fonts/pretendard/pretendardvariable-dynamic-subset.css'
+// ✏️ 사용자 요청 2026-12-29: 페이퍼로지체(Paperlogy)도 앱에 포함 — 화면 글꼴 1순위, 없는 글자는 위 Pretendard로 (새로 추가, 예전: Pretendard만)
+import '@/fonts/paperlogy/paperlogy-dynamic-subset.css'
 import './globals.css'
 import { APP_DESCRIPTION, APP_NAME, BRAND_COLOR } from '@/lib/brand'
 import { SPLASH } from '@/lib/splash'
