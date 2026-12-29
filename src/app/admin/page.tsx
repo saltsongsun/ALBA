@@ -14,6 +14,8 @@ import { scheduledEnd } from '@/lib/pay'
 import DayTrack from '@/components/DayTrack'
 import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
 import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 17:35 (새로 더함): 근무 시간 막대 '예정 종료'
+import { endOpenCalm } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함): '행사 끝날 때까지' 공고는 예정 종료 3시간 안·버튼 안 받은 사람을 '종료 안 누름'에서 뺌
+import { outAskedPairs } from '@/lib/data' // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함): 사람마다 받은 '근무 종료 확인' 시각
 import JobActions from '@/components/JobActions'
 import { InstallBanner } from '@/components/InstallGuide'
 import { decideApplication, decideSelected, holdApplication, holdSelected, issueDocsNow, nudgeWorkers, rejectWaiting, setJobStatus } from '@/app/actions/admin'
@@ -509,7 +511,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // 기록 정정 요청을 받는 가장 이른 근무 날 (근무자 쪽과 같게 오늘 포함 FIX_DAYS일)
   const fixFrom = kstDate(new Date(Date.now() - (FIX_DAYS - 1) * 86_400_000))
   // ✏️ 정기 개선 2026-11-28 21:36: 사람마다 바뀐 근무 시간(sched_*)이 있으면 그 종료 시각으로 '종료 지남'을 봄
-  type TodayAtt = { job_id: string; user_id: string; clock_out: string | null; sched_start: string | null; sched_end: string | null }
+  // ✏️ 정기 개선 2026-12-29 19:35: clock_in? 더함 (출근한 뒤 근무 종료 버튼을 받았는지 · 예전: job_id·user_id·clock_out·sched_start·sched_end)
+  type TodayAtt = { job_id: string; user_id: string; clock_in?: string | null; clock_out: string | null; sched_start: string | null; sched_end: string | null }
   const todayP = todayIds.length
     ? Promise.all([
         db()
@@ -521,7 +524,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         // ✏️ 정기 개선 2026-11-28 21:36: 근무 종료를 눌렀는지(clock_out)·사람마다 바뀐 근무 시간도 함께 — 종료 시각이 지났는데 아직 근무 중인 사람을 오늘 행사 카드에
         db()
           .from('attendance')
-          .select('job_id, user_id, clock_out, sched_start, sched_end').eq('company_id', admin.companyId)
+          .select('job_id, user_id, clock_in, clock_out, sched_start, sched_end').eq('company_id', admin.companyId) // ✏️ 정기 개선 2026-12-29 19:35: clock_in도 읽음
           .in('job_id', todayIds)
           .eq('work_date', today)
           .then((r) => must(r) as TodayAtt[]),
@@ -791,6 +794,12 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // ✏️ 사용자 요청 2026-12-12: 지금 시간으로는 끝났지만 더 늦게 끝나는 근무시간 변경에 답을 기다리는 사람 (공고마다 · 바뀐 종료 시각) — 새로 추가
   const waitIds: Record<string, string[]> = {}
   const waitEnds: Record<string, Set<string>> = {}
+  // ✏️ 정기 개선 2026-12-29 19:35 — 새로 추가: '행사 끝날 때까지' 공고에서 예정 종료가 지났지만 아직 재촉하지 않을 사람 (근무자 화면과 같은 기준 · lib/endOpen endOpenCalm)
+  //   예정 종료 3시간 안 · 출근한 뒤 '근무 종료 확인'을 안 받음 → 빨간 '종료 안 누름'·확인할 일 줄 대신 카드에 '행사 진행 중 · 끝나면 근무 종료 버튼' 한 줄
+  //   그런 공고가 없으면 읽지 않음 · 버튼 기록을 못 읽으면 예전처럼 모두 '종료 안 누름'
+  const calmIds: Record<string, string[]> = {}
+  const eoToday = todayJobs.filter((j) => isEndOpen(j)).map((j) => j.id)
+  const outAsked = eoToday.length ? await outAskedPairs(admin.companyId, eoToday).catch(() => null) : null
   for (const a of todayAtts) {
     const j = todayJobs.find((t) => t.id === a.job_id)
     if (!j || a.clock_out) continue
@@ -803,6 +812,14 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       ;(waitIds[a.job_id] ??= []).push(a.user_id)
       ;(waitEnds[a.job_id] ??= new Set()).add(hhmm(ask.end_time))
       continue
+    }
+    // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함): '행사 끝날 때까지' 공고 · 예정 종료 3시간 안 · 출근한 뒤 버튼 안 받음 → 따로 (위 calmIds)
+    if (outAsked) {
+      const at = outAsked.get(`${a.job_id}|${a.user_id}`)
+      if (endOpenCalm(j, scheduledEnd(sh, today).getTime(), !!at && (!a.clock_in || at > a.clock_in))) {
+        ;(calmIds[a.job_id] ??= []).push(a.user_id)
+        continue
+      }
     }
     ;(overIds[a.job_id] ??= []).push(a.user_id)
     ;(overEnds[a.job_id] ??= new Set()).add(hhmm(sh.end_time))
@@ -2550,6 +2567,21 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                         </ConfirmSubmit>
                       </form>
                     </div>
+                  </div>
+                )}
+                {/* ✏️ 정기 개선 2026-12-29 19:35 — 새로 추가: '행사 끝날 때까지' 공고에서 예정 종료가 지났지만 아직 재촉하지 않을 때 (위 빨간 '종료 안 누름' 대신)
+                    예정 시각은 위 근무 시간 막대에 '⏳ 예정 HH:MM 지남'으로 이미 있어서 다시 안 적음 · 행사가 끝나면 누를 버튼만 한 줄
+                    보내면 받은 사람은 예전처럼 '종료 안 누름 · 읽음 n/m'으로 옮겨 감 · 0.25초 올라옴 (움직임 줄이기면 없음) */}
+                {(calmIds[j.id]?.length ?? 0) > 0 && !overJobs.includes(j) && (
+                  <div className="flex animate-rise items-center justify-between gap-2 border-t border-line pt-2.5 [animation-duration:250ms] motion-reduce:animate-none" data-end-open-calm>
+                    <span className="min-w-0 truncate text-xs text-sub" data-lg-wrap>
+                      <b className="font-semibold text-brand-700">행사 진행 중</b> · {calmIds[j.id].length}명
+                    </span>
+                    <form action={nudgeWorkers.bind(null, j.id, 'clockout', today, 'dashboard')} className="shrink-0">
+                      <ConfirmSubmit className="btn-gray btn-sm" confirmText={`${openToday[j.id] ?? calmIds[j.id].length}명에게 보낼까요?`} track="근무 종료 버튼(대시보드)">
+                        끝나면 종료 버튼
+                      </ConfirmSubmit>
+                    </form>
                   </div>
                 )}
                 {/* ✏️ 정기 개선 2026-12-13 18:35 — 새로 추가: 오늘 아파서·다쳐서·개인 사정으로 쉬는 사람 · 먼저 귀가한 사람 (이름 · 사유 칩 3명까지 → 출퇴근 탭 '이날 쉼' 상자로)

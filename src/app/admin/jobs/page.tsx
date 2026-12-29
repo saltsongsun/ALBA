@@ -19,6 +19,8 @@ import { requireAdmin } from '@/lib/session'
 import { fmtDate, fmtDateRange, kstDate } from '@/lib/time'
 import { fullAhead as fullAheadOf, JOB_WITH_APP_DATES } from '@/lib/fullness'
 import { workOver } from '@/lib/pay'
+import { jobDay, scheduledEnd } from '@/lib/pay' // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함): '행사 끝날 때까지' 공고 예정 종료
+import { END_OPEN_GRACE_MS, isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함)
 import type { Job } from '@/lib/types'
 import { viewStats } from '@/lib/views'
 import SearchInput from '@/components/SearchInput'
@@ -222,7 +224,10 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
     const overN = j.status === 'cancelled' || j.status === 'draft' ? 0 : (overBy[j.id] ?? 0)
     if (overN > 0) acts.push({ key: 'over', href: `${base}?tab=att&date=${today}`, label: `종료 안 누름 ${overN}명`, icon: 'flag', tone: ACT_TONE.rose })
     // ✏️ 정기 개선 2026-12-26 12:35: 앞에 'overN === 0 &&' 추가 · 예전: if (dayTag(j)?.[0] === '오늘' && (counts[j.id] ?? 0) > 0 && !ended) acts.push(…)
-    if (overN === 0 && dayTag(j)?.[0] === '오늘' && (counts[j.id] ?? 0) > 0 && !ended) acts.push({ key: 'att', href: `${base}?tab=att`, label: '출퇴근 보기', icon: 'clock', tone: ACT_TONE.emerald })
+    // ✏️ 정기 개선 2026-12-29 19:35: '!ended' → '(!ended || endOpenLive)' — '행사 끝날 때까지' 공고는 예정 종료 뒤 3시간 안이면 행사가 이어지는 중일 수 있어서 '출퇴근 보기'를 그대로 둠
+    //   (이때 '종료 안 누름'은 근무 종료 버튼을 받은 사람만 셈 · overEndByJob) · 예전: 예정 종료가 지나면 버튼이 사라져 진행 중인 행사가 목록에서 안 보였음
+    const endOpenLive = isEndOpen(j) && j.end_date === today && Date.now() < scheduledEnd(jobDay(j, today), today).getTime() + END_OPEN_GRACE_MS
+    if (overN === 0 && dayTag(j)?.[0] === '오늘' && (counts[j.id] ?? 0) > 0 && (!ended || endOpenLive)) acts.push({ key: 'att', href: `${base}?tab=att`, label: '출퇴근 보기', icon: 'clock', tone: ACT_TONE.emerald })
     const wait = waitingBy[j.id] ?? 0
     if (wait > 0 && j.status !== 'cancelled' && j.status !== 'draft')
       acts.push({ key: 'apps', href: `${base}?tab=apps`, label: fullWait(j) || ended || j.status !== 'open' ? `대기 ${wait}명 결과 알림` : `대기 ${wait}명 확정`, icon: 'users', tone: ACT_TONE.amber })

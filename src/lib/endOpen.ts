@@ -39,3 +39,13 @@ export function withEndOpen(conditions: JobCondition[] | null | undefined, on: b
 
 /** 계약서 '근무시간' 뒤에 붙는 말 (끝나는 시간을 모르는 공고만 · 아니면 '') */
 export const END_OPEN_DOC_NOTE = ' · 실제 종료가 예정과 다르면 출퇴근 기록에 따라 실제 근로시간으로 계산하여 지급'
+
+// ✏️ 정기 개선 2026-12-29 19:35 — 새로 추가: 관리자 화면도 근무자 화면(data.ts overdueShiftFor)과 같은 기준으로
+//   '행사 끝날 때까지' 공고는 예정 종료가 지나도 3시간 안이고, 출근한 뒤 담당자가 그 사람에게 '🏁 근무 종료 확인'을 안 보냈으면
+//   아직 '종료 안 누름'으로 재촉하지 않음 (행사가 길어져 일하는 중일 수 있어서) · 3시간이 지나거나 버튼을 보내면 예전처럼 '종료 안 누름'
+export const END_OPEN_GRACE_MS = 3 * 3_600_000
+
+/** 예정 종료가 지났지만 아직 조용히 둘 사람인지 (schedEndMs: 그 사람 예정 종료 · asked: 출근한 뒤 근무 종료 버튼을 받았는지) */
+export function endOpenCalm(job: { conditions?: JobCondition[] | null } | null | undefined, schedEndMs: number, asked: boolean, now = Date.now()): boolean {
+  return isEndOpen(job) && !asked && now < schedEndMs + END_OPEN_GRACE_MS
+}

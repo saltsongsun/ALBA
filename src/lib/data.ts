@@ -17,6 +17,7 @@ import { askToText, latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용
 import { dayStart } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import type { DayTimes } from './types' // ✏️ 정기 개선 2026-12-26 20:35: 집결 없음 칩이 날짜별 시간을 읽게 (새로 추가)
 import { isEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 예정 종료에 바로 '근무 종료' 안내를 띄우지 않으려고
+import { endOpenCalm } from './endOpen' // ✏️ 정기 개선 2026-12-29 19:35: 관리자 '종료 안 누름' 수도 근무자 화면과 같은 기준 (새로 더함)
 import type { JobCondition } from './types' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고)
 
 const COMPANY_COLS =
@@ -625,6 +626,52 @@ export async function lapsedWaiting(companyId: string, today: string): Promise<{
 }
 
 /**
+ * ✏️ 정기 개선 2026-12-29 19:35 — 새로 추가: 이 공고들에서 담당자가 사람마다 마지막으로 보낸 '🏁 근무 종료 확인' 시각 (이 회사 문의함만 · company_id)
+ * { '공고 id|사람 id': 시각 } · 읽기만 — '행사 끝날 때까지' 공고에서 버튼을 받은 사람만 '종료 안 누름'으로 셈 (근무자 화면과 같은 기준)
+ */
+export async function outAskedPairs(companyId: string, jobIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (!jobIds.length) return out
+  const rows = must(
+    await db()
+      .from('messages')
+      .select('job_id, thread_user_id, body, created_at, company_id')
+      .eq('company_id', companyId)
+      .in('job_id', jobIds)
+      .eq('from_admin', true)
+      .order('created_at', { ascending: false })
+      .limit(1000),
+  ) as { job_id: string | null; thread_user_id: string; body: string | null; created_at: string; company_id: string | null }[]
+  for (const m of rows) {
+    if (m.company_id !== companyId || !m.job_id || !jobIds.includes(m.job_id) || !m.body?.startsWith(OUT_ASK_HEAD)) continue
+    const k = `${m.job_id}|${m.thread_user_id}`
+    const prev = out.get(k)
+    if (!prev || m.created_at > prev) out.set(k, m.created_at)
+  }
+  return out
+}
+
+/** ✏️ 정기 개선 2026-12-29 19:35 — 새로 추가: 아래 overEndNow·overEndByJob이 같이 씀 — '행사 끝날 때까지' 공고에서 아직 조용히 둘 기록인지
+ *  그런 공고가 없으면 읽지 않음 · 버튼 기록을 못 읽으면 예전처럼 모두 '종료 안 누름'으로 셈 (안내를 놓치지 않게) */
+async function endOpenCalmOf(
+  companyId: string,
+  byId: Map<string, Pick<Job, 'id' | 'start_time' | 'end_time'> & { conditions?: JobCondition[] | null }>,
+  today: string,
+  now: number,
+): Promise<(a: { job_id: string; user_id: string; clock_in?: string | null; sched_start: string | null; sched_end: string | null }) => boolean> {
+  const eo = [...byId.values()].filter((j) => isEndOpen(j)).map((j) => j.id)
+  if (!eo.length) return () => false
+  const asked = await outAskedPairs(companyId, eo).catch(() => null)
+  if (!asked) return () => false
+  return (a) => {
+    const j = byId.get(a.job_id)
+    if (!j || !isEndOpen(j)) return false
+    const at = asked.get(`${a.job_id}|${a.user_id}`)
+    return endOpenCalm(j, scheduledEnd(shiftOf(j, a), today).getTime(), !!at && (!a.clock_in || at > a.clock_in), now)
+  }
+}
+
+/**
  * ✏️ 정기 개선 2026-11-29 00:36: 종료 안 누름 — 오늘 근무 종료 시각이 지났는데 아직 '근무 종료'를 안 누른 사람 수 (이 회사 자료만 · company_id).
  * 관리자 홈 '오늘 진행 행사' 카드의 '종료 안 누름'과 같은 기준 (사람마다 바뀐 근무 시간이 있으면 그 종료 시각 · 오늘 기록만).
  * 여러 회사를 맡은 관리자 홈의 다른 회사 칩에 씀 — 회사를 바꿔 보지 않아도 퇴근 처리가 남은 회사가 보이게
@@ -634,25 +681,25 @@ export async function overEndNow(companyId: string, today: string, now = Date.no
     must(
       await db()
         .from('jobs')
-        .select('id, status, start_date, end_date, start_time, end_time, day_times, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
+        .select('id, status, start_date, end_date, start_time, end_time, day_times, company_id, conditions') // ✏️ 정기 개선 2026-12-29 19:35: conditions도 읽음 ('행사 끝날 때까지' 공고 알아보기 · 예전: …, company_id까지) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
         .eq('company_id', companyId)
         .in('status', ['open', 'closed'])
         .gte('end_date', today)
         .lte('start_date', today),
-    ) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { company_id: string })[]
+    ) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'conditions'> & { company_id: string })[] // ✏️ 정기 개선 2026-12-29 19:35: 'conditions' 더함
   ).filter((j) => j.company_id === companyId && (j.status === 'open' || j.status === 'closed') && j.start_date <= today && j.end_date >= today)
   if (!jobs.length) return 0
   const byId = new Map(jobs.map((j) => [j.id, j]))
   const atts = must(
     await db()
       .from('attendance')
-      .select('job_id, user_id, work_date, clock_out, sched_start, sched_end, company_id')
+      .select('job_id, user_id, work_date, clock_in, clock_out, sched_start, sched_end, company_id') // ✏️ 정기 개선 2026-12-29 19:35: clock_in도 (출근한 뒤 버튼을 받았는지)
       .eq('company_id', companyId)
       .eq('work_date', today)
       .is('clock_out', null)
       .in('job_id', [...byId.keys()])
       .limit(2000),
-  ) as { job_id: string; user_id: string; work_date: string; clock_out: string | null; sched_start: string | null; sched_end: string | null; company_id: string }[]
+  ) as { job_id: string; user_id: string; work_date: string; clock_in?: string | null; clock_out: string | null; sched_start: string | null; sched_end: string | null; company_id: string }[] // ✏️ 정기 개선 2026-12-29 19:35: clock_in 더함
   // ✏️ 사용자 요청 2026-12-12 "일정변경이 된거면 종료를 안누름이 아니라 변경동의": 더 늦게 끝나는 근무시간 변경에 답을 기다리는 사람은 빼고 셈 (관리자 홈 카드와 같은 기준 · 이 회사 요청만)
   const asks = atts.length
     ? (must(
@@ -665,10 +712,13 @@ export async function overEndNow(companyId: string, today: string, now = Date.no
           .limit(500),
       ) as { job_id: string; user_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string; status: string; company_id: string }[]).filter((c) => c.status === 'pending' && c.company_id === companyId)
     : []
+  // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함): '행사 끝날 때까지' 공고에서 예정 종료 3시간 안 · 버튼 안 받은 사람은 뺌 (근무자 화면과 같은 기준)
+  const calm = await endOpenCalmOf(companyId, byId, today, now)
   return atts.filter((a) => {
     const j = byId.get(a.job_id)
     // ✏️ 사용자 요청 2026-12-12: '&& !waitingAsk(…)' 추가 · 예전: … && workOver(shiftOf(j, a), today, now)
-    return !!j && a.company_id === companyId && a.work_date === today && !a.clock_out && workOver(shiftOf(j, a), today, now) && !waitingAsk(asks, a.job_id, a.user_id, today, now)
+    // ✏️ 정기 개선 2026-12-29 19:35: 끝에 '&& !calm(a)' 더함
+    return !!j && a.company_id === companyId && a.work_date === today && !a.clock_out && workOver(shiftOf(j, a), today, now) && !waitingAsk(asks, a.job_id, a.user_id, today, now) && !calm(a)
   }).length
 }
 
@@ -683,25 +733,25 @@ export async function overEndByJob(companyId: string, today: string, now = Date.
     must(
       await db()
         .from('jobs')
-        .select('id, status, start_date, end_date, start_time, end_time, day_times, company_id') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): main 합치면서 day_times도 읽음 (예전: day_times 없이 기본 시간만)
+        .select('id, status, start_date, end_date, start_time, end_time, day_times, company_id, conditions') // ✏️ 정기 개선 2026-12-29 19:35: conditions도 읽음 ('행사 끝날 때까지' 공고 알아보기 · 예전: …, company_id까지) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): main 합치면서 day_times도 읽음 (예전: day_times 없이 기본 시간만)
         .eq('company_id', companyId)
         .in('status', ['open', 'closed'])
         .gte('end_date', today)
         .lte('start_date', today),
-    ) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time'> & { company_id: string })[]
+    ) as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'conditions'> & { company_id: string })[] // ✏️ 정기 개선 2026-12-29 19:35: 'conditions' 더함
   ).filter((j) => j.company_id === companyId && (j.status === 'open' || j.status === 'closed') && j.start_date <= today && j.end_date >= today)
   if (!jobs.length) return {}
   const byId = new Map(jobs.map((j) => [j.id, j]))
   const atts = must(
     await db()
       .from('attendance')
-      .select('job_id, user_id, work_date, clock_out, sched_start, sched_end, company_id')
+      .select('job_id, user_id, work_date, clock_in, clock_out, sched_start, sched_end, company_id') // ✏️ 정기 개선 2026-12-29 19:35: clock_in도 (출근한 뒤 버튼을 받았는지)
       .eq('company_id', companyId)
       .eq('work_date', today)
       .is('clock_out', null)
       .in('job_id', [...byId.keys()])
       .limit(2000),
-  ) as { job_id: string; user_id: string; work_date: string; clock_out: string | null; sched_start: string | null; sched_end: string | null; company_id: string }[]
+  ) as { job_id: string; user_id: string; work_date: string; clock_in?: string | null; clock_out: string | null; sched_start: string | null; sched_end: string | null; company_id: string }[] // ✏️ 정기 개선 2026-12-29 19:35: clock_in 더함
   if (!atts.length) return {}
   const asks = (must(
     await db()
@@ -714,10 +764,12 @@ export async function overEndByJob(companyId: string, today: string, now = Date.
   ) as { job_id: string; user_id: string; work_date: string | null; start_time: string; end_time: string; created_at: string; status: string; company_id: string }[]).filter((c) => c.status === 'pending' && c.company_id === companyId)
   const out: Record<string, number> = {}
   const seen = new Set<string>()
+  const calm = await endOpenCalmOf(companyId, byId, today, now) // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함): 위 overEndNow와 같은 기준
   for (const a of atts) {
     const j = byId.get(a.job_id)
     if (!j || a.company_id !== companyId || a.work_date !== today || a.clock_out) continue
     if (!workOver(shiftOf(j, a), today, now) || waitingAsk(asks, a.job_id, a.user_id, today, now)) continue
+    if (calm(a)) continue // ✏️ 정기 개선 2026-12-29 19:35 (새로 더함): '행사 끝날 때까지' 공고 · 예정 종료 3시간 안 · 버튼 안 받음
     // 같은 사람 기록이 두 줄이어도 1명
     const k = `${a.job_id}|${a.user_id}`
     if (seen.has(k)) continue
