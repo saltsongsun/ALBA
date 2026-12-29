@@ -85,13 +85,22 @@ export function OtherCompanyWorkList({ rows }: { rows: OtherWork[] }) {
       className="animate-slide-down rounded-xl bg-bg px-3.5 py-2.5 [animation-duration:200ms] motion-reduce:animate-none"
       data-worker-other-list
     >
-      <ul className="space-y-1">
-        {rows.map((r) => (
-          <li key={r.id} className="flex items-baseline gap-2 text-sm" data-worker-other-row>
+      {/* ✏️ 정기 개선 2026-12-30 01:35: 줄마다 밑에 얇은 막대 (가장 많이 일한 회사 = 꽉 참 · 일한 날 비율) — 0.25초 왼쪽부터 자람 · 움직임 줄이기면 바로
+          예전: <ul className="space-y-1"> · <li className="flex items-baseline gap-2 text-sm"> (막대 없음 · 글자·순서는 그대로) */}
+      <ul className="space-y-1.5">
+        {rows.map((r, i) => (
+          <li key={r.id} className="relative flex items-baseline gap-2 pb-1 text-sm" data-worker-other-row>
             <b className="min-w-0 flex-1 truncate font-semibold">{r.name}</b>
             <span className="shrink-0 whitespace-nowrap text-sub tabular-nums">
               근무 <b className="font-semibold text-emerald-700">{r.days}일</b> · 마지막 {md(r.last)}
             </span>
+            <i aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-line" />
+            <i
+              aria-hidden
+              className="pointer-events-none absolute bottom-0 left-0 h-0.5 origin-left animate-grow rounded-full bg-emerald-500/70 [animation-duration:250ms] motion-reduce:animate-none"
+              style={{ width: `${Math.max(6, Math.round((r.days / Math.max(...rows.map((x) => x.days), 1)) * 100))}%`, animationDelay: `${i * 40}ms` }}
+              data-worker-other-bar
+            />
           </li>
         ))}
       </ul>

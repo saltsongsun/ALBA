@@ -41,6 +41,11 @@ import { monthLabel } from '@/lib/docList'
 // ✏️ 정기 개선 2026-12-06 11:35: 내가 함께 맡은 다른 회사에서 일한 날 칩 (예전: 없음)
 import OtherCompanyWork, { OtherCompanyWorkList, type OtherWork } from '@/components/OtherCompanyWork'
 import BankCheck from '@/components/BankCheck' // ✏️ 정기 개선 2026-12-12 01:35
+// ✏️ 정기 개선 2026-12-30 01:35: 내 다른 회사에서 확정된 앞으로 14일 근무 상자 · 날짜별 시간 · 날짜 목록 (새로 추가 · 예전: 없음)
+import OtherCompanyNext, { type OtherNext } from '@/components/OtherCompanyNext'
+import { jobDay } from '@/lib/pay'
+import { dateList, hhmm, kstAt } from '@/lib/time'
+import { isEndOpen } from '@/lib/endOpen'
 
 export const metadata: Metadata = { title: '근무자 정보' }
 
@@ -183,6 +188,43 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           }),
       )
     : Promise.resolve([])
+  // ✏️ 정기 개선 2026-12-30 01:35 — 새로 추가: 내가 함께 맡은 다른 회사에서 이 사람이 확정된 앞으로 14일 근무 (오늘 포함 · 아직 안 끝난 날만)
+  //   위 '내 다른 회사'와 같은 회사만 (내가 소속된 곳 · 최고 관리자로 둘러보는 회사·지금 보는 회사는 빼고) · 공고 제목·다른 사람 정보는 안 가져옴
+  //   고른 날(available_dates)·날짜별 시간(day_times)·밤샘 근무 반영 · 확정만 (대기·취소·미선발 빼고) · 모집 중/마감 공고만
+  const nextUntil = new Date(Date.parse(`${today}T00:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10)
+  type NextRaw = { company_id: string; date: string; start: string; end: string; open: boolean; a: number; b: number }
+  const otherNextP: Promise<NextRaw[]> = otherMine.length
+    ? Promise.resolve(
+        db()
+          .from('applications')
+          .select('company_id, status, available_dates, job:jobs(company_id, status, start_date, end_date, start_time, end_time, day_times, conditions)')
+          .eq('user_id', id)
+          .eq('status', 'approved')
+          .in('company_id', otherMine.map((c) => c.id))
+          .limit(500)
+          .then((r) => {
+            const now = Date.now()
+            const out: NextRaw[] = []
+            for (const a of must(r) as unknown as { company_id: string; status: string; available_dates: string[] | null; job: (Pick<Job, 'company_id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times' | 'conditions'>) | null }[]) {
+              const j = a.job
+              // 한 번 더 확인: 확정 · 내가 맡은 다른 회사 · 공고도 같은 회사 · 모집 중/마감 · 14일 안
+              if (a.status !== 'approved' || !j || j.company_id !== a.company_id || !otherMine.some((c) => c.id === a.company_id)) continue
+              if (!['open', 'closed'].includes(j.status) || j.end_date < today || j.start_date > nextUntil) continue
+              for (const d of dateList(j.start_date > today ? j.start_date : today, j.end_date < nextUntil ? j.end_date : nextUntil)) {
+                if (a.available_dates?.length && !a.available_dates.includes(d)) continue
+                const t = jobDay(j, d)
+                const s = kstAt(d, t.start_time).getTime()
+                let e = kstAt(d, t.end_time).getTime()
+                if (e <= s) e += 86_400_000
+                if (e <= now) continue // 오늘 이미 끝난 근무는 뺌
+                out.push({ company_id: a.company_id, date: d, start: hhmm(t.start_time), end: hhmm(t.end_time), open: isEndOpen(j), a: s, b: e })
+              }
+            }
+            return out.sort((x, y) => x.a - y.a).slice(0, 60)
+          }),
+      )
+    : Promise.resolve([])
+  otherNextP.catch(() => {}) // ✏️ 정기 개선 2026-12-30 01:35 — 새로 추가
   otherWorkP.catch(() => {})
   relatedP.catch(() => {})
   batchP.catch(() => {})
@@ -208,14 +250,42 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
     ((await db().from('messages').select('id', { count: 'exact', head: true }).eq('company_id', admin.companyId).eq('thread_user_id', id).then((r) => r.count, () => 0)) ?? 0) > 0
   // 병아리 레벨 (명단과 같게 이 회사 기록만 · 아르바이트만) — 사용자 요청 2026-11-13 '레벨도 근무자명단에 표기'
   // 레벨 · 주휴수당 포함 금액 · 계좌 요청 기록을 함께 기다림
-  const [levels, attsPay, askedRaw, pd, otherWork] = await Promise.all([
+  // ✏️ 정기 개선 2026-12-30 01:35: 끝에 otherNextRaw(다른 회사 앞으로 14일 근무)도 함께 기다림 — 예전: const [levels, attsPay, askedRaw, pd, otherWork] = await Promise.all([ … otherWorkP … ])
+  const [levels, attsPay, askedRaw, pd, otherWork, otherNextRaw] = await Promise.all([
     (u.member_type ?? 'worker') === 'worker' ? companyLevels(admin.companyId, [u]) : Promise.resolve(new Map()),
     withWeeklyPay(atts, admin.companyId),
     askedP,
     // 근무 이력의 지급 상태: 이 회사가 알린 정산일 · 이 회사로 온 급여 문의만 (다른 회사 안내는 읽지 않음)
     atts.length ? workerPaydays(id, admin.companyId).catch(() => null) : Promise.resolve(null),
     otherWorkP.catch(() => [] as OtherWork[]), // ✏️ 정기 개선 2026-12-06 11:35
+    otherNextP.catch(() => [] as NextRaw[]), // ✏️ 정기 개선 2026-12-30 01:35 — 새로 추가
   ])
+  // ✏️ 정기 개선 2026-12-30 01:35 — 새로 추가: 다른 회사 근무가 이 회사 확정 근무와 시간이 겹치는지 / 같은 날인지
+  //   이 회사 확정 지원만 (apps는 이 회사 것만 읽음) · 모집 중/마감 공고 · 같은 14일 · 고른 날·날짜별 시간·밤샘 반영
+  const myWins = otherNextRaw.length
+    ? apps
+        .filter((a) => a.status === 'approved' && a.job && a.job.company_id === admin.companyId && ['open', 'closed'].includes(a.job.status))
+        .flatMap((a) =>
+          dateList(a.job.start_date > today ? a.job.start_date : today, a.job.end_date < nextUntil ? a.job.end_date : nextUntil)
+            .filter((d) => !a.available_dates?.length || a.available_dates.includes(d))
+            .map((d) => {
+              const t = jobDay(a.job, d)
+              const s = kstAt(d, t.start_time).getTime()
+              let e = kstAt(d, t.end_time).getTime()
+              if (e <= s) e += 86_400_000
+              return { d, s, e }
+            }),
+        )
+    : []
+  const otherNext: OtherNext[] = otherNextRaw.map((n) => ({
+    id: n.company_id,
+    name: otherMine.find((c) => c.id === n.company_id)?.name ?? '',
+    date: n.date,
+    start: n.start,
+    end: n.end,
+    open: n.open,
+    clash: myWins.some((w) => w.s < n.b && n.a < w.e) ? 'time' : myWins.some((w) => w.d === n.date) ? 'day' : null,
+  }))
   // ✏️ 사용자 요청 2026-12-12 "일정변경이 된거면 종료를 안누름이 아니라 변경동의" — 새로 추가: 오늘 근무 중인 기록이 있을 때만 이 사람의 답 기다림 근무시간 변경 요청 (이 회사 요청만)
   const waitAsks = atts.some((a) => a.work_date === today && !!a.clock_in && !a.clock_out)
     ? (
@@ -376,6 +446,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           </Head>
           {/* ✏️ 정기 개선 2026-12-06 11:35: 위 '내 다른 회사' 칩을 누르면 펼쳐지는 회사별 목록 (카드 전체 너비 · 예전: 없음) */}
           <OtherCompanyWorkList rows={otherWork} />
+          {/* ✏️ 정기 개선 2026-12-30 01:35: 내 다른 회사에서 확정된 앞으로 14일 근무 (회사 · 날짜 · 시간 · 이 회사 근무와 겹침/같은 날) — 예전: 없음 */}
+          <OtherCompanyNext rows={otherNext} today={today} />
           {/* ✏️ 오늘 근무 한 줄: 전화 받고 '지금 어디예요?' 할 때 바로 · 누르면 그 공고 출퇴근 탭 — 정기 개선 2026-11-26 17:35 */}
           {workLine && <TodayWorkLine line={workLine} className="animate-rise rounded-xl bg-bg px-3 py-2 [animation-duration:250ms]" data-worker-today />}
           {/* 경력 (본인이 적은 행사 경험) */}
