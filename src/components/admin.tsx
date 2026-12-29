@@ -19,6 +19,7 @@ import SetupChecklist from './SetupChecklist'
 import BizNoField from './BizNoField'
 import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-06 23:35: 회사 설정 체크 목록 '숫자 확인'
 import { MIN_WAGE_2026 } from '@/lib/pay'
+import { MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 기본 시급 칸 2027년 최저임금 한 줄 (새 파일)
 
 export function RevealRrn({ userId, masked }: { userId: string; masked: string | null }) {
   const [state, action] = useActionState(revealRrn.bind(null, userId), null)
@@ -890,10 +891,25 @@ function WageDefault({ value }: { value: number }) {
   const [n, setN] = useState(value)
   const low = n > 0 && n < MIN_WAGE_2026
   const min = MIN_WAGE_2026.toLocaleString()
+  // ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 2027-01-01부터 최저 시급 10,700원 — 칸 아래 한 줄 더 (위 2026년 안내는 그대로 · 저장할 때 서버가 맞추는 기준도 그대로)
+  //   10,700원보다 적으면 주황 + '맞추기'(칸에 10,700 넣고 0.7초 초록 테두리 · 저장은 사람이) · 넘으면 초록 ✓ · 2026년 최저보다도 적으면 위 안내만
+  const ref = useRef<HTMLInputElement>(null)
+  const low27 = n > 0 && !low && n < MIN_WAGE_2027
+  const fix27 = () => {
+    const el = ref.current
+    if (!el) return
+    el.value = String(MIN_WAGE_2027)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    setN(MIN_WAGE_2027)
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      el.animate?.([{ boxShadow: '0 0 0 3px rgb(16 185 129 / 0.5)' }, { boxShadow: '0 0 0 3px rgb(16 185 129 / 0)' }], { duration: 700, easing: 'ease-out' })
+    }
+  }
   return (
     <label className="col-span-2 sm:col-span-1">
       <span className="label">기본 시급(원)</span>
       <input
+        ref={ref /* ✏️ 정기 개선 2026-12-30 06:35: '맞추기'가 값을 넣으려고 ref만 더함 */}
         type="number"
         name="default_hourly_wage"
         className="input"
@@ -912,6 +928,30 @@ function WageDefault({ value }: { value: number }) {
           `새 공고에 먼저 들어가요 · 2026년 최저 ${min}원`
         )}
       </span>
+      {/* ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가 (위 설명) */}
+      {n > 0 && !low && (
+        <span
+          key={low27 ? 'low27' : 'ok27'}
+          className={`hint mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 animate-[pop_0.2s_var(--ease-spring)_both] motion-reduce:animate-none ${low27 ? 'font-semibold text-amber-700' : 'text-emerald-700'}`}
+          data-wage27-hint={low27 ? 'low' : 'ok'}
+        >
+          {low27 ? (
+            <>
+              <span>📅 1/1부터 2027년 최저 {MIN_WAGE_2027.toLocaleString()}원</span>
+              <button
+                type="button"
+                onClick={fix27}
+                data-wage27-fix
+                className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-300 transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+              >
+                {MIN_WAGE_2027.toLocaleString()}원으로 맞추기
+              </button>
+            </>
+          ) : (
+            `✓ 2027년 최저 ${MIN_WAGE_2027.toLocaleString()}원도 넘어요`
+          )}
+        </span>
+      )}
     </label>
   )
 }

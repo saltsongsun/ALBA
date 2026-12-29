@@ -95,7 +95,9 @@ const FULL = `${BASIC}\n- 휴게시간: {{휴게시간}}\n- 임금지급일: {{�
   const sum = await a.locator('[data-todo]').evaluateAll((els) => els.reduce((t, el) => { const b = ([...el.querySelectorAll('b')].pop()?.textContent ?? '0').trim(); return t + (/칸$/.test(b) ? 1 : Number(b.replace(/\D/g, '') || 0)) }, 0))
   ok('합계 = 줄 숫자 더한 값 (서식 칸 줄은 1)', total === sum && total >= 1, `${total} / ${sum}`)
   // 회사 분리 · 빼는 공고
-  const all = (await a.locator('[data-todo]').allInnerTexts()).join(' ')
+  // ✏️ 정기 개선 2026-12-30 06:35: 새 '2027년 최저임금보다 낮은 공고' 할 일 줄은 공고 이름(1/4 근무 · 시급 10,320원인 '종이 계약 공고 523')을 보여 줘서 이 서식 검사에서는 뺌
+  //   예전: const all = (await a.locator('[data-todo]').allInnerTexts()).join(' ')
+  const all = (await a.locator('[data-todo]:not([data-todo="wage27"])').allInnerTexts()).join(' ')
   ok('다른 회사 서식·공고는 안 섞임', (await row(a, OT).count()) === 0 && !all.includes('다른회사서식523') && !all.includes('다른 회사 공고 523'))
   ok('우리 공고에 다른 회사 서식 번호를 넣어도 안 읽음', !all.includes('섞인 번호 공고 523'))
   ok('종이로 받는 공고의 계약서는 안 셈', (await row(a, TPL3).count()) === 0 && !all.includes('종이 계약 공고 523'))

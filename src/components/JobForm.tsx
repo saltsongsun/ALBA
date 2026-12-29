@@ -5,6 +5,7 @@ import { copyTemplateHere, restoreDefaultTemplatesHere, saveJob } from '@/app/ac
 import type { OtherTpl } from '@/lib/otherTemplates'
 import { won } from '@/lib/format'
 import { estimateDay, MIN_WAGE_2026, type PayRule } from '@/lib/pay'
+import { MIN_WAGE_2027, reaches2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 안내 (새 파일 · 저장 막는 기준은 그대로)
 import { fmtDate, kstDate, minutesText } from '@/lib/time'
 import { headcountTbd, JOB_FIELDS, shows } from '@/lib/jobFields'
 import { mapLinks } from '@/lib/map'
@@ -243,6 +244,53 @@ function Field({ label, children, hint, warn, className = '' }: { label: string;
       {hint && <p className={`hint ${warn ? 'font-semibold text-amber-700' : ''}`} data-warn={warn ? '' : undefined}>{hint}</p>}
     </div>
   )
+}
+
+// ✏️ 정기 개선 2026-12-30 06:35 — 새 부품: 2027년 최저임금 안내 한 줄 (1/1부터 시급 10,700원 · 알려 주기만, 저장 막는 기준은 2026년 그대로)
+//   낮으면: 노란 줄 + '…원으로 맞추기' (누르면 그 칸에 값만 넣고 칸이 0.7초 초록 테두리 — 기존 put·flash) · 맞춘 뒤: '✓ … 저장해야 바뀌어요' (pop 0.25초)
+//   줄이 나올 때 pop 0.2초 · 움직임 줄이기면 움직임 없이
+function Wage27Line({ low, daily, onFix }: { low: { name: string; to: number; label: string } | null; daily: number; onFix: (name: string, to: number) => void }) {
+  const [fixed, setFixed] = useState(false)
+  const lowKey = low ? `${low.name}:${low.to}` : ''
+  useEffect(() => {
+    if (lowKey) setFixed(false)
+  }, [lowKey])
+  if (low)
+    return (
+      <div
+        id="wage-2027"
+        role="status"
+        data-wage27="low"
+        className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-amber-50 px-3 py-2 text-[13px] leading-snug text-amber-800 ring-1 ring-amber-200 animate-[pop_0.2s_var(--ease-spring)_both] motion-reduce:animate-none"
+      >
+        {/* 글은 한 줄을 다 쓰고 버튼은 아래 줄로 (360px에서 '2027년 / 근무일이…'처럼 4줄로 쪼개지지 않게) */}
+        <span className="min-w-0 basis-full break-keep">
+          📅 2027년 근무일이 있어요 · 1/1부터{' '}
+          <span className="whitespace-nowrap">
+            최저 시급 <b className="font-bold">{MIN_WAGE_2027.toLocaleString()}원</b>
+          </span>
+          {daily > 0 && <span className="text-amber-700"> (이 시간이면 일급 {daily.toLocaleString()}원 이상)</span>}
+        </span>
+        <button
+          type="button"
+          data-wage27-fix
+          onClick={() => {
+            onFix(low.name, low.to)
+            setFixed(true)
+          }}
+          className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-300 transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+        >
+          {low.label}으로 맞추기
+        </button>
+      </div>
+    )
+  if (fixed)
+    return (
+      <p role="status" data-wage27="ok" className="mt-2 text-xs font-semibold text-emerald-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">
+        ✓ 2027년 최저임금에 맞췄어요 · 저장해야 바뀌어요
+      </p>
+    )
+  return null
 }
 
 // ✏️ 정기 개선 2026-12-09 14:35: warn — 노란 한 줄 (서식에 꼭 넣을 칸이 빠졌을 때) · 예전: warn 없음
@@ -677,6 +725,17 @@ export default function JobForm({
   const hourlyLow = payType === 'hourly' && hourlyNow > 0 && hourlyNow < MIN_WAGE_2026
   const minDaily = est && est.paidMin > 0 ? Math.ceil((est.paidMin / 60) * MIN_WAGE_2026) : 0
   const dailyLow = payType === 'daily' && minDaily > 0 && dailyNow > 0 && dailyNow < minDaily
+  // ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 근무일이 2027-01-01 이후로 걸치면 2027년 최저임금(10,700원)으로도 봄 (알려 주기만 · 저장 막는 기준·서버는 2026년 그대로)
+  //   시급: 시급 < 10,700 · 일급: 일급 < 근무시간 × 10,700 (위 minDaily와 같은 셈법) · 2026년 최저보다도 낮으면 위 빨간 안내가 먼저라 이 줄은 안 보임
+  const in2027 = reaches2027(ed || sd)
+  const minDaily27 = est && est.paidMin > 0 ? Math.ceil((est.paidMin / 60) * MIN_WAGE_2027) : 0
+  const low27 = !in2027
+    ? null
+    : payType === 'hourly' && !hourlyLow && hourlyNow > 0 && hourlyNow < MIN_WAGE_2027
+      ? { name: 'hourly_wage', to: MIN_WAGE_2027, label: `시급 ${MIN_WAGE_2027.toLocaleString()}원` }
+      : payType === 'daily' && !dailyLow && minDaily27 > 0 && dailyNow > 0 && dailyNow < minDaily27
+        ? { name: 'daily_wage', to: Math.ceil(minDaily27 / 1000) * 1000, label: `일급 ${(Math.ceil(minDaily27 / 1000) * 1000).toLocaleString()}원` }
+        : null
   const contractMethod = (fd ? v('contract_method') : job?.contract_method) || 'app'
   const CONTRACT_TEXT: Record<string, string> = { app: '', paper: '종이', external: '다른 서비스' }
   const docTitles = tpls
@@ -1104,6 +1163,14 @@ export default function JobForm({
       <Fold
         title="급여"
         open={isNew}
+        // ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 수정 화면은 급여 칸이 접혀 있어 2027년 최저임금 줄이 안 보임 → 제목 옆 작은 주황 칩 (pop 0.2초 · 움직임 줄이기면 없음) · 예전: badge 없음
+        badge={
+          low27 ? (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200 animate-[pop_0.2s_var(--ease-spring)_both] motion-reduce:animate-none" data-wage27-badge>
+              📅 2027년 최저보다 낮음
+            </span>
+          ) : undefined
+        }
         summary={brief(
           `${payType === 'daily' ? `일급 ${won(Number(v('daily_wage')))}` : `시급 ${won(Number(v('hourly_wage')))}`}${est ? ` · 하루 약 ${won(est.gross)}` : ''}`,
         )}
@@ -1161,6 +1228,10 @@ export default function JobForm({
             </Field>
           )}
         </div>
+        {/* ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 2027년 근무일이 있는데 2027년 최저임금보다 낮으면 노란 한 줄 + '10,700원으로 맞추기' (칸만 채움 · 저장은 그대로 사람이 · 막지 않음)
+            관리자 홈 '2027년 최저임금보다 낮은 공고'에서 #wage-2027로 오면 이 줄로 내려가 테두리 (기존 HashFocus) */}
+        <HashFocus prefix="wage-2027" />
+        <Wage27Line low={low27} daily={payType === 'daily' ? minDaily27 : 0} onFix={(name, to) => put({ [name]: String(to) })} />
         {breakMode === 'fixed' && (
           <Field label="근무시간 절사" hint={roundHint} className="sm:w-1/4">
             {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 위와 같음 — 예전: 늘 고르는 칸 */}

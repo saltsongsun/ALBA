@@ -11,6 +11,7 @@ import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 오늘 진행 행사 카드 근무 시간 막대 (그날 끝 시각은 밤샘이면 다음 날 · 계산 규칙 그대로)
 import { scheduledEnd } from '@/lib/pay'
+import { low2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: '2027년 최저임금보다 낮은 공고' 할 일 (새 파일)
 import DayTrack from '@/components/DayTrack'
 import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
 import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 17:35 (새로 더함): 근무 시간 막대 '예정 종료'
@@ -1241,6 +1242,24 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         sub: j.title,
       }
     }),
+    // ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 근무일이 2027-01-01 뒤로 걸치는 진행·예정 공고 중 2027년 최저임금(시급 10,700원)보다 낮은 공고 수
+    //   이 회사 공고만 (위에서 읽은 activeJobs로만 셈 · 조회 더 없음) · 한 개면 그 공고 수정 화면의 노란 줄(#wage-2027)로 · 여러 개면 공고 목록으로 · 주황
+    //   알려 주기만 — 저장할 때 막는 기준(2026년 10,320원)·급여 계산은 그대로
+    ...((w27) =>
+      w27.length
+        ? [
+            {
+              key: 'wage27',
+              icon: 'card' as const,
+              text: '2027년 최저임금보다 낮은 공고',
+              n: w27.length,
+              unit: '개',
+              href: w27.length === 1 ? `/admin/jobs/${w27[0].id}/edit#wage-2027` : '/admin/jobs',
+              tone: 'text-amber-700',
+              sub: w27.length === 1 ? w27[0].title : `${w27[0].title} 외 ${w27.length - 1}개`,
+            },
+          ]
+        : [])(activeJobs.filter((j) => low2027(j))),
     ...noticeUnread.map((j) => ({
       key: `notice-${j.id}`,
       icon: 'megaphone' as const,

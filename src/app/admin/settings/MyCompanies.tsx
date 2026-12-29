@@ -6,6 +6,7 @@
 import { switchCompany } from '@/app/actions/company'
 import CompanyMark, { CompanyLabel, companyParts } from '@/components/CompanyMark'
 import { MIN_WAGE_2026 } from '@/lib/pay'
+import { MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 칩 (새 파일)
 import MyCompanySwitch from './MyCompanySwitch'
 
 /** '설정 보기' 버튼이 회사 id를 실어 보내는 빈 폼 */
@@ -127,6 +128,13 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
                 ) : (
                   <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-mute" data-my-co-wage="">
                     기본 시급 없음
+                  </span>
+                )}
+                {/* ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 기본 시급이 2026년 최저는 넘지만 2027년 최저(1/1부터 10,700원)보다 낮으면 주황 칩 하나 더 (pop 0.25초 · 움직임 줄이기면 없음)
+                    '확인할 곳' 수(needOf)는 그대로 — 알려 주기만 */}
+                {c.wage != null && !low && c.wage < MIN_WAGE_2027 && (
+                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-my-co-wage27>
+                    📅 1/1부터 {MIN_WAGE_2027.toLocaleString('ko-KR')}원보다 낮음
                   </span>
                 )}
                 {c.fivePlus && (

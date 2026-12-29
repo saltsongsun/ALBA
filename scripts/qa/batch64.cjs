@@ -79,7 +79,9 @@ const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAI
   const settingsH = await height(ad)
   // ✏️ 정기 개선 2026-12-08 08:35: 미리보기 아래 '근무자 목록·칩에는 ‘테스트’로 짧게 보여요' 한 줄(16px + 간격)이 생겨 기준을 1980px로 (처음 2058px보다는 여전히 짧게)
   //   예전: ok('회사 설정 높이 1950px 아래 (예전 2058px)', settingsH < 1950, ...)
-  ok('회사 설정 높이 1980px 아래 (예전 2058px)', settingsH < 1980, `${settingsH}px`)
+  // ✏️ 정기 개선 2026-12-30 06:35: 기본 시급 칸 아래 '📅 1/1부터 2027년 최저 10,700원 · 맞추기' 한 줄(약 23px)이 더해져 2010으로 (처음 2058px보다는 여전히 짧게)
+  //   예전: ok('회사 설정 높이 1980px 아래 (예전 2058px)', settingsH < 1980, `${settingsH}px`)
+  ok('회사 설정 높이 2010px 아래 (예전 2058px)', settingsH < 2010, `${settingsH}px`)
 
   ok('자바스크립트 오류 없음', errs.length === 0, errs.join(' | '))
   await b.close()
