@@ -23,6 +23,8 @@ import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 202
 import { EMERGENCY_MEMO } from '@/lib/emergency' // ✏️ 정기 개선 2026-12-22 00:35: 긴급 QR 합류 날은 '늦게 시작'에서 뺌 (새로 추가)
 import { FixRequest } from '@/components/worker'
 import LiveFor from '@/components/LiveFor' // ✏️ 정기 개선 2026-12-29 15:35: 오늘 근무 중 카드 'n시간 n분째' (새 부품 · 새로 추가)
+import { isEndOpen, endOpenCalm } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 22:35: '행사 끝날 때까지' 공고는 예정 종료가 지나도 홈과 같은 기준으로 '근무 중' (새로 추가)
+import { OUT_ASK_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-29 22:35 (새로 추가)
 import { farPunch } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 14:35
 import { CopyButton } from '@/components/ui'
 // ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
@@ -116,6 +118,44 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
     g.rows.push(a)
     byJob.set(a.job_id, g)
   }
+  // ✏️ 정기 개선 2026-12-29 22:35 (새로 추가): '행사 끝날 때까지' 공고는 예정 종료가 지나도 홈(overdueShiftFor)과 같은 기준으로
+  //   3시간 안이고, 출근한 뒤 그 공고 담당자가 내 대화에 '🏁 근무 종료 확인'을 안 보냈으면 아직 '근무 중'(초록)으로 둠
+  //   내 대화·그 공고 메시지만 읽음 · 못 읽으면 예전처럼 '근무 종료 전'(노랑)
+  const eoCalm = new Set<string>()
+  {
+    const nowMs = Date.now()
+    const cand = [...byJob.values()]
+      .filter(({ job }) => isEndOpen(job))
+      .map(({ job, rows }) => ({
+        job,
+        over: rows.filter((r) => !!r.clock_in && !r.clock_out && r.work_date === today && nowMs >= scheduledEnd(shiftOf(job, r), r.work_date).getTime()),
+      }))
+      .filter((c) => c.over.length > 0)
+    if (cand.length) {
+      const ids = cand.map((c) => c.job.id)
+      const asks = await Promise.resolve(
+        db()
+          .from('messages')
+          .select('job_id, body, created_at, thread_user_id')
+          .eq('thread_user_id', user.id)
+          .in('job_id', ids)
+          .eq('from_admin', true)
+          .order('created_at', { ascending: false })
+          .limit(200),
+      )
+        .then((r) => (r.error ? null : ((r.data ?? []) as { job_id: string | null; body: string; created_at: string; thread_user_id: string }[])))
+        .catch(() => null)
+      if (asks) {
+        for (const c of cand) {
+          const calm = c.over.every((r) => {
+            const asked = asks.some((m) => m.thread_user_id === user.id && m.job_id === c.job.id && typeof m.body === 'string' && m.body.startsWith(OUT_ASK_HEAD) && !!r.clock_in && m.created_at > r.clock_in)
+            return endOpenCalm(c.job, scheduledEnd(shiftOf(c.job, r), r.work_date).getTime(), asked, nowMs)
+          })
+          if (calm) eoCalm.add(c.job.id)
+        }
+      }
+    }
+  }
   const all = [...byJob.values()].map(({ job, rows }) => ({
     job,
     rows,
@@ -126,7 +166,15 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
     // 오늘 아직 근무 중 (퇴근 전) — '종료 기록 없음'이 아니라 '오늘 근무 중'으로
     live: workingToday(rows, kstDate()),
     // 근무 시간이 끝났는데 종료를 안 누름 → '종료를 눌러야 계산돼요' (내 근무와 같은 말)
-    liveOver: rows.some((r) => !!r.clock_in && !r.clock_out && r.work_date === kstDate() && Date.now() >= scheduledEnd(shiftOf(job, r), r.work_date).getTime()),
+    // ✏️ 정기 개선 2026-12-29 22:35: 끝까지 일하는 공고로 아직 조용히 둘 때(eoCalm)는 빼고 (예전: 끝 && !eoCalm.has(job.id) 없음)
+    liveOver: rows.some((r) => !!r.clock_in && !r.clock_out && r.work_date === kstDate() && Date.now() >= scheduledEnd(shiftOf(job, r), r.work_date).getTime()) && !eoCalm.has(job.id),
+    // ✏️ 정기 개선 2026-12-29 22:35 (새로 추가): 위에서 뺀 공고의 예정 종료 'HH:MM' (초록 '근무 중' 아래 '⏳ 예정 HH:MM 지남' 한 줄에만 씀)
+    liveCalm: eoCalm.has(job.id)
+      ? (() => {
+          const r = rows.find((x) => !!x.clock_in && !x.clock_out && x.work_date === kstDate())
+          return r ? hhmm(shiftOf(job, r).end_time) : null
+        })()
+      : null,
     // ✏️ 정기 개선 2026-12-29 15:35 (새로 추가): 오늘 아직 근무 중인 기록의 시작 시각 (담당자가 고친 시각이 있으면 그 시각 · 아래 '날짜별 기록'과 같은 값) — 'n시간 n분째'에만 씀
     liveFrom: (() => {
       const r = rows.find((x) => !!x.clock_in && x.work_date === kstDate() && !effectiveTimes(x).end)
@@ -648,7 +696,7 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                 })()}
               </div>
               <div className="stagger space-y-2">
-                {list.map(({ job, s, cut, paid, live, liveOver, liveFrom, worked, first, last, days }) => ( // ✏️ 정기 개선 2026-12-29 15:35: liveFrom 더함 (예전: liveOver 다음 worked)
+                {list.map(({ job, s, cut, paid, live, liveOver, liveCalm, liveFrom, worked, first, last, days }) => ( // ✏️ 정기 개선 2026-12-29 15:35: liveFrom 더함 (예전: liveOver 다음 worked) · ✏️ 정기 개선 2026-12-29 22:35: liveCalm 더함 (예전: liveOver 다음 liveFrom)
                   <div key={job.id} className="card space-y-3" data-history-job={job.id}>
                     <div className="flex items-start justify-between gap-3">
                       {/* 제목·회사·날짜 줄 어디를 눌러도 공고로 (이용 기록: 회사·날짜 줄을 여러 번 누름) — 제목 링크가 왼쪽 칸 전체를 덮음 */}
@@ -736,6 +784,14 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                         근무 종료하러 가기
                         <span aria-hidden className="font-semibold text-amber-600">›</span>
                       </Link>
+                    )}
+                    {/* ✏️ 정기 개선 2026-12-29 22:35 (새로 추가): '행사 끝날 때까지' 공고는 예정 종료가 지나도 위 칸은 초록 '근무 중' 그대로 두고
+                        여기 한 줄만 '⏳ 예정 HH:MM 지남 · 끝나면 종료를 눌러요' (홈 맨 위 카드와 같은 기준 · 담당자가 종료 버튼을 보내거나 3시간이 지나면 예전처럼 노란 '근무 종료하러 가기')
+                        0.25초 톡 나타남 (움직임 줄이기면 없음) */}
+                    {liveCalm && (
+                      <p className="animate-[pop_0.25s_var(--ease-spring)_both] text-xs font-semibold text-brand-700 motion-reduce:animate-none" data-history-end-open={job.id}>
+                        ⏳ 예정 {liveCalm} 지남 · 끝나면 종료를 눌러요
+                      </p>
                     )}
                     {/* ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 담당자가 '💸 급여 지급'을 알린 공고 → '들어왔나요?' 한 줄 + [✓ 받았어요] / [아직 안 들어왔어요]
                         (예전: 지급완료 배지만 있고, 받았는지 알릴 곳이 없어 담당자는 들어갔는지 몰랐음)

@@ -1404,3 +1404,46 @@ export function OpsSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-29 22:35 — 새로 추가: '회사로 시작하기'(/start) 회색 자리 — 실제 화면과 같은 순서
+ * (제목 두 줄 · '새 회사 등록 | 기존 회사에 합류' 두 칸 · 할 수 있는 일 네 줄 카드 · 입력 칸 세 개와 버튼 · 안내 한 줄)
+ * 예전: 이 화면에는 로딩 자리가 없어서, 첫 화면 '회사로 시작하기'를 누른 뒤 화면이 바뀔 때까지 아무 표시가 없었음
+ * 숨 쉬듯 밝아짐은 다른 회색 자리와 같음(.skeleton · 움직임 줄이기면 멈춤) · 흰 막대는 왼쪽 칸(처음 보이는 '새 회사 등록')에
+ */
+export function StartSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="회사로 시작하기 불러오는 중" className="skeleton space-y-5 pt-4" data-skeleton="start">
+      <div className="space-y-2">
+        <div className={`h-7 w-40 ${bar}`} />
+        <div className={`h-4 w-4/5 ${bar}`} />
+      </div>
+      <div className="flex gap-1 rounded-2xl bg-line/60 p-1" data-skeleton-start-tabs>
+        <div className="grid h-10 flex-1 place-items-center rounded-xl bg-white shadow-sm">
+          <div className={`h-3.5 w-20 ${bar}`} />
+        </div>
+        <div className="grid h-10 flex-1 place-items-center">
+          <div className="h-3.5 w-24 rounded bg-white/70" />
+        </div>
+      </div>
+      <div className="card space-y-2.5" data-skeleton-start-points>
+        {['w-3/4', 'w-2/3', 'w-4/5', 'w-1/2'].map((w, i) => (
+          <div key={i} className="flex items-center gap-2.5">
+            <div className="size-8 shrink-0 rounded-xl bg-line/60" />
+            <div className={`h-4 ${w} ${bar}`} />
+          </div>
+        ))}
+      </div>
+      <div className="card space-y-4" data-skeleton-start-form>
+        {['w-16', 'w-24', 'w-20'].map((w, i) => (
+          <div key={i} className="space-y-1.5">
+            <div className={`h-3.5 ${w} ${bar}`} />
+            <div className="h-11 rounded-xl bg-line/50" />
+          </div>
+        ))}
+        <div className="h-12 rounded-xl bg-line/80" />
+      </div>
+      <div className={`h-3.5 w-full ${bar}`} />
+    </div>
+  )
+}

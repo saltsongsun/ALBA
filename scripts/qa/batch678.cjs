@@ -266,10 +266,12 @@ const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 6
       await p.locator('[data-admin-more] a[href="/ops"]').click({ timeout: 5000 }).catch(() => {})
       const S = p.locator('[data-skeleton="ops"]')
       //   회색 자리가 아주 잠깐만 보일 수 있어 — 보이면 그걸, 못 잡으면 같은 .skeleton 칸을 잠깐 그려서 확인
-      const seen = await S.waitFor({ timeout: 4000 }).then(() => true, () => false)
-      const an = seen
-        ? await S.evaluate((el) => `${getComputedStyle(el).animationName}|${getComputedStyle(el).animationDuration}`).catch(() => '?')
-        : await p.evaluate(() => {
+      let seen = await S.waitFor({ timeout: 4000 }).then(() => true, () => false)
+      let an = seen ? await S.evaluate((el) => `${getComputedStyle(el).animationName}|${getComputedStyle(el).animationDuration}`).catch(() => '?') : ''
+      //   ✏️ 정기 개선 2026-12-29 22:35: 읽는 순간 회색 자리가 사라지면 빈 값('|')이 나와서 — 그때도 아래 같은 .skeleton 칸 확인으로 (예전: seen이면 그 값 그대로 비교)
+      if (an === '|' || an === '?') seen = false
+      if (!seen)
+        an = await p.evaluate(() => {
             const d = document.createElement('div')
             d.className = 'skeleton'
             document.body.appendChild(d)
