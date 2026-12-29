@@ -39,8 +39,10 @@ export type WeekJob = PayRule & Pick<Job, 'id' | 'title' | 'company_id' | 'start
 /** 주휴수당을 따지는 공고: 근로자(일용근로소득) 알바 공고만 */
 export const weeklyJob = (j: Pick<Job, 'audience' | 'tax_type' | 'status'>) => j.audience !== 'expert' && j.tax_type === 'daily' && j.status !== 'cancelled' && j.status !== 'draft'
 
+// ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고): conditions도 읽음 — '행사 끝날 때까지' 공고의 일한 시간을 정산 탭과 같게 (예정 종료에서 자르지 않음)
+//   예전: '…, tax_type, employment_insurance' 까지
 const JOB_COLS =
-  'id, title, company_id, start_date, end_date, status, audience, pay_type, hourly_wage, daily_wage, break_mode, break_minutes, round_unit, early_clamp, start_time, end_time, premium_enabled, allowance, tax_type, employment_insurance'
+  'id, title, company_id, start_date, end_date, status, audience, pay_type, hourly_wage, daily_wage, break_mode, break_minutes, round_unit, early_clamp, start_time, end_time, premium_enabled, allowance, tax_type, employment_insurance, conditions'
 
 export type WeekAtt = {
   id: string

@@ -57,6 +57,7 @@ import { parseChanges, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정�
 import WaitNoteLine from '@/components/WaitNoteLine'
 import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩
 import { traitKeysOf, type TraitKey } from '@/lib/traits' // ✏️ 정기 개선 2026-12-25 20:35: 같은 특징의 다른 공고 수 (새로 추가)
+import { isEndOpen, withoutEndOpen } from '@/lib/endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고)
 import type { JobCondition } from '@/lib/types' // ✏️ 정기 개선 2026-12-25 20:35 (새로 추가)
 import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187): 한 행사 역할별 공고
 import { eventRoles } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
@@ -827,6 +828,12 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             {/* ✏️ 정기 개선 2026-12-09 21:35: 하루 시간 띠 (위 DayBar) */}
             {/* ✏️ 정기 개선 2026-12-25 02:35: from·to 더함 (오늘 열리는 행사면 '지금' 바늘 · 예전: <DayBar start={job.start_time} end={job.end_time} />) */}
             <DayBar start={job.start_time} end={job.end_time} from={job.start_date} to={job.end_date} />
+            {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 한 줄 안내 — 예정보다 늦게·일찍 끝나도 기록대로 받음 (끝나는 시간 모르는 공고만 · 새로 추가) */}
+            {isEndOpen(job) && (
+              <span className="mt-1 block text-xs break-keep text-sub" data-end-open-line>
+                ⏳ 끝나는 시간은 행사에 따라 달라요 · <span className="whitespace-nowrap">일한 시간만큼 기록대로 받아요</span>
+              </span>
+            )}
             {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (위 시간·띠는 기본 시간) — 새로 추가 */}
             {/* ✏️ 정기 개선 2026-12-27 12:35: mine 더함 — 내 지원(확정·대기)에서 일부 날만 골랐으면 내 근무일 줄만 펼치고 나머지는 접기 · 내 지원만 봄 (예전: <DayTimesRows job={job} />) */}
             <DayTimesRows job={job} mine={app && (app.status === 'approved' || app.status === 'applied') ? app.available_dates : null} />
@@ -960,7 +967,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             </Row>
           )}
           {/* ✏️ 사용자 요청 2026-12-22: '일 특징' 줄은 위 칩으로 보이므로 여기서는 뺌 · 예전: {job.conditions.map(…)} */}
-          {splitTraits(job.conditions).rest.map((c, i) => (
+          {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '종료 시각: 행사 끝날 때까지' 줄은 위 '일정'에 이미 보이므로 뺌 · 예전: splitTraits(job.conditions).rest */}
+          {withoutEndOpen(splitTraits(job.conditions).rest).map((c, i) => (
             <Row key={i} k={c.label}>
               {c.value}
             </Row>

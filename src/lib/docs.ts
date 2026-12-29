@@ -4,6 +4,7 @@ import { headcountTbd, shows } from './jobFields'
 import { breakDescription, taxDescription } from './pay'
 import { fmtDateLong, fmtDateRange, hhmm, kstDate } from './time'
 import { dayTimesText } from './dayTimes' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
+import { END_OPEN_DOC_NOTE, isEndOpen, withoutEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고) (새로 추가)
 
 export type DocPerson = {
   name: string
@@ -19,7 +20,17 @@ export function wageText(job: Job): string {
 
 export function scheduleText(job: Job): string {
   const overnight = job.end_time <= job.start_time
+  // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고): '10:00 ~ 끝날 때까지 (예정 18:00)' — 예정 종료도 꼭 보임 (그 밖의 공고는 예전 그대로)
+  if (isEndOpen(job)) return `${hhmm(job.start_time)} ~ 끝날 때까지 (예정 ${overnight ? '다음날 ' : ''}${hhmm(job.end_time)})`
   return `${hhmm(job.start_time)} ~ ${overnight ? '다음날 ' : ''}${hhmm(job.end_time)}`
+}
+
+/** ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고 · 새로 추가): 계약서 '근무시간' — '10:00 ~ 행사 종료 시까지 (예정 종료 18:00) · 실제 종료가 예정과 다르면 출퇴근 기록에 따라 …'
+ *  근로기준법 제17조: 계약서에 근로시간을 적어야 하므로 종료를 비우지 않고 예정 종료를 적음 · 그 밖의 공고는 scheduleText 그대로 */
+function docScheduleText(job: Job): string {
+  if (!isEndOpen(job)) return scheduleText(job)
+  const overnight = job.end_time <= job.start_time
+  return `${hhmm(job.start_time)} ~ 행사 종료 시까지 (예정 종료 ${overnight ? '다음날 ' : ''}${hhmm(job.end_time)})${END_OPEN_DOC_NOTE}`
 }
 
 /** ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 ' (단, 12/25(목) 10:00 ~ 15:00, …)' — 없으면 '' (새로 추가) */
@@ -53,7 +64,8 @@ export function buildDocVars(
     근무장소: place || '공고 참조',
     근무기간: `${fmtDateLong(job.start_date)}${job.end_date !== job.start_date ? ` ~ ${fmtDateLong(job.end_date)}` : ''}`,
     // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 다른 시간도 계약서에 적음 · 예전: 근무시간: scheduleText(job),
-    근무시간: scheduleText(job) + dayTimesNote(job),
+    // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고): docScheduleText — 그 공고만 '행사 종료 시까지 (예정 종료 …)' + 기록대로 지급 (예전: scheduleText(job) + dayTimesNote(job))
+    근무시간: docScheduleText(job) + dayTimesNote(job),
     휴게시간: breakDescription(job),
     임금: wageText(job),
     용역대금: wageText(job).replace(/^시급/, '시간당').replace(/^일급/, '1일'),
@@ -97,7 +109,8 @@ export function recruitText(job: Job, url: string, companyName: string): string 
     shows(job, 'headcount') ? `■ 인원: ${headcountTbd(job) ? '미정' : `${job.headcount}명`}` : null,
     job.task ? `■ 업무: ${job.task}` : null,
     job.dress_code ? `■ 복장: ${job.dress_code}` : null,
-    ...(job.conditions ?? []).map((c) => `■ ${c.label}: ${c.value}`),
+    // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고): '종료 시각' 줄은 위 '일정'에 이미 있어서 뺌 (예전: (job.conditions ?? []).map(…))
+    ...withoutEndOpen(job.conditions).map((c) => `■ ${c.label}: ${c.value}`),
     '',
     '👉 지원하기 (간편가입 후 바로 지원)',
     url,

@@ -16,6 +16,8 @@ import { signalOf } from './signals' // ✏️ 정기 개선 2026-12-15 06:35: �
 import { askToText, latestAsks, waitingAsk } from './shiftLink' // ✏️ 사용자 요청 2026-12-12: 같은 질문인 근무시간 변경 요청은 하나로 셈 · waitingAsk(변경 동의 기다리는 사람은 종료 안 누름에서 뺌) · ✏️ 정기 개선 2026-12-12 21:35: askToText 추가
 import { dayStart } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import type { DayTimes } from './types' // ✏️ 정기 개선 2026-12-26 20:35: 집결 없음 칩이 날짜별 시간을 읽게 (새로 추가)
+import { isEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 예정 종료에 바로 '근무 종료' 안내를 띄우지 않으려고
+import type { JobCondition } from './types' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고)
 
 const COMPANY_COLS =
   'company_name, ceo_name, business_no, company_address, company_phone, contact_name, contact_phone, default_hourly_wage, workplace_5plus'
@@ -1061,12 +1063,14 @@ export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: 
   const { data } = await db()
     .from('attendance')
     // ✏️ 정기 개선 2026-11-29 08:36: job_id·clock_in도 (담당자가 그 공고로 '근무 종료 버튼'을 보냈는지 찾으려고)
-    .select('job_id, clock_in, work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time, day_times)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
+    // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): conditions도 읽음 (예전: job:jobs(title, start_time, end_time, day_times))
+    .select('job_id, clock_in, work_date, clock_out, sched_start, sched_end, job:jobs(title, start_time, end_time, day_times, conditions)') // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): day_times도 읽음
     .eq('user_id', userId)
     .is('clock_out', null)
     .order('clock_in', { ascending: false })
     .limit(1)
-  const a = ((data ?? []) as unknown as (Pick<Attendance, 'job_id' | 'clock_in' | 'work_date' | 'clock_out' | 'sched_start' | 'sched_end'> & { job: Pick<Job, 'title' | 'start_time' | 'end_time'> | null })[]).find((r) => !r.clock_out)
+  // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): job에 conditions 더함 (예전: Pick<Job, 'title' | 'start_time' | 'end_time'>)
+  const a = ((data ?? []) as unknown as (Pick<Attendance, 'job_id' | 'clock_in' | 'work_date' | 'clock_out' | 'sched_start' | 'sched_end'> & { job: (Pick<Job, 'title' | 'start_time' | 'end_time'> & { conditions?: JobCondition[] | null }) | null })[]).find((r) => !r.clock_out)
   if (!a?.job) return null
   const shift = shiftOf(a.job, a)
   if (scheduledEnd(shift, a.work_date).getTime() > Date.now()) return null
@@ -1090,6 +1094,9 @@ export const overdueShiftFor = cache(async (userId: string): Promise<{ endText: 
         )
         .catch(() => undefined)
     : undefined
+  // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고, 새로 추가): 끝나는 시간을 모르는 공고는 예정 종료가 지나도 바로 안내하지 않음
+  //   담당자가 '근무 종료 버튼'을 보냈을 때, 또는 예정 종료에서 3시간이 지났을 때(깜빡 잊었을 수 있어서)만 안내
+  if (isEndOpen(a.job) && !asked && scheduledEnd(shift, a.work_date).getTime() + 3 * 3_600_000 > Date.now()) return null
   // ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 이 근무시간을 바꿔 내 답을 기다리는 중이면 바뀌는 시간 ('18:30까지로')
   //   바뀐 시간이 아직 안 끝났을 때만 (관리자 화면 '변경 동의 기다림'과 같은 기준 waitingAsk) · 내 요청만 · 못 읽으면 예전 안내 그대로
   const ask = a.job_id

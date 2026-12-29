@@ -8,6 +8,7 @@ import type { Attendance, Job } from '@/lib/types'
 import type { WorkerLite } from './page'
 import { saveTimeSheet } from '@/app/actions/admin'
 import TimeSheet, { type SheetRow } from '@/components/TimeSheet'
+import { END_OPEN_LABEL, END_OPEN_VALUE, isEndOpen } from '@/lib/endOpen' // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고) (새로 추가)
 
 export default function TimeSheetTab({ job, atts, users, date }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; date: string }) {
   const rows: SheetRow[] = atts
@@ -49,6 +50,9 @@ export default function TimeSheetTab({ job, atts, users, date }: { job: Job; att
     allowance: job.allowance,
     tax_type: job.tax_type,
     employment_insurance: job.employment_insurance,
+    // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고 · 새로 추가): 미리 보기 금액도 정산 탭과 같게 (예정 종료에서 자르지 않음)
+    //   공고의 다른 추가 조건은 넘기지 않고 '종료 시각: 행사 끝날 때까지' 한 줄만
+    conditions: isEndOpen(job) ? [{ label: END_OPEN_LABEL, value: END_OPEN_VALUE }] : null,
   }
   return (
     <TimeSheet

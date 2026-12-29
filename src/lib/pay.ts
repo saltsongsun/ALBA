@@ -1,5 +1,7 @@
 import type { Attendance, DayTimes, Job } from './types' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): DayTimes 추가
 import { dateList, kstAt, nightMinutes } from './time'
+import type { JobCondition } from './types' // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고) (새로 추가)
+import { isEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고) (새로 추가)
 
 export const MIN_WAGE_2026 = 10_320
 const DAILY_INCOME_DEDUCTION = 150_000 // 일용근로소득 1일 근로소득공제
@@ -30,7 +32,10 @@ export type PayRule = Pick<
   | 'allowance'
   | 'tax_type'
   | 'employment_insurance'
->
+> & {
+  /** ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고): 추가 조건 (없어도 됨 · '종료 시각: 행사 끝날 때까지' 줄만 봄 · 새로 추가) */
+  conditions?: JobCondition[] | null
+}
 
 export type AttendanceTimes = Pick<
   Attendance,
@@ -192,7 +197,9 @@ export function calcDay(base: PayRule, a: AttendanceTimes): DayPay {
   // 근무 종료를 늦게 누르거나 잊어도 금액이 저절로 늘지 않게
   let afterMin = 0
   let agreedOtMin = 0
-  if (end && a.work_date && rule.start_time && rule.end_time) {
+  // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고): '행사 끝날 때까지' 공고는 예정 종료에서 자르지 않고 출퇴근 기록대로 (연장 확인도 묻지 않음 · afterMin 0)
+  //   예전: if (end && a.work_date && rule.start_time && rule.end_time) { … } — 다른 공고는 그대로
+  if (end && a.work_date && rule.start_time && rule.end_time && !isEndOpen(base)) {
     const limit = scheduledEnd(rule, a.work_date)
     if (end > limit) {
       afterMin = Math.floor((end.getTime() - limit.getTime()) / 60_000)

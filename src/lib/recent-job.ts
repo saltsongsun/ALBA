@@ -1,6 +1,7 @@
 import type { Job, JobCondition } from './types'
 import { TRAIT_LABEL } from './traits' // ✏️ 사용자 요청 2026-12-22
 import { splitTraits, type TraitKey } from './traits' // ✏️ 정기 개선 2026-12-25 20:35: 지난 공고 '일 특징' 묶음 (새로 추가)
+import { withoutEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고)
 
 /** 새 공고 등록에서 한 번에 넣을 수 있는 '최근 값' (이 회사의 지난 공고에서 — 장소·지급일 안내·현장 담당자) */
 export type RecentJobValues = {
@@ -71,7 +72,8 @@ export function recentJobValues(rows: Row[]): RecentJobValues {
     conditions:
       jobs
         // ✏️ 사용자 요청 2026-12-22: '일 특징' 줄은 빼고 (공고 만들기 위 칩에서 따로 고름) · 예전: .filter((c) => t(c?.label) && t(c?.value))
-        .map((j) => (Array.isArray(j.conditions) ? j.conditions : []).filter((c) => t(c?.label) && t(c?.value) && t(c?.label) !== TRAIT_LABEL).map((c) => ({ label: t(c.label), value: t(c.value) })))
+        // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '종료 시각: 행사 끝날 때까지' 줄도 빼고 (위 체크에서 따로 고름) · 예전: (Array.isArray(j.conditions) ? j.conditions : [])
+        .map((j) => withoutEndOpen(j.conditions).filter((c) => t(c?.label) && t(c?.value) && t(c?.label) !== TRAIT_LABEL).map((c) => ({ label: t(c.label), value: t(c.value) })))
         .find((list) => list.length > 0)
         ?.slice(0, 10) ?? [],
     // ✏️ 정기 개선 2026-11-27 13:36: 가장 최근 공고 하나만 봄 (회사마다 보통 같게 씀)

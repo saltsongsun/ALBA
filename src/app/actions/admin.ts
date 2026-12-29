@@ -25,6 +25,7 @@ import { changedDays, dayTimesList, parseDayTimes, spanText } from '@/lib/dayTim
 import { tellWorkers } from '@/lib/notify'
 import { contractNameOf, myWorkTab } from '@/lib/members'
 import { TRAIT_LABEL, traitValue } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징'
+import { isEndOpen, withEndOpen } from '@/lib/endOpen' // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고) (새로 추가)
 import { withRole } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 역할별 공고
 import { overLimit } from '@/lib/ratelimit'
 import { sendPush } from '@/lib/push'
@@ -126,6 +127,12 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
   }
   // ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): '역할' 한 줄 (한 행사를 설치·운영처럼 역할별 공고로 나눌 때) — 공고 만들기 화면에서 보낸 칸(role)이 있을 때만 · 비우면 그 줄을 뺌
   if (form.has('role')) conditions = withRole(conditions, str(form, 'role', 40))
+  // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고 · 새로 추가): '끝나는 시간을 몰라요' 체크 → 추가 조건에 '종료 시각: 행사 끝날 때까지' 한 줄 (새 DB 칸 없음)
+  //   공고 만들기 화면에서 보낸 칸(end_open_form)이 있을 때만 바꿈 · 종료 시각 칸은 '예정 종료'로 그대로 꼭 받음 (계약서에 근로시간을 적어야 해서 · 근로기준법 제17조)
+  if (form.has('end_open_form')) conditions = withEndOpen(conditions, bool(form, 'end_open'))
+  const endOpen = isEndOpen({ conditions })
+  // 일급은 늦게 끝나도 같은 돈이라 '일한 시간만큼' 줄 수 없어서 시급제만 (연장·야간 가산도 시급제에서만 계산됨)
+  if (endOpen && pay_type === 'daily') return { error: '끝나는 시간을 모르는 공고는 시급제로만 올릴 수 있어요. 급여 형태를 시급제로 바꿔 주세요.' }
   // 모두싸인 등 다른 서비스 서명 링크 (https만)
   const contractUrl = str(form, 'contract_method') === 'external' ? optStr(form, 'contract_url', 500) : null
   if (contractUrl && !/^https:\/\/[^\s]+$/.test(contractUrl)) return { error: '서명 링크는 https://로 시작하는 주소로 넣어 주세요.' }
@@ -152,7 +159,8 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
     daily_wage: clamp(int(form, 'daily_wage', 0), 0, 10_000_000),
     break_mode,
     break_minutes: clamp(int(form, 'break_minutes', 0), 0, 240),
-    round_unit: [1, 5, 10, 15, 30].includes(round) ? round : 30,
+    // ✏️ 사용자 요청 2026-12-29 (끝나는 시간 모르는 공고): 그 공고는 1분 단위로 (일한 시간을 깎지 않게) · 예전: [1, 5, 10, 15, 30].includes(round) ? round : 30
+    round_unit: endOpen ? 1 : [1, 5, 10, 15, 30].includes(round) ? round : 30,
     early_clamp: bool(form, 'early_clamp'),
     premium_enabled: bool(form, 'premium_enabled'),
     allowance: clamp(int(form, 'allowance', 0), 0, 1_000_000),

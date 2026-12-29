@@ -14,6 +14,7 @@ import Fold from './Fold'
 import TraitPicker from './TraitPicker' // ✏️ 사용자 요청 2026-12-22: 공고 '일 특징' 칩 (새 파일)
 import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22
 import { ROLE_MAX, ROLE_SUGGEST, splitRole } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 역할
+import { isEndOpen, withoutEndOpen } from '@/lib/endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '행사 끝날 때까지' (새 파일)
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import type { RecentJobValues } from '@/lib/recent-job'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
@@ -551,10 +552,18 @@ export default function JobForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const [payType, setPayType] = useState(job?.pay_type ?? 'hourly')
+  // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '끝나는 시간을 몰라요' 체크 (켜면 종료 칸은 '예정 종료' · 실제는 출퇴근 기록대로 · 1분 단위) — 새로 추가
+  const [endOpen, setEndOpen] = useState(() => isEndOpen(job))
   const [breakMode, setBreakMode] = useState(job?.break_mode ?? 'auto')
   // 근무시간 절사: 고르는 대로 예시가 바뀜 (8시간 25분 일하면 몇 시간으로 인정되는지)
   const [roundUnit, setRoundUnit] = useState(job?.round_unit ?? 30)
-  const roundHint = (
+  // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 켜면 '기록 그대로 인정' 안내 (예전: 늘 아래 예시)
+  const roundHint = endOpen ? (
+    <span data-round-open>
+      끝나는 시간 모르는 공고는
+      <br />→ <b className="font-semibold text-sub">1분 단위 그대로 인정</b>
+    </span>
+  ) : (
     <span data-round-example>
       8시간 25분 일하면
       <br />→ <b className="font-semibold text-sub">{roundUnit <= 1 ? '그대로' : minutesText(Math.floor(505 / roundUnit) * roundUnit)} 인정</b>
@@ -857,9 +866,48 @@ export default function JobForm({
           <Field label="시작 시각 *">
             <input type="time" name="start_time" className="input" defaultValue={job?.start_time.slice(0, 5) ?? '09:00'} required />
           </Field>
-          <Field label="종료 시각 *" hint={overnight ? `다음날 ${et} 끝 (밤샘)` : est && est.paidMin > 0 ? `휴게 빼고 ${hoursOf(est.paidMin)}` : '시작보다 이르면 다음날'}>
+          {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 체크하면 이름이 '예정 종료' · 안내 '대략이라도 적어요' (예전: 늘 '종료 시각 *'과 아래 안내) */}
+          <Field
+            label={endOpen ? '예정 종료 *' : '종료 시각 *'}
+            hint={endOpen ? (overnight ? `다음날 ${et}쯤 · 대략이라도 적어요` : '대략이라도 적어요 · 계약서에 들어가요') : overnight ? `다음날 ${et} 끝 (밤샘)` : est && est.paidMin > 0 ? `휴게 빼고 ${hoursOf(est.paidMin)}` : '시작보다 이르면 다음날'}
+          >
             <input type="time" name="end_time" className="input" defaultValue={job?.end_time.slice(0, 5) ?? '18:00'} required />
           </Field>
+          {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '끝나는 시간을 몰라요 · 행사 끝날 때까지' 체크 (한 줄 전체 · 넓은 화면은 맨 아래 줄) — 새로 추가
+              켜면: 실제 끝난 시각까지 출퇴근 기록대로 계산 · 1분 단위 · 시급제만 (일급제면 노란 줄 + '시급제로 바꾸기') · 0.25초 톡 (움직임 줄이기면 없음) */}
+          <div className="col-span-2 sm:order-last sm:col-span-5" data-end-open-row>
+            <input type="hidden" name="end_open_form" value="1" />
+            <label className="flex items-start gap-2.5">
+              <input type="checkbox" name="end_open" checked={endOpen} onChange={(e) => setEndOpen(e.currentTarget.checked)} className="mt-0.5 size-5 shrink-0 accent-brand-600" />
+              <span className="min-w-0 text-sm break-keep">
+                <span className="font-semibold">끝나는 시간을 몰라요</span> <span className="text-mute">· 행사 끝날 때까지</span>
+                {endOpen && (
+                  <span className="block animate-pop text-xs text-sub [animation-duration:250ms] motion-reduce:animate-none" data-end-open-note>
+                    실제 끝난 시각까지 출퇴근 기록대로 계산해요 · 1분 단위 · 시급제만
+                  </span>
+                )}
+              </span>
+            </label>
+            {endOpen && payType === 'daily' && (
+              <p className="mt-1 ml-[30px] animate-pop text-xs font-semibold break-keep text-amber-700 [animation-duration:250ms] motion-reduce:animate-none" data-end-open-daily data-warn="">
+                일급제로는 올릴 수 없어요 ·{' '}
+                <button
+                  type="button"
+                  className="whitespace-nowrap underline underline-offset-2"
+                  onClick={() => {
+                    setPayType('hourly')
+                    requestAnimationFrame(() => {
+                      if (!formRef.current) return
+                      setEst(preview(formRef.current))
+                      setFd(new FormData(formRef.current))
+                    })
+                  }}
+                >
+                  시급제로 바꾸기
+                </button>
+              </p>
+            )}
+          </div>
           {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 여러 날 공고 — '날짜마다 시간 다르게' (한 줄 전체 · 넓은 화면은 맨 아래 줄 · 하루짜리면 없음) — 새로 추가 */}
           {spanDays >= 2 && (
             <div className="col-span-2 sm:order-last sm:col-span-5">
@@ -1097,23 +1145,37 @@ export default function JobForm({
             </Field>
           ) : (
             <Field label="근무시간 절사" hint={roundHint}>
+              {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 켜면 고르는 칸 대신 '1분 단위' (저장할 때 서버도 1분으로) — 예전: 늘 고르는 칸 */}
+              {endOpen ? (
+                <div className="input flex items-center text-sub" data-round-open-box>
+                  1분 단위
+                </div>
+              ) : (
+                <select name="round_unit" className="input" defaultValue={job?.round_unit ?? 30} onChange={(e) => setRoundUnit(Number(e.target.value))}>
+                  <option value={1}>1분 단위</option>
+                  <option value={10}>10분 단위</option>
+                  <option value={15}>15분 단위</option>
+                  <option value={30}>30분 단위</option>
+                </select>
+              )}
+            </Field>
+          )}
+        </div>
+        {breakMode === 'fixed' && (
+          <Field label="근무시간 절사" hint={roundHint} className="sm:w-1/4">
+            {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 위와 같음 — 예전: 늘 고르는 칸 */}
+            {endOpen ? (
+              <div className="input flex items-center text-sub" data-round-open-box>
+                1분 단위
+              </div>
+            ) : (
               <select name="round_unit" className="input" defaultValue={job?.round_unit ?? 30} onChange={(e) => setRoundUnit(Number(e.target.value))}>
                 <option value={1}>1분 단위</option>
                 <option value={10}>10분 단위</option>
                 <option value={15}>15분 단위</option>
                 <option value={30}>30분 단위</option>
               </select>
-            </Field>
-          )}
-        </div>
-        {breakMode === 'fixed' && (
-          <Field label="근무시간 절사" hint={roundHint} className="sm:w-1/4">
-            <select name="round_unit" className="input" defaultValue={job?.round_unit ?? 30} onChange={(e) => setRoundUnit(Number(e.target.value))}>
-              <option value={1}>1분 단위</option>
-              <option value={10}>10분 단위</option>
-              <option value={15}>15분 단위</option>
-              <option value={30}>30분 단위</option>
-            </select>
+            )}
           </Field>
         )}
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -1146,7 +1208,8 @@ export default function JobForm({
         {defaults.premium && payType === 'hourly' && <PremiumOff formRef={formRef} onPick={flash} />}
         {est && (
           <div className="rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-700">
-            공고 시간대로 일하면 하루{' '}
+            {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '예정 종료까지 일하면' (예전: 늘 '공고 시간대로 일하면') */}
+            {endOpen ? '예정 종료까지 일하면 하루' : '공고 시간대로 일하면 하루'}{' '}
             {/* ✏️ 정기 개선 2026-11-27 13:36: 시급·시간을 바꾸면 금액이 0.25초 톡 (바뀐 걸 바로 알게 · 움직임 줄이기면 없음) */}
             <b key={est.gross} className="inline-block animate-pop text-base [animation-duration:250ms]" data-est-gross>
               {won(est.gross)}
@@ -1278,7 +1341,8 @@ export default function JobForm({
 
       {/* ✏️ 사용자 요청 2026-12-22: '일 특징' 줄은 위 칩에서 고치므로 추가 조건 목록에서는 뺌 · 예전: initial={job?.conditions ?? []} */}
       {/* ✏️ 사용자 요청 2026-12-22 (#187): '역할' 줄도 위 칸에서 고치므로 목록에서 뺌 · 예전: initial={splitTraits(job?.conditions).rest} */}
-      <PostingEditor initial={splitRole(splitTraits(job?.conditions).rest).rest} hidden={job?.hidden_fields ?? []} recent={job ? [] : (recent?.conditions ?? [])} />
+      {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '종료 시각: 행사 끝날 때까지' 줄도 위 체크에서 고치므로 목록에서 뺌 · 예전: initial={splitRole(splitTraits(job?.conditions).rest).rest} */}
+      <PostingEditor initial={withoutEndOpen(splitRole(splitTraits(job?.conditions).rest).rest)} hidden={job?.hidden_fields ?? []} recent={job ? [] : (recent?.conditions ?? [])} />
 
       <Fold
         id="docs"
