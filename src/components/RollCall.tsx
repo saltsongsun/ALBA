@@ -244,6 +244,8 @@ export default function RollCall({
       {/* 고른 사람이 있으면 아래에 붙는 처리 칸 (휴대폰은 아래 탭 위) */}
       {picked.size > 0 && (
         <div className="sticky bottom-[calc(var(--tabbar-space)+8px)] z-10 animate-pop space-y-2 rounded-2xl bg-white p-3 shadow-[0_8px_30px_rgba(0,0,0,0.14)] ring-1 ring-line sm:bottom-3" data-roll-bar>
+          {/* ✏️ 정기 개선 2026-12-29 12:35: 체크한 사람 이름 칩 — 누르기 전에 누구를 골랐는지 보고, ✕로 바로 풀기 (찾기로 가려진 사람도) · 예전: 없음 (버튼의 'n명'만) */}
+          <PickedNames ids={[...picked]} people={people} onToggle={toggle} />
           {toStart.length > 0 && (
             <form action={start} className="space-y-2">
               {toStart.map((id) => (
@@ -287,6 +289,48 @@ export default function RollCall({
             </form>
           )}
         </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-29 12:35 — 새 부분: 출석 체크 처리 칸 위 '체크한 사람' 이름 칩
+ *   · 고른 순서대로 6명까지 + '외 n명' (근무 시작할 사람은 파란 칩 · 근무 종료할 사람은 진한 칩)
+ *   · 칩을 누르면 그 사람 체크만 풀림 (카드를 다시 누른 것과 같음) — 이름 찾기로 카드가 가려져 있어도 여기서 확인·풀기
+ *   · 새로 고른 칩만 0.2초 톡 (이미 있던 칩은 그대로) · 움직임 줄이기면 없음 · 칩이 많으면 줄바꿈 (360px 옆으로 안 밀림)
+ *   · 보여 주기만 함 — 근무 시작·종료 처리(서버 규칙·두 번 누르기)는 그대로
+ */
+const PICKED_SHOW = 6
+function PickedNames({ ids, people, onToggle }: { ids: string[]; people: RollPerson[]; onToggle: (id: string) => void }) {
+  const byId = new Map(people.map((p) => [p.id, p]))
+  const list = ids.map((id) => byId.get(id)).filter((p): p is RollPerson => !!p && p.state !== 'done')
+  if (!list.length) return null
+  const shown = list.slice(0, PICKED_SHOW)
+  const more = list.length - shown.length
+  return (
+    <div className="flex flex-wrap items-center gap-1" data-roll-picked aria-label={`체크한 사람 ${list.length}명`}>
+      {shown.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          onClick={() => onToggle(p.id)}
+          aria-label={`${p.name} 체크 풀기`}
+          className={`inline-flex max-w-[9rem] animate-[pop_0.2s_var(--ease-spring)_both] items-center gap-1 rounded-full py-1 pr-1.5 pl-2.5 text-xs font-semibold transition-transform duration-150 active:scale-95 motion-reduce:animate-none motion-reduce:transition-none ${
+            p.state === 'working' ? 'bg-ink text-white' : 'bg-brand-50 text-brand-700 ring-1 ring-brand-100'
+          }`}
+          data-roll-picked-name={p.state === 'working' ? 'end' : 'start'}
+        >
+          <span className="min-w-0 truncate">{p.name}</span>
+          <span aria-hidden className={`grid size-4 shrink-0 place-items-center rounded-full text-[10px] leading-none ${p.state === 'working' ? 'bg-white/20' : 'bg-white'}`}>
+            ✕
+          </span>
+        </button>
+      ))}
+      {more > 0 && (
+        <span className="px-1 text-xs font-semibold text-sub tabular-nums" data-roll-picked-more>
+          외 {more}명
+        </span>
       )}
     </div>
   )

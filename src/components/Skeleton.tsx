@@ -1275,3 +1275,66 @@ export function JoinWaitSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-29 12:35 — 새 부분: 인사이트 (/admin/insights, 최고 관리자만) 여는 동안 그 화면 모양
+ *   제목·설명 두 줄 + 기간 칸(7·30·90일) · 비교 기준 칸 · 나눠 보기 카드 3장(숫자 3칸) · 요일 7칸 막대 · 화면 표 몇 줄
+ *   반짝임은 공통 .skeleton (움직임 줄이기면 멈춤) · 360px에서 옆으로 안 밀림
+ *   예전: 다른 관리자 화면과 같은 일반 카드 네 개 (<Skeleton cards={4} />)
+ */
+export function InsightsSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="인사이트 불러오는 중" className="skeleton space-y-4" data-skeleton="insights">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0 space-y-2">
+          <div className={`h-7 w-28 ${bar}`} />
+          <div className={`h-3.5 w-56 max-w-full ${bar}`} />
+        </div>
+        <div className="flex gap-1 rounded-xl bg-white p-1 ring-1 ring-line">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={`h-7 w-11 rounded-lg ${i === 1 ? 'bg-line/80' : 'bg-line/40'}`} />
+          ))}
+        </div>
+      </div>
+      <div className="flex gap-1 rounded-2xl bg-white p-1 ring-1 ring-line">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className={`h-8 flex-1 rounded-xl ${i === 0 ? 'bg-line/80' : 'bg-line/40'}`} />
+        ))}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-skeleton-segs>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="card space-y-3 p-4">
+            <div className={`h-4 ${i === 1 ? 'w-24' : 'w-32'} ${bar}`} />
+            <div className="grid grid-cols-3 gap-2">
+              {[0, 1, 2].map((j) => (
+                <div key={j} className="space-y-1.5">
+                  <div className={`h-3 w-10 ${bar}`} />
+                  <div className={`h-5 w-12 ${bar}`} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="card space-y-3 p-4">
+        <div className={`h-4 w-40 max-w-full ${bar}`} />
+        <div className="grid grid-cols-7 items-end gap-1.5">
+          {[40, 65, 55, 80, 100, 70, 45].map((h, i) => (
+            <div key={i} className="flex flex-col items-center gap-1">
+              <div className="w-full rounded-t-md bg-line/60" style={{ height: `${h * 0.56}px` }} />
+              <div className={`h-3 w-4 ${bar}`} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="card space-y-2.5 p-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex items-center justify-between gap-3">
+            <div className={`h-4 ${i % 2 ? 'w-1/3' : 'w-1/2'} ${bar}`} />
+            <div className={`h-4 w-10 shrink-0 ${bar}`} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

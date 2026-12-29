@@ -138,12 +138,13 @@ const kday = (n = 0) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOStrin
   await sk.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {})
   ok('다 불러오면 회색 자리 사라지고 홈 · 옆으로 안 밀림', (await sk.count()) === 0 && (await a.locator('[data-dash-stats]').count()) === 1 && (await noSide(a)))
   if (SHOTS) await a.screenshot({ path: `${SHOTS}/503-admin-home.png`, clip: { x: 0, y: 0, width: 360, height: 640 } }).catch(() => {})
-  // 다른 관리자 화면(인사이트): 예전 일반 모양 그대로
-  await delay('/admin/insights')
+  // 다른 관리자 화면(커뮤니티 관리): 예전 일반 모양 그대로
+  // ✏️ 정기 개선 2026-12-29 12:35: 인사이트는 이제 인사이트 모양 회색 자리(batch669) → 일반 모양 확인은 따로 로딩 모양이 없는 '커뮤니티 관리'로 (예전: 인사이트로 확인)
+  await delay('/admin/community')
   await a.locator('nav[data-admin-tabbar] button').last().click().catch(() => {})
-  await a.locator('[data-admin-more] a[href="/admin/insights"]').click({ timeout: 5000 }).catch(() => {})
+  await a.locator('[data-admin-more] a[href="/admin/community"]').click({ timeout: 5000 }).catch(() => {})
   const gen = await a.locator('[aria-busy="true"][aria-label="불러오는 중"]').waitFor({ timeout: 3000 }).then(() => true, () => false)
-  ok("다른 관리자 화면(인사이트): 예전 일반 회색 자리 · 홈 모양 아님", gen && (await a.locator('[data-skeleton="admin-home"]').count()) === 0)
+  ok("다른 관리자 화면(커뮤니티 관리): 예전 일반 회색 자리 · 홈 모양 아님", gen && (await a.locator('[data-skeleton="admin-home"]').count()) === 0)
   await a.unroute('**/admin**')
 
   // ── 5. 움직임 줄이기: 회색 자리 숨쉬기 멈춤 ──
