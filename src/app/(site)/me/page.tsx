@@ -37,7 +37,6 @@ import { withWeeklyPay } from '@/lib/weekly'
 import { scheduleText } from '@/lib/docs'
 import { mapLinks } from '@/lib/map'
 import CopyAddr from '@/components/CopyAddr' // ✏️ 정기 개선 2026-12-29 13:35: 새로 추가 (오늘·다음 근무 카드 현장 주소 한 줄 · 누르면 복사)
-import StartIn from '@/components/StartIn' // ✏️ 정기 개선 2026-12-29 14:35: 새로 추가 (오늘 근무 카드 '시작까지 n분' 칩)
 import PrepChecklist from '@/components/PrepChecklist'
 import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
@@ -2138,13 +2137,6 @@ export default async function MePage(props: PageProps<'/me'>) {
                       })()}
                       {job.location_name && ` · ${job.location_name}`}
                     </p>
-                    {/* ✏️ 정기 개선 2026-12-29 14:35 (새로 추가): 아직 시작 안 한 오늘 근무가 3시간 안에 시작하면 '시작까지 1시간 20분' 칩 (30초마다 다시 셈 · 시작 시각이 되면 사라짐)
-                        근무 기록이 있거나 · 시간이 지났거나 · 오늘이 고른 근무일이 아니거나 · 다른 날 기록이 열려 있으면 없음 · 예전: 시간 줄만 */}
-                    {!todayAtt && !over && !notChosen && !open && (() => {
-                      const startAt = kstAt(today, todayShift(job, todayAtt).start_time)
-                      const startMin = Math.ceil((startAt.getTime() - Date.now()) / 60_000)
-                      return startMin > 0 ? <StartIn startAt={startAt.toISOString()} initialMin={startMin} /> : null
-                    })()}
                     {/* ✏️ 정기 개선 2026-12-29 13:35 (새로 추가): 공고에 주소가 있으면 현장 주소 한 줄 — 누르면 복사 (택시·지도 앱에 붙여 넣기)
                         시간이 지난 근무·오늘 근무를 끝낸 뒤에는 안 보임 · 예전: 장소 이름만 (주소는 공고를 열어야 보였음) */}
                     {job.address?.trim() && !over && !todayAtt?.clock_out && <CopyAddr address={job.address.trim()} where="today" />}

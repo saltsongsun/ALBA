@@ -259,6 +259,18 @@ export function StartCountdown({
         </span>
       </p>
     )
+  // ✏️ 정기 개선 2026-12-29 14:35 (새로 추가): 15분 안이면 같은 줄을 주황 칸으로 + 끝에 작은 점(퍼지는 고리) — 곧 시작이라는 걸 한눈에
+  //   파란 칸 → 주황 칸으로 바뀔 때 0.25초 톡 · 움직임 줄이기면 톡·고리 없음 · 글자는 그대로 · 예전: 시작 직전까지 같은 파란 칸
+  if (diff > 0 && diff <= 15)
+    return (
+      <p className="flex animate-pop items-center gap-2 rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-200 [animation-duration:250ms] motion-reduce:animate-none" data-start-soon>
+        <span aria-hidden>⏱</span> {startText} 시작까지 {span(diff)}
+        <span className="relative ml-auto flex size-2 shrink-0" aria-hidden data-start-soon-dot>
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-75 motion-reduce:hidden" />
+          <span className="relative inline-flex size-2 rounded-full bg-amber-500" />
+        </span>
+      </p>
+    )
   return diff > 0 ? (
     <p className="flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700">
       <span aria-hidden>⏱</span> {startText} 시작까지 {span(diff)}
