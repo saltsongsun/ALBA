@@ -716,7 +716,9 @@ export default async function AppsTab({
           name="app"
           value={a.id}
           form={BULK_FORM}
-          data-warn={jobEnded ? '끝난 행사' : minorWarn(a) ? '연소자' : clashOf.has(a.user_id) ? '근무 겹침' : becomes(a) ? '주휴 대상' : startedNow(a) ? '이미 시작' : undefined}
+          // ✏️ 정기 개선 2026-12-30 04:35: 근무 겹침 다음에 '다른 회사 겹침' (위 '⚠ … 확정과 겹침' 줄이 있는 사람 · 고른 사람 확정에서 한 번 더 물음)
+          //   예전: … clashOf.has(a.user_id) ? '근무 겹침' : becomes(a) ? '주휴 대상' : …
+          data-warn={jobEnded ? '끝난 행사' : minorWarn(a) ? '연소자' : clashOf.has(a.user_id) ? '근무 겹침' : sibClash.has(a.user_id) ? '다른 회사 겹침' : becomes(a) ? '주휴 대상' : startedNow(a) ? '이미 시작' : undefined}
           className="size-5 accent-brand-600"
         />
       </label>

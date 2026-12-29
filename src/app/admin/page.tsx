@@ -36,6 +36,7 @@ import LiveNumber from '@/components/LiveNumber'
 import PushToggle from '@/components/PushToggle'
 import { ConfirmSubmit, CopyButton, ShareButton, SubmitButton } from '@/components/ui'
 import { overlapDay } from '@/lib/overlap'
+import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-30 04:35 — 새로 추가: 확정 대기 카드 '내 다른 회사 확정과 겹침' (지원자 탭과 같은 계산)
 import { firstClash, type Clash as BusyClash, type OtherApproved } from '@/lib/busy' // ✏️ 정기 개선 2026-12-13 04:35: 확정 대기 카드도 지원자 탭처럼 같은 시간 확정이면 확정 막기 (서버와 같은 규칙)
 import { countApps, getSettings, hasSeal, lapsedWaiting, noReplyThreads, otherCompaniesTodo, replyMinutes, replySpan, soleUnreadThread, unpaidByJob, unreadForAdmins, workedUnsigned, type JobWithAppStatus } from '@/lib/data'
 import { sickToday } from '@/lib/data' // ✏️ 정기 개선 2026-12-13 18:35: 오늘 행사 카드 '오늘 쉼 · 먼저 귀가' 줄 — 새로 추가
@@ -46,6 +47,7 @@ import { switchCompany } from '@/app/actions/company'
 import { db, must } from '@/lib/db'
 import { recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: templateNeeds 추가 · 예전: recruitText, scheduleText
 import type { DocKind } from '@/lib/types' // ✏️ 정기 개선 2026-12-09 17:35: 새로 추가 (서식 빠진 칸)
+import type { Job } from '@/lib/types' // ✏️ 정기 개선 2026-12-30 04:35 — 새로 추가 (다른 회사 확정 공고의 날짜별 시간·추가 조건 타입)
 import { fullAhead, JOB_WITH_APP_DATES } from '@/lib/fullness'
 import { FIX_DAYS, fixDateOf, isComing, isFullTimeAsk, OUT_ASK_HEAD, parseLate, pendingFix, SIGNAL, signalOf, WAIT_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-11-29 02:36: OUT_ASK_HEAD
 import { pushPublicKey } from '@/lib/push'
@@ -505,10 +507,56 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             () => new Map<string, SibWork[]>(),
           )
         : Promise.resolve(new Map<string, SibWork[]>())
-    // ✏️ 정기 개선 2026-12-30 00:35: 위 sibP를 함께 기다리고 sib를 돌려줌 (예전: [pendingLv, …, firstConfirm] = await Promise.all([pendingLvP, …, firstP]) · return { …, firstConfirm })
-    const [pendingLv, pendingTotal, , others, [rel, scores], replyMin, noted, firstConfirm, sib] = await Promise.all([pendingLvP, pendingTotalP, weeklyP, othersP, relP, replyP, notedP, firstP, sibP])
+    // ✏️ 정기 개선 2026-12-30 04:35 — 새로 추가: 확정 대기 지원자가 내가 함께 맡은 다른 회사에서 같은 시간에 '확정'된 근무 (지원자 탭 '⚠ 둘째 확정과 겹침'과 같은 규칙)
+    //   회사는 위 sibMine만 (내가 소속된 곳 · 최고 관리자로 둘러보는 회사·지금 회사는 뺌) · 이 회사만 맡은 관리자는 조회도 안 함
+    //   알려 주기만 함 (확정을 막지 않음 · 서버 규칙은 그대로 이 회사 안에서만) · 공고 제목·다른 사람 정보는 안 가져오고 회사 짧은 이름·날짜·시간만 · 못 읽으면 줄 없음
+    //   지원(p.id)마다 — 같은 사람이 이 회사 여러 공고에 지원했으면 공고마다 따로 계산
+    type SibClash = { name: string; s: number; e: number; open: boolean; more: number }
+    const sibClashP: Promise<Map<string, SibClash>> =
+      sibMine.length && pendUids.length
+        ? allByIds<{
+            user_id: string
+            company_id: string
+            status: string
+            available_dates: string[] | null
+            job: Pick<Job, 'id' | 'company_id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times' | 'conditions'> | null
+          }>(pendUids, (part, a, b) =>
+            db()
+              .from('applications')
+              .select('id, user_id, company_id, status, available_dates, job:jobs(id, company_id, status, start_date, end_date, start_time, end_time, day_times, conditions)')
+              .in('company_id', sibMine.map((c) => c.id))
+              .in('user_id', part)
+              .eq('status', 'approved')
+              .order('id')
+              .range(a, b),
+          ).then(
+            (rows) => {
+              const now = Date.now()
+              const out = new Map<string, SibClash>()
+              for (const p of pendingApps) {
+                const wins: { s: number; e: number; name: string; open: boolean }[] = []
+                for (const r of rows) {
+                  const j = r.job
+                  // 한 번 더 확인: 이 사람 · 확정 · 내가 맡은 다른 회사 · 공고도 같은 회사 · 모집 중/마감 · 안 끝남
+                  if (r.user_id !== p.user.id || r.status !== 'approved' || !j || j.company_id !== r.company_id) continue
+                  const co = sibMine.find((c) => c.id === r.company_id)
+                  if (!co || !['open', 'closed'].includes(j.status) || j.end_date < today) continue
+                  for (const w of overlapAll({ ...p.job, dates: p.available_dates }, { ...j, dates: r.available_dates }, now))
+                    wins.push({ s: w.b[0], e: w.b[1], name: co.name, open: isEndOpen(j) })
+                }
+                if (!wins.length) continue
+                wins.sort((x, y) => x.s - y.s)
+                out.set(p.id, { ...wins[0], more: wins.length - 1 })
+              }
+              return out
+            },
+            () => new Map<string, SibClash>(),
+          )
+        : Promise.resolve(new Map<string, SibClash>())
+    // ✏️ 정기 개선 2026-12-30 04:35: 위 sibClashP도 함께 기다리고 sibClash를 돌려줌 (예전: [… firstConfirm, sib] = await Promise.all([… firstP, sibP]) · return { …, firstConfirm, sib })
+    const [pendingLv, pendingTotal, , others, [rel, scores], replyMin, noted, firstConfirm, sib, sibClash] = await Promise.all([pendingLvP, pendingTotalP, weeklyP, othersP, relP, replyP, notedP, firstP, sibP, sibClashP])
     const pendingMore = pendingTotal - pendingApps.length
-    return { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm, sib }
+    return { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm, sib, sibClash }
   })()
   pendingExtrasP.catch(() => {})
   // 곧(모레까지) 시작하거나 진행 중인데 확정 인원이 모자란 행사: 취소로 빈자리가 생겼을 때 바로 보이게
@@ -1265,7 +1313,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     .filter((s) => s.items.length > 0)
     .sort((a, b) => b.rank - a.rank || SIT_FIRST.indexOf(a.key) - SIT_FIRST.indexOf(b.key))[0]?.key
   // ✏️ 정기 개선 2026-12-30 00:35: sib 더함 (내 다른 회사에서 일한 날 · 예전: … noted, firstConfirm } = await pendingExtrasP)
-  const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm, sib } = await pendingExtrasP
+  // ✏️ 정기 개선 2026-12-30 04:35: sibClash 더함 (내 다른 회사 확정과 겹침 · 예전: … firstConfirm, sib } = await pendingExtrasP)
+  const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm, sib, sibClash } = await pendingExtrasP
   // '보통 3시간 내 답변 · 가장 오래 기다린 지원 2일째' (한 시간 넘게 기다린 지원자가 있을 때만 뒤쪽)
   const oldestMin = pendingApps.length ? (Date.now() - Math.min(...pendingApps.map((p) => Date.parse(p.created_at)))) / 60_000 : 0
   const waitLine = [
@@ -1340,6 +1389,36 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       </Link>
     )
   }
+  // ✏️ 정기 개선 2026-12-30 04:35 — 새로 추가: '⚠ 둘째 확정과 겹침 · 내일 10:00~18:00' (내가 함께 맡은 다른 회사 · 알려 주기만 · 지원자 탭과 같은 줄)
+  //   누르면 근무자 정보의 '내 다른 회사 · 앞으로 14일 근무' 상자로 (14일 안일 때만 #other-next · 그 뒤면 근무자 정보 맨 위)
+  const sibUntil = new Date(Date.parse(`${today}T00:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10)
+  const sibTomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const SibClashLine = ({ p }: { p: (typeof pendingApps)[number] }) => {
+    const c = sibClash.get(p.id)
+    if (!c) return null
+    const d = kstDate(new Date(c.s))
+    // '외 n건'이 붙으면 요일을 빼서 360px에서 회사 이름이 잘리지 않게 (요일·건수는 설명에 그대로)
+    const day = d === today ? '오늘' : d === sibTomorrow ? '내일' : c.more > 0 ? fmtDate(d).replace(/\(.\)$/, '') : fmtDate(d)
+    const time = c.open ? `${kstTime(new Date(c.s))}부터` : `${kstTime(new Date(c.s))}~${kstTime(new Date(c.e))}`
+    return (
+      <Link
+        href={`/admin/workers/${p.user.id}${d <= sibUntil ? '#other-next' : ''}`}
+        className="flex max-w-full animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 motion-reduce:animate-none"
+        title={`내가 함께 맡은 ${c.name}에서 ${fmtDate(d)} ${time}에 확정된 근무가 있어요${c.more > 0 ? ` (외 ${c.more}건)` : ''} · 확정은 막지 않아요 · 누르면 근무자 정보`}
+        data-app-sib-clash={p.user.id}
+        data-dash-sib-clash
+      >
+        <span aria-hidden>⚠</span>
+        <b className="min-w-0 truncate">{companyParts(c.name).core}</b>
+        <span className="shrink-0">
+          확정과 겹침 · {day} {time}
+          {c.more > 0 && <span className="font-normal"> 외 {c.more}건</span>}
+        </span>
+      </Link>
+    )
+  }
+  // 다른 회사 확정과 겹치면 확정을 한 번 더 물음 (끝난 행사·이 회사 겹침이면 그쪽 문구가 먼저 · 막지는 않음)
+  const sibConfirm = (p: (typeof pendingApps)[number]) => !ended(p) && !clashOf.has(p.id) && sibClash.has(p.id)
   // 마지막 날 근무까지 끝난 행사의 지원자: 확정은 한 번 더 묻고 '끝난 행사' 표시 (밤에 끝난 행사를 확정하는 실수 막기 · 미선발·보류는 그대로)
   const ended = (p: (typeof pendingApps)[number]) => workOver(p.job, p.job.end_date)
   // 남은 근무일이 오늘뿐인데 오늘 근무가 이미 시작함: 확정하면 바로 와야 해서 한 번 더 묻고 '전화로 확인' 안내 (알림만 믿고 기다리지 않게)
@@ -1351,11 +1430,17 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
     !startedNow(p) &&
     (p.available_dates?.length ? p.available_dates.includes(today) : p.job.start_date <= today && p.job.end_date >= today) &&
     Date.now() < dayStart(p.job, today).getTime() // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 오늘 시간 (예전: kstAt(today, p.job.start_time))
+  // ✏️ 정기 개선 2026-12-30 04:35: 이 회사 겹침 다음에 '겹쳐도 확정?' / 다 찼으면 '다 참 · 겹쳐도 확정?' (내 다른 회사 확정과 겹침 · 지원자 탭과 같은 문구)
+  //   예전: ended → '끝난 행사 · 확정?' : clashOf → '겹쳐요 · 확정?' : isFull → … (다른 회사 겹침은 묻지 않았음)
   const confirmText = (p: (typeof pendingApps)[number]) =>
     ended(p)
       ? '끝난 행사 · 확정?'
       : clashOf.has(p.id)
         ? '겹쳐요 · 확정?'
+        : sibConfirm(p)
+        ? isFull(p.job.id)
+          ? '다 참 · 겹쳐도 확정?'
+          : '겹쳐도 확정?'
         : isFull(p.job.id)
           ? '인원 다 찼어요 · 확정?'
           : weeklyFor(p)
@@ -1404,7 +1489,9 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           form={BULK_FORM}
           data-job={p.job.id}
           data-left={headOf.has(p.job.id) ? Math.max(0, headOf.get(p.job.id)! - (counts[p.job.id] ?? 0)) : undefined}
-          data-warn={ended(p) ? '끝난 행사' : clashOf.has(p.id) || blockOf.has(p.id) ? '근무 겹침' : weeklyFor(p) ? '주휴 대상' : startedNow(p) ? '이미 시작' : undefined}
+          // ✏️ 정기 개선 2026-12-30 04:35: 근무 겹침 다음에 '다른 회사 겹침' (내가 함께 맡은 다른 회사 확정과 겹침 · 한 번에 확정할 때 한 번 더 물음)
+          //   예전: … '근무 겹침' : weeklyFor(p) ? '주휴 대상' : …
+          data-warn={ended(p) ? '끝난 행사' : clashOf.has(p.id) || blockOf.has(p.id) ? '근무 겹침' : sibClash.has(p.id) ? '다른 회사 겹침' : weeklyFor(p) ? '주휴 대상' : startedNow(p) ? '이미 시작' : undefined}
           className="size-5 accent-brand-600"
         />
       </label>
@@ -1420,7 +1507,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       </Link>
     )
   const pendingCard = (p: (typeof pendingApps)[number]) => (
-    <div key={p.id} className="card space-y-2.5 p-4 transition-shadow duration-200 has-checked:ring-2 has-checked:ring-brand-400">
+    // ✏️ 정기 개선 2026-12-30 04:35: data-pending-card 더함 (확정 버튼을 한 번 누르면 이 카드의 '확정과 겹침' 줄을 강조하려고 · 예전: 속성 없음)
+    <div key={p.id} className="card space-y-2.5 p-4 transition-shadow duration-200 has-checked:ring-2 has-checked:ring-brand-400" data-pending-card>
       <div className="flex items-center gap-3">
         {pickBox(p)}
         <Avatar id={p.user.id} name={p.user.name} photoAt={p.user.photo_at} size="lg" />
@@ -1499,6 +1587,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         )
       })()}
       <Clash p={p} />
+      {/* ✏️ 정기 개선 2026-12-30 04:35 — 새 줄: 내 다른 회사 확정과 겹침 (없으면 줄 없음) */}
+      <SibClashLine p={p} />
       {startedNow(p) && (
         // 오늘 근무가 이미 시작: 확정하면 지금 와야 하니 전화로 먼저 확인 (아래 전화 버튼)
         <p className="truncate rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200" data-pending-started>
@@ -1521,7 +1611,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             확정 불가
           </span>
         ) : (
-          <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')} className={GROW}>
+          // ✏️ 정기 개선 2026-12-30 04:35: data-sib-confirm 더함 (다른 회사 겹침으로 한 번 더 물을 때 · 예전: 속성 없음)
+          <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')} className={GROW} data-sib-confirm={sibConfirm(p) ? '' : undefined}>
             {confirmText(p) ? (
               // 끝난 행사: 확정은 회색으로 낮추고 미선발을 파랗게 (자리는 그대로 · 손에 익은 위치에서 잘못 누르지 않게)
               <ConfirmSubmit className={`${ended(p) ? 'btn-gray' : 'btn-primary'} w-full`} confirmText={confirmText(p)!}>
@@ -1580,6 +1671,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         {notedBadge(p, 'ml-1.5 align-middle')}
         <div className="mt-1 max-w-xs space-y-1">
           <Clash p={p} />
+          {/* ✏️ 정기 개선 2026-12-30 04:35 — 새 줄: 넓은 화면 표에도 같은 줄 */}
+          <SibClashLine p={p} />
           <WeeklyNote p={p} />
         </div>
       </td>
@@ -1607,7 +1700,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               확정 불가
             </span>
           ) : (
-            <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')}>
+            // ✏️ 정기 개선 2026-12-30 04:35: data-sib-confirm 더함 (휴대폰 카드와 같게 · 예전: 속성 없음)
+            <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')} data-sib-confirm={sibConfirm(p) ? '' : undefined}>
               {confirmText(p) ? (
                 <ConfirmSubmit className={`${ended(p) ? 'btn-gray' : 'btn-primary'} btn-sm`} confirmText={confirmText(p)!}>
                   확정
