@@ -21,8 +21,25 @@ export function phoneShown(v: string | null | undefined): string {
   return /^[\d\s-]+$/.test(v) ? phoneTyping(v) : v
 }
 
+// ✏️ 정기 개선 2026-12-30 08:35: 국가번호로 들어온 번호(+82 10-1234-5678 · 0082 10… · +82 (0)10…)를 010-…으로
+//   휴대폰 자동 완성·연락처 붙여넣기가 +82로 넣으면 숫자만 남겨도 82로 시작해 서버가 '번호 확인'으로 거절했음
+//   칸에 보이는 값만 바꿈 (서버 확인 규칙은 그대로) · +82/0082로 시작할 때만 · 예전: 없음
+export function fromIntl(raw: string): string | null {
+  const t = raw.trim()
+  if (!/^(\+|00)\s*82/.test(t)) return null
+  let d = t.replace(/\D/g, '').replace(/^(00)?82/, '')
+  if (d.startsWith('0')) d = d.slice(1)
+  return d ? `0${d}` : null
+}
+
 export function onPhoneInput(e: React.FormEvent<HTMLInputElement>) {
   const el = e.currentTarget
+  // ✏️ 정기 개선 2026-12-30 08:35: +82로 들어오면 커서 자리와 상관없이 한 번에 010-…으로 (예전: 없음 · '+'가 있으면 그대로 둠)
+  const intl = fromIntl(el.value)
+  if (intl) {
+    el.value = phoneTyping(intl)
+    return
+  }
   if (el.selectionStart !== el.value.length) return
   // '02-123-4567 (내선 3)'처럼 숫자 말고 다른 글자를 쓰는 중이면 건드리지 않음
   if (!/^[\d\s-]*$/.test(el.value)) return

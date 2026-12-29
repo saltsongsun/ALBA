@@ -25,6 +25,7 @@ import { parseRrn, weakPin } from '@/lib/validate'
 import { ageOn, kstDate } from '@/lib/time' // ✏️ 정기 개선 2026-12-10 03:35: 주민번호로 읽은 생년월일이 오늘보다 뒤인지 · 만 나이 (예전: 없음)
 import { onAccountPaste } from './accountPaste'
 import { phoneFmt } from '@/lib/format'
+import { fromIntl } from './phoneTyping' // ✏️ 정기 개선 2026-12-30 08:35: +82 번호를 010-…으로 (새로 추가)
 import FormDraft from './FormDraft' // ✏️ 정기 개선 2026-12-25 06:35: 가입 중 적던 내용 이어 쓰기 (새로 추가)
 import type { MemberType } from '@/lib/types'
 
@@ -43,8 +44,11 @@ const digitsThenNext = (e: React.FormEvent<HTMLInputElement>) => {
 /** 휴대폰 번호를 010-1234-5678 꼴로 (끝에서 입력할 때만 바꿔 커서가 튀지 않게) */
 const formatPhone = (e: React.FormEvent<HTMLInputElement>) => {
   const el = e.currentTarget
-  if (el.selectionStart !== el.value.length) return
-  const d = el.value.replace(/\D/g, '').slice(0, 11)
+  // ✏️ 정기 개선 2026-12-30 08:35: 자동 완성·붙여넣기로 '+82 10-1234-5678'이 들어오면 커서 자리와 상관없이 010-…으로
+  //   (예전: 숫자만 남겨 '821-0123-4567'처럼 틀린 번호가 됨 → 로그인·가입에서 '번호 확인' 오류)
+  const intl = fromIntl(el.value)
+  const d = (intl ?? el.value).replace(/\D/g, '').slice(0, 11)
+  if (!intl && el.selectionStart !== el.value.length) return
   el.value = d.length < 4 ? d : d.length < 8 ? `${d.slice(0, 3)}-${d.slice(3)}` : `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`
 }
 
@@ -57,36 +61,48 @@ const isMobile = (v: string) => /^01\d{9}$/.test(v.replace(/\D/g, ''))
  */
 function PhoneField({ inputRef, next = 'pin' }: { inputRef?: React.Ref<HTMLInputElement>; next?: string }) {
   const [ok, setOk] = useState(false)
+  // ✏️ 정기 개선 2026-12-30 08:35: +82로 들어온 번호를 010-…으로 바꿨으면 칸 아래 한 줄 (다시 고치면 사라짐) — 예전: 없음
+  const [intl, setIntl] = useState(false)
   return (
-    <div className="relative">
-      <input
-        ref={inputRef}
-        id="phone"
-        name="phone"
-        className="input pr-11"
-        inputMode="tel"
-        autoComplete="tel"
-        placeholder="010-1234-5678"
-        maxLength={13}
-        onInput={(e) => {
-          formatPhone(e)
-          const el = e.currentTarget
-          const good = isMobile(el.value)
-          setOk(good)
-          const nx = el.form?.elements.namedItem(next)
-          if (good && el.selectionStart === el.value.length && nx instanceof HTMLInputElement && !nx.value) nx.focus()
-        }}
-        data-phone-ok={ok ? '' : undefined}
-        required
-      />
-      {ok && (
-        <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center" data-phone-check>
-          <svg viewBox="0 0 24 24" className="size-5 animate-[pop_0.25s_var(--ease-spring)_both] text-emerald-600" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
-            <path d="m5 12.5 4.5 4.5L19 7.5" />
-          </svg>
-        </span>
+    <>
+      <div className="relative">
+        <input
+          ref={inputRef}
+          id="phone"
+          name="phone"
+          className="input pr-11"
+          inputMode="tel"
+          autoComplete="tel"
+          placeholder="010-1234-5678"
+          // ✏️ 정기 개선 2026-12-30 08:35: '+82 10-1234-5678'·'+82 (0)10-1234-5678'도 잘리지 않고 다 들어오게 13 → 20 (바뀐 뒤 칸에는 13자 010-…만 남음)
+          maxLength={20}
+          onInput={(e) => {
+            setIntl(!!fromIntl(e.currentTarget.value)) // ✏️ 정기 개선 2026-12-30 08:35
+            formatPhone(e)
+            const el = e.currentTarget
+            const good = isMobile(el.value)
+            setOk(good)
+            const nx = el.form?.elements.namedItem(next)
+            if (good && el.selectionStart === el.value.length && nx instanceof HTMLInputElement && !nx.value) nx.focus()
+          }}
+          data-phone-ok={ok ? '' : undefined}
+          required
+        />
+        {ok && (
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center" data-phone-check>
+            <svg viewBox="0 0 24 24" className="size-5 animate-[pop_0.25s_var(--ease-spring)_both] text-emerald-600" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+              <path d="m5 12.5 4.5 4.5L19 7.5" />
+            </svg>
+          </span>
+        )}
+      </div>
+      {/* ✏️ 정기 개선 2026-12-30 08:35: 바꾼 걸 알려 줌 (톡 0.2초 · 움직임 줄이기면 그냥 보임) — 예전: 없음 */}
+      {intl && (
+        <p className="mt-1.5 animate-[pop_0.2s_var(--ease-spring)_both] text-sm font-medium text-emerald-700 motion-reduce:animate-none" role="status" data-phone-intl>
+          ✓ +82 번호를 010으로 바꿨어요
+        </p>
       )}
-    </div>
+    </>
   )
 }
 
@@ -1256,7 +1272,8 @@ export function SetupForm() {
       </div>
       <div>
         <label className="label">휴대폰 번호 (로그인 아이디)</label>
-        <input name="phone" className="input" inputMode="tel" autoComplete="tel" placeholder="010-1234-5678" maxLength={13} onInput={formatPhone} required />
+        {/* ✏️ 정기 개선 2026-12-30 08:35: '+82 10-…'도 잘리지 않게 13 → 20 (formatPhone이 010-…으로 바꿈) */}
+        <input name="phone" className="input" inputMode="tel" autoComplete="tel" placeholder="010-1234-5678" maxLength={20} onInput={formatPhone} required />
       </div>
       <div>
         <label className="label">비밀번호 (숫자 6자리)</label>

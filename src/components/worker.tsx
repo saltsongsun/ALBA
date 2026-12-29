@@ -1448,6 +1448,7 @@ export function SignaturePad({
   reuse = null,
   invalid = false,
   onDrawn,
+  onCleared, // ✏️ 정기 개선 2026-12-30 08:35: '다시 쓰기'로 지웠을 때 알림 (서명 단계 칩이 다시 '남음'으로) — 예전: 없음
 }: {
   name: string
   /** 앞 서류에 방금 한 서명 (있으면 '같은 서명 쓰기') */
@@ -1456,6 +1457,8 @@ export function SignaturePad({
   invalid?: boolean
   /** 서명이 생기면 (그리기·같은 서명 쓰기) */
   onDrawn?: () => void
+  /** ✏️ 정기 개선 2026-12-30 08:35: 서명을 지우면 ('다시 쓰기') */
+  onCleared?: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -1690,6 +1693,7 @@ export function SignaturePad({
             ink.current = 0
             setShort(false)
             setEmpty(true)
+            onCleared?.() // ✏️ 정기 개선 2026-12-30 08:35
             if (had && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
               setWiping(true)
               wipeTimer.current = window.setTimeout(() => stopWipe(true), 200)
@@ -1754,6 +1758,17 @@ export function SignForm({ docId, title, userId }: { docId: string; title: strin
   const [needSign, setNeedSign] = useState(false)
   // 동의 체크 없이 '제출'을 누르면: 휴대폰 브라우저 기본 말풍선(앱마다 모양·말이 다름) 대신 체크 칸을 흔들고 바로 아래 안내
   const [needAgree, setNeedAgree] = useState(false)
+  // ✏️ 정기 개선 2026-12-30 08:35: 제출 버튼 위 '남은 것' 칩용 (서명했는지 · 동의 체크했는지) + 처음 서명하면 동의 칸 테두리 0.6초 (다음 할 일) — 예전: 없음
+  const [signed, setSigned] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  const [nudge, setNudge] = useState(false)
+  const nudgeTimer = useRef(0)
+  useEffect(() => {
+    // 뒤로 가기로 돌아와 브라우저가 체크를 남겨 둔 경우도 맞춤
+    const box = document.querySelector<HTMLInputElement>('#sign input[name=agree]')
+    if (box?.checked) setAgreed(true)
+    return () => window.clearTimeout(nudgeTimer.current)
+  }, [])
   useEffect(() => {
     try {
       const v = JSON.parse(sessionStorage.getItem(LAST_SIGNATURE) ?? 'null') as { u?: string; at?: number; data?: string } | null
@@ -1809,8 +1824,18 @@ export function SignForm({ docId, title, userId }: { docId: string; title: strin
         name="signature"
         reuse={saved}
         invalid={needSign}
+        // ✏️ 정기 개선 2026-12-30 08:35: 지우면 '서명' 칩이 다시 남음으로
+        onCleared={() => setSigned(false)}
         onDrawn={() => {
           setNeedSign(false)
+          // ✏️ 정기 개선 2026-12-30 08:35: 처음 서명했고 동의 칸이 비어 있으면 그 칸 테두리를 잠깐 (0.6초 · 색만 0.2초에 바뀜)
+          const box = document.querySelector<HTMLInputElement>('#sign input[name=agree]')
+          if (!signed && box && !box.checked) {
+            window.clearTimeout(nudgeTimer.current)
+            setNudge(true)
+            nudgeTimer.current = window.setTimeout(() => setNudge(false), 600)
+          }
+          setSigned(true)
           // 그린 서명을 '바뀐 값'으로 알림 → 제출 전에 다른 화면으로 나가려 하면 한 번 멈춤 (아래 UnsavedBar)
           document.getElementById('sign')?.dispatchEvent(new Event('input', { bubbles: true }))
         }}
@@ -1820,7 +1845,9 @@ export function SignForm({ docId, title, userId }: { docId: string; title: strin
       <div className="space-y-1.5">
         <label
           data-sign-agree
-          className={`flex items-start gap-2.5 rounded-xl text-sm transition-colors duration-200 ${needAgree ? '-mx-2 bg-rose-50 px-2 py-2 ring-1 ring-rose-300' : ''}`}
+          // ✏️ 정기 개선 2026-12-30 08:35: 처음 서명한 직후 브랜드색 바깥 테두리 (자리 안 밀림 · 움직임 줄이기면 색 전환 없이) — 예전: 빨간 안내 때만 테두리
+          className={`flex items-start gap-2.5 rounded-xl text-sm transition-colors duration-200 motion-reduce:transition-none ${needAgree ? '-mx-2 bg-rose-50 px-2 py-2 ring-1 ring-rose-300' : `outline-2 outline-offset-4 ${nudge ? 'outline-brand-400' : 'outline-transparent'}`}`}
+          data-agree-nudge={nudge ? '' : undefined}
         >
           <input
             type="checkbox"
@@ -1829,7 +1856,10 @@ export function SignForm({ docId, title, userId }: { docId: string; title: strin
             required
             aria-invalid={needAgree || undefined}
             aria-describedby={needAgree ? 'sign-agree-hint' : undefined}
-            onChange={(e) => e.currentTarget.checked && setNeedAgree(false)}
+            onChange={(e) => {
+              if (e.currentTarget.checked) setNeedAgree(false)
+              setAgreed(e.currentTarget.checked) // ✏️ 정기 개선 2026-12-30 08:35 (예전: 체크하면 빨간 안내만 끔)
+            }}
           />
           <span>위 「{title}」 내용을 모두 읽고 이해했으며, 전자서명으로 체결(제출)하는 데 동의합니다.</span>
         </label>
@@ -1839,11 +1869,53 @@ export function SignForm({ docId, title, userId }: { docId: string; title: strin
           </p>
         )}
       </div>
+      {/* ✏️ 정기 개선 2026-12-30 08:35: 제출 전에 남은 것 한눈에 (✍️ 서명 · ☑️ 동의) — 예전: 없음 (누른 뒤에야 빠진 것을 알려 줌) */}
+      <SignReady signed={signed} agreed={agreed} />
       <FormMessage state={state} />
       <SubmitButton className="btn-primary w-full py-3.5 text-base" pendingText="제출 중…">
         서명하고 제출하기
       </SubmitButton>
     </form>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-30 08:35 새 부품: 서명 제출 버튼 바로 위 '남은 것' 한 줄.
+ * 남은 칩(✍️ 서명 · ☑️ 동의)을 누르면 그 칸으로 (서명란은 가운데로 · 동의 칸은 커서) · 끝난 칩은 초록 ✓로 톡(0.25초)
+ * 둘 다 끝나면 칩 대신 '✓ 서명·동의 끝 · 제출만 남았어요' 한 줄 (톡 0.25초) · 움직임 줄이기면 톡·부드러운 스크롤 없음
+ * 확인은 그대로 화면에서만 (서버 서명 처리·검사는 바뀌지 않음)
+ */
+function SignReady({ signed, agreed }: { signed: boolean; agreed: boolean }) {
+  const left = (signed ? 0 : 1) + (agreed ? 0 : 1)
+  const go = (sel: string, focus: boolean) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    const el = e.currentTarget.form?.querySelector<HTMLElement>(sel)
+    if (!el) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+    if (focus) el.focus({ preventScroll: true })
+  }
+  if (!left)
+    return (
+      <p data-sign-ready="0" role="status" className="animate-[pop_0.25s_var(--ease-spring)_both] text-sm font-bold text-emerald-700 motion-reduce:animate-none">
+        ✓ 서명·동의 끝 · 제출만 남았어요
+      </p>
+    )
+  const chip = (key: 'sign' | 'agree', done: boolean, icon: string, label: string, onClick: (e: React.MouseEvent<HTMLButtonElement>) => void) =>
+    done ? (
+      <span key={key} data-step={key} data-done="" className="inline-flex animate-[pop_0.25s_var(--ease-spring)_both] items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 motion-reduce:animate-none">
+        ✓ {label}
+      </span>
+    ) : (
+      <button key={key} type="button" data-step={key} onClick={onClick} className="inline-flex items-center rounded-full bg-bg px-2.5 py-1 text-xs font-semibold text-sub ring-1 ring-line transition-transform duration-150 active:scale-95 motion-reduce:transition-none">
+        {icon} {label}
+      </button>
+    )
+  return (
+    <div data-sign-ready={left} className="flex flex-wrap items-center gap-1.5">
+      <span className="text-xs font-semibold text-mute">남은 것 {left}개</span>
+      {chip('sign', signed, '✍️', '서명', go('[data-sign-pad]', false))}
+      {chip('agree', agreed, '☑️', '동의 체크', go('input[name=agree]', true))}
+    </div>
   )
 }
 
