@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react' // ✏️ 정기 개선 2026-12-10 09:35: useRef 추가 (이름 찾기 칸) · 예전: useEffect, useMemo, useState
 import Avatar from './Avatar'
+import KeepAwake from './KeepAwake' // ✏️ 정기 개선 2026-12-29 11:35: 화면 켜두기 줄 (예전: 없음)
 import Icon from './Icon'
 import { ConfirmSubmit, haptic } from './ui'
 
@@ -109,6 +110,8 @@ export default function RollCall({
           <li>미출근자 체크 → 한 번에 <b className="text-ink">근무 시작</b></li>
           <li>근무 중인 사람 체크 → 한 번에 <b className="text-ink">근무 종료</b></li>
         </ul>
+        {/* ✏️ 정기 개선 2026-12-29 11:35: 출석 받는 동안 휴대폰 화면이 꺼지지 않게 (되는 휴대폰만 보임 · 출석 체크는 오늘만 열림) · 예전: 없음 */}
+        <KeepAwake />
       </div>
 
       <div className="fade-x flex gap-1.5 overflow-x-auto pb-1">

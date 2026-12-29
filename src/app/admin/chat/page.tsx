@@ -278,7 +278,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
           {onlyToday && <input type="hidden" name="today" value="1" />}
           <SearchInput name="q" enterKeyHint="search" defaultValue={term} className="input py-2 text-sm" placeholder="이름·번호·메시지 내용·단체방으로 찾기" aria-label="문의 찾기" />
           {term && (
-            <Link href={onlyUnread ? '/admin/chat?unread=1' : '/admin/chat'} className="btn-gray btn-sm shrink-0">
+            // ✏️ 정기 개선 2026-12-29 11:35: '오늘 근무'로 거른 채 찾았으면 지워도 '오늘 근무'는 그대로 (예전: onlyUnread ? '/admin/chat?unread=1' : '/admin/chat' — 오늘 근무 거르기가 풀렸음)
+            <Link href={onlyUnread ? '/admin/chat?unread=1' : onlyToday ? '/admin/chat?today=1' : '/admin/chat'} className="btn-gray btn-sm shrink-0" data-chat-search-clear>
               지우기
             </Link>
           )}
@@ -459,7 +460,8 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
         term ? (
           <Empty icon="🔍" title={`‘${term}’에 맞는 대화가 없어요`}>
             <p>근무자 이름·전화번호·메시지 내용으로 찾아요.</p>
-            <Link href={onlyUnread ? '/admin/chat?unread=1' : '/admin/chat'} className="btn-gray btn-sm mt-3 inline-flex">
+            {/* ✏️ 정기 개선 2026-12-29 11:35: '오늘 근무' 거르기는 그대로 두고 검색만 지움 (예전: onlyUnread ? '/admin/chat?unread=1' : '/admin/chat') */}
+            <Link href={onlyUnread ? '/admin/chat?unread=1' : onlyToday ? '/admin/chat?today=1' : '/admin/chat'} className="btn-gray btn-sm mt-3 inline-flex" data-chat-search-clear-empty>
               검색 지우기
             </Link>
           </Empty>
