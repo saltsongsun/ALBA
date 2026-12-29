@@ -18,7 +18,13 @@ export default function ClockOutPrompt({
   askedIso = null,
   changeAsk = null,
   jobId = null,
+  endOpen = false,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-29 17:35 (새로 추가): '행사 끝날 때까지' 공고 — 늦은 게 아니라 끝나는 시간을 몰랐던 것
+   * 빨간 상자 첫 줄 '종료 시각(18:00)이 지났어요' → '예정 종료(18:00)가 지났어요' · 둘째 줄 '일이 끝났으면' → '행사가 끝났으면' (나머지·버튼은 그대로)
+   */
+  endOpen?: boolean
   /**
    * ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 이 안내가 가리키는 공고 — 상자에 data-clockout-job으로 붙임
    * 홈의 '오늘 근무' 카드가 같은 근무의 종료 안내를 이미 크게 보여 주면, 홈이 이 상자를 숨김 (같은 말이 두 번 안 보이게 · 다른 화면은 그대로)
@@ -107,8 +113,11 @@ export default function ClockOutPrompt({
     // ✏️ 정기 개선 2026-12-24 12:35: data-clockout-job 더함 (예전: data-clockout-prompt만)
     <div data-clockout-prompt data-clockout-job={jobId ?? undefined} className={`no-print animate-slide-up mb-4 space-y-2 rounded-2xl bg-rose-50 p-3 pl-4 ring-1 transition-shadow duration-200 ${askedAt ? 'ring-rose-300' : 'ring-rose-200'}`}>
       <div className="min-w-0">
-        <p className="text-[14px] font-bold text-rose-700">⏰ 종료 시각({endText})이 지났어요</p>
-        <p className="truncate text-[13px] text-rose-900/80">일이 끝났으면 근무 종료를 눌러 주세요 · {title}</p>
+        {/* ✏️ 정기 개선 2026-12-29 17:35: '행사 끝날 때까지' 공고면 '예정 종료'·'행사가' (예전: 늘 '종료 시각(…)이 지났어요' · '일이 끝났으면') */}
+        <p className="text-[14px] font-bold text-rose-700" data-clockout-end-open={endOpen ? '' : undefined}>
+          {endOpen ? `⏰ 예정 종료(${endText})가 지났어요` : `⏰ 종료 시각(${endText})이 지났어요`}
+        </p>
+        <p className="truncate text-[13px] text-rose-900/80">{endOpen ? '행사가' : '일이'} 끝났으면 근무 종료를 눌러 주세요 · {title}</p>
         {/* ✏️ 정기 개선 2026-11-29 08:36: 담당자가 근무 종료 버튼을 보냈으면 그 시각 (내 근무 화면 안내와 같은 말 · 0.25초 톡 · 움직임 줄이기면 없음) */}
         {askedAt && (
           <p className="mt-0.5 animate-pop text-[13px] font-bold text-rose-700 [animation-duration:250ms] motion-reduce:animate-none" data-clockout-asked>

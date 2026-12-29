@@ -43,7 +43,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         {/* ✏️ 정기 개선 2026-11-29 08:36: 담당자가 근무 종료 버튼을 보냈으면 그 시각도 (askedAt · askedIso) */}
         {/* ✏️ 정기 개선 2026-12-12 21:35: 근무시간 변경 답을 기다리면 그 시간도 (changeAsk · 예전: 없음) */}
         {/* ✏️ 정기 개선 2026-12-24 12:35: 그 공고(jobId)도 넘김 — 홈 '오늘 근무' 카드가 같은 근무 종료 안내를 보여 주면 홈에서만 이 상자를 숨김 (예전: jobId 없음) */}
-        {overdue && <ClockOutPrompt endText={overdue.endText} title={overdue.title} askedAt={overdue.askedAt} askedIso={overdue.askedIso} changeAsk={overdue.changeAsk} jobId={overdue.jobId} />}
+        {overdue && <ClockOutPrompt endText={overdue.endText} title={overdue.title} askedAt={overdue.askedAt} askedIso={overdue.askedIso} changeAsk={overdue.changeAsk} jobId={overdue.jobId} endOpen={overdue.endOpen} /* ✏️ 정기 개선 2026-12-29 17:35: endOpen 더함 */ />}
         {children}
       </main>
       {/* ✏️ 정기 개선 2026-12-28 07:35: admin 더함 — 관리자는 회사로 시작하기(/start)에서 아래 탭을 숨김 (예전: admin 없이 같은 줄 · 다른 화면은 그대로) */}

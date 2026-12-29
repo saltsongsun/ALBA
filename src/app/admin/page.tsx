@@ -13,6 +13,7 @@ import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
 import { scheduledEnd } from '@/lib/pay'
 import DayTrack from '@/components/DayTrack'
 import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
+import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 17:35 (새로 더함): 근무 시간 막대 '예정 종료'
 import JobActions from '@/components/JobActions'
 import { InstallBanner } from '@/components/InstallGuide'
 import { decideApplication, decideSelected, holdApplication, holdSelected, issueDocsNow, nudgeWorkers, rejectWaiting, setJobStatus } from '@/app/actions/admin'
@@ -2399,6 +2400,7 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     className="mt-2.5"
                     // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 공고에 적힌 휴게 시간 칸 + 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지' (공고 글 그대로 · 계산 규칙은 그대로)
                     brk={breakAt(j.conditions, today, dayStart(j, today), scheduledEnd(j, today))} // ✏️ 정기 개선 2026-12-26 20:35: 휴게 칸도 그날 시작 시각 기준 (예전: kstAt(today, j.start_time))
+                    endOpen={isEndOpen(j)} // ✏️ 정기 개선 2026-12-29 17:35 (새로 더함): '행사 끝날 때까지' 공고면 '예정 종료까지' · 지나면 '⏳ 예정 HH:MM 지남'
                   />
                 )}
                 </Link>

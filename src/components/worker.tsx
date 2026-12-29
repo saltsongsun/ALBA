@@ -308,7 +308,15 @@ export function ClockPanel({
   arriveOk = false,
   routeHref = null,
   brk = null,
+  endOpen = false,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-29 17:35 (새로 추가): '행사 끝날 때까지' 공고 (끝나는 시간을 몰라 출퇴근 기록대로 계산)
+   * 막대 아래 '종료(18:00)까지' → '예정 종료(18:00)까지' · 예정 종료가 지나도 주황 '종료 · 지났어요' 대신 차분한 파란 상자
+   * '⏳ 예정 18:00 지남 · n 더 일하는 중' (분이 바뀌면 숫자 0.25초 톡 · 움직임 줄이기면 없음) + '행사가 끝나면 근무 종료를 눌러 주세요' + '일한 시간은 기록대로 급여에 들어가요'
+   * 담당자가 근무 종료 버튼을 보냈으면 그 줄(빨강)은 예전 그대로 · 변경 동의 기다림이면 예전 주황 상자 그대로 · 없으면(false) 예전과 똑같음
+   */
+  endOpen?: boolean
   /**
    * ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 공고에 적힌 휴게 시간 (서버가 그날 시각으로 바꿔 줌 · 근무 시간 안일 때만)
    * '종료까지' 초록 막대 위에 주황 칸 (0.25초 차오름) + 막대 아래 왼쪽 '☕ 휴게 12:00~13:00' / 쉬는 중이면 '☕ 쉬는 시간 · 13:00까지' (주황 굵게)
@@ -691,12 +699,38 @@ export function ClockPanel({
           {/* ✏️ 정기 개선 2026-12-24 04:35: 00:35에 넣은 왼쪽 '☕ 휴게 …/쉬는 시간 · …까지' 글을 뺌 — 바로 위 '출근 전에 챙길 것' 상자가 이미 '휴게 …'·'지금 휴게 시간 · …까지'를 보여 줘서 같은 말이 두 번 나왔어요
               막대 안 주황 칸은 그대로 · 아래 줄은 맨 처음 모양 그대로 되돌림 (00:35 예전 = 지금: 오른쪽 '종료(…)까지' 한 줄만) */}
           <p className="text-right text-xs font-semibold text-sub">
-            종료({endText})까지 {elapsedText(new Date(now).toISOString(), Date.parse(endAt))}
+            {/* ✏️ 정기 개선 2026-12-29 17:35: '행사 끝날 때까지' 공고면 앞에 '예정 ' (예전: 늘 '종료(18:00)까지 …') */}
+            {endOpen && <span data-end-open-left>예정 </span>}종료({endText})까지 {elapsedText(new Date(now).toISOString(), Date.parse(endAt))}
           </p>
         </div>
       )}
+      {/* ✏️ 정기 개선 2026-12-29 17:35 (새로 추가): '행사 끝날 때까지' 공고 — 예정 종료가 지나도 늦은 게 아니라서 차분한 파란 상자
+          '⏳ 예정 18:00 지남 · 1시간 5분 더 일하는 중' (분이 바뀌면 숫자 톡 0.25초) · 할 일 · 급여는 기록대로 (확인 뒤 들어간다는 말은 이 공고엔 맞지 않음)
+          담당자가 근무 종료 버튼을 보냈으면 그 줄은 예전과 같은 빨간 글 · 변경 동의를 기다리면 아래 예전 주황 상자 그대로 */}
+      {endOpen && open && endAt && now >= Date.parse(endAt) && !(changeAskTo && !outAskedAt) && (
+        <p className="flex items-center gap-2.5 rounded-xl bg-brand-50 px-4 py-2.5 text-sm text-brand-900" data-end-open-over>
+          <span aria-hidden>⏳</span>
+          <span className="min-w-0">
+            <b className="block font-semibold">
+              예정 {endText} 지남 ·{' '}
+              <span key={Math.floor((now - Date.parse(endAt)) / 60_000)} className="inline-block animate-pop tabular-nums [animation-duration:250ms] motion-reduce:animate-none" data-end-open-more>
+                {elapsedText(endAt, now)}
+              </span>{' '}
+              더 일하는 중
+            </b>
+            <span className="block text-xs">행사가 끝나면 근무 종료를 눌러 주세요</span>
+            <span className="block text-xs text-brand-800/80">일한 시간은 기록대로 급여에 들어가요</span>
+            {outAskedAt && (
+              <span className="mt-1 block animate-pop text-xs font-bold text-rose-700 [animation-duration:250ms] motion-reduce:animate-none" data-out-asked>
+                담당자가 근무 종료를 기다려요 · {outAskedAt}
+              </span>
+            )}
+          </span>
+        </p>
+      )}
       {/* 종료 시각이 지남: 굵게 '얼마나 지났는지'(30초마다 갱신) · 아래 작게 할 일 · 급여 규칙 (한 덩어리 세 줄 문장이던 것) */}
-      {open && endAt && now >= Date.parse(endAt) && (
+      {/* ✏️ 정기 개선 2026-12-29 17:35: 위 '행사 끝날 때까지' 상자를 보일 때는 이 상자를 안 보임 (조건 앞에 더함 · 상자 안은 예전 그대로) */}
+      {!(endOpen && !(changeAskTo && !outAskedAt)) && open && endAt && now >= Date.parse(endAt) && (
         <p className="flex items-center gap-2.5 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-900" data-end-over>
           <span aria-hidden>⏰</span>
           <span className="min-w-0">

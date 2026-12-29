@@ -19,7 +19,14 @@ export default function DayTrack({
   compact = false,
   className = '',
   brk = null,
+  endOpen = false,
 }: {
+  /**
+   * ✏️ 정기 개선 2026-12-29 17:35 (새로 추가): '행사 끝날 때까지' 공고 (끝 시각은 예정일 뿐)
+   * 근무 중 오른쪽 글 앞에 '예정 ' · 예정 시각이 지나도 채운 막대를 회색으로 바꾸지 않고 '⏳ 예정 18:00 지남 · +n분' (행사가 아직 이어지는 중일 수 있어서)
+   * 예전: 이런 공고도 '18:00 끝' 회색 · 없으면(false) 예전과 똑같음
+   */
+  endOpen?: boolean
   /**
    * ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 공고에 적힌 휴게 시간 (서버가 그날 시각으로 바꿔 줌 · 근무 시간 안일 때만)
    * 막대 위에 주황 칸 (0.25초 왼쪽부터 차오름) · 가운데 글 — 쉬는 중 '☕ 쉬는 중 · 13:00까지' / 쉬기 전 '☕ 휴게 12:00~13:00' (양쪽 '시작'·'종료까지' 글은 그대로)
@@ -49,6 +56,8 @@ export default function DayTrack({
   const pct = Math.min(100, Math.max(0, ((now - s) / span) * 100))
   const state = now >= e ? 'over' : now < s ? 'before' : 'live'
   const left = Math.max(0, Math.ceil((e - now) / 60_000))
+  // ✏️ 정기 개선 2026-12-29 17:35 (새로 추가): 예정 시각이 지난 뒤 흐른 분 ('행사 끝날 때까지' 공고만 씀)
+  const past = Math.max(0, Math.floor((now - e) / 60_000))
   // ✏️ 정기 개선 2026-12-24 00:35 (새로 추가): 쉬는 시간 칸의 자리 · 지금 쉬는 중인지 (근무 중일 때만)
   const bs = brk ? Date.parse(brk.startAt) : 0
   const be = brk ? Date.parse(brk.endAt) : 0
@@ -57,11 +66,13 @@ export default function DayTrack({
   const brkNow = !!brk && state === 'live' && now >= bs && now < be
   const brkSoon = !!brk && state === 'live' && now < bs
   return (
-    <span className={`block ${className}`} data-day-track={state}>
+    // ✏️ 정기 개선 2026-12-29 17:35: data-day-track-end-open 더함 ('행사 끝날 때까지' 공고일 때만) — 예전: data-day-track만
+    <span className={`block ${className}`} data-day-track={state} data-day-track-end-open={endOpen ? '' : undefined}>
       <span className="relative block h-1 rounded-full bg-bg" aria-hidden>
         <span
           className={`absolute inset-y-0 left-0 origin-left animate-[grow_0.25s_ease-out_both] rounded-full transition-[width] duration-300 ease-out motion-reduce:animate-none motion-reduce:transition-none ${
-            state === 'over' ? 'bg-gray-300' : 'bg-brand-300'
+            // ✏️ 정기 개선 2026-12-29 17:35: '행사 끝날 때까지' 공고는 예정 시각이 지나도 brand 색 그대로 (예전: 끝나면 회색)
+            state === 'over' && !endOpen ? 'bg-gray-300' : 'bg-brand-300'
           }`}
           style={{ width: `${pct}%` }}
         />
@@ -87,7 +98,8 @@ export default function DayTrack({
       </span>
       {compact ? (
         // ✏️ 정기 개선 2026-12-24 00:35: 쉬는 중이면 끝에 ' · 쉬는 시간 · 13:00까지' 를 더함 (앞 글은 예전 그대로) — 예전: '종료까지 …' 만
-        <span className="sr-only">{state === 'live' ? `종료까지 ${minutesText(left)}` : state === 'over' ? `${end} 끝` : `${start} 시작`}{brkNow ? ` · 쉬는 시간 · ${brk!.end}까지` : ''}</span>
+        // ✏️ 정기 개선 2026-12-29 17:35: '행사 끝날 때까지' 공고는 '예정 종료까지 …' / '예정 18:00 지남' (예전: '종료까지 …' / '18:00 끝')
+        <span className="sr-only">{state === 'live' ? `${endOpen ? '예정 ' : ''}종료까지 ${minutesText(left)}` : state === 'over' ? (endOpen ? `예정 ${end} 지남` : `${end} 끝`) : `${start} 시작`}{brkNow ? ` · 쉬는 시간 · ${brk!.end}까지` : ''}</span>
       ) : (
         <span className="mt-1 flex items-baseline justify-between gap-2 text-[11px] text-mute tabular-nums">
           <span className="shrink-0">{start}</span>
@@ -105,8 +117,22 @@ export default function DayTrack({
           <span className="min-w-0 truncate text-right" data-day-track-left>
             {state === 'live' ? (
               <>
-                종료까지 <b className="font-semibold text-sub">{minutesText(left)}</b> · {end}
+                {/* ✏️ 정기 개선 2026-12-29 17:35: '행사 끝날 때까지' 공고면 앞에 '예정 ' (예전: '종료까지 …' 만) */}
+                {endOpen && <span data-day-track-end-open-left>예정 </span>}종료까지 <b className="font-semibold text-sub">{minutesText(left)}</b> · {end}
               </>
+            ) : state === 'over' && endOpen ? (
+              // ✏️ 정기 개선 2026-12-29 17:35 (새로 추가): '행사 끝날 때까지' 공고 — '⏳ 예정 18:00 지남 · +n분' (brand 글 · 1분마다 +n 0.25초 톡 · 움직임 줄이기면 없음)
+              <span className="font-semibold text-brand-700" data-day-track-end-open-over>
+                ⏳ 예정 {end} 지남
+                {past > 0 && (
+                  <>
+                    {' · '}
+                    <b key={past} className="inline-block animate-pop font-semibold [animation-duration:250ms] motion-reduce:animate-none">
+                      +{minutesText(past)}
+                    </b>
+                  </>
+                )}
+              </span>
             ) : state === 'over' ? (
               `${end} 끝`
             ) : (
