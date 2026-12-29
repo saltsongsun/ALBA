@@ -36,6 +36,7 @@ import { db, must } from '@/lib/db'
 import { withWeeklyPay } from '@/lib/weekly'
 import { scheduleText } from '@/lib/docs'
 import { mapLinks } from '@/lib/map'
+import CopyAddr from '@/components/CopyAddr' // ✏️ 정기 개선 2026-12-29 13:35: 새로 추가 (오늘·다음 근무 카드 현장 주소 한 줄 · 누르면 복사)
 import PrepChecklist from '@/components/PrepChecklist'
 import Icon from '@/components/Icon'
 import CalendarLink from '@/components/CalendarLink'
@@ -1981,6 +1982,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                 {fmtDateRange(nextApp.job.start_date, nextApp.job.end_date)} {scheduleText(nextApp.job)}
                 {nextApp.job.location_name && ` · ${nextApp.job.location_name}`}
               </p>
+              {/* ✏️ 정기 개선 2026-12-29 13:35 (새로 추가): 다음 근무 현장 주소 한 줄 — 누르면 복사 · 예전: 장소 이름만 */}
+              {nextApp.job.address?.trim() && <CopyAddr address={nextApp.job.address.trim()} where="next" />}
               {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 그 날 목록 (새로 추가) */}
               {/* ✏️ 정기 개선 2026-12-27 12:35: mine 더함 — 일부 날만 일하면 내 근무일 줄만 펼치고 나머지는 접기 (예전: <DayTimesRows job={nextApp.job} />) */}
               <DayTimesRows job={nextApp.job} mine={nextApp.available_dates} />
@@ -2134,6 +2137,9 @@ export default async function MePage(props: PageProps<'/me'>) {
                       })()}
                       {job.location_name && ` · ${job.location_name}`}
                     </p>
+                    {/* ✏️ 정기 개선 2026-12-29 13:35 (새로 추가): 공고에 주소가 있으면 현장 주소 한 줄 — 누르면 복사 (택시·지도 앱에 붙여 넣기)
+                        시간이 지난 근무·오늘 근무를 끝낸 뒤에는 안 보임 · 예전: 장소 이름만 (주소는 공고를 열어야 보였음) */}
+                    {job.address?.trim() && !over && !todayAtt?.clock_out && <CopyAddr address={job.address.trim()} where="today" />}
                     {/* ✏️ 정기 개선 2026-12-12 21:35 (새로 추가): 담당자가 오늘 근무시간을 바꿔 답을 기다리면 → 위 '근무시간이 바뀌었어요' 카드로 (테두리 한 번)
                         누르면 살짝 눌림 0.15초 · 나타날 때 0.25초 톡 (움직임 줄이기면 없음) */}
                     {(() => {

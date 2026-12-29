@@ -672,6 +672,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                         {/* 여러 날 근무 중 오늘 몫 (첫날 근무 중이면 오른쪽에 한 번만) */}
                         {live > 0 && s.days > 0 && (
                           <p className={`text-xs font-semibold ${liveOver ? 'text-amber-600' : 'text-emerald-600'}`} data-live-shift data-live-over={liveOver ? '' : undefined}>
+                            {/* ✏️ 정기 개선 2026-12-29 13:35 (새로 추가): 지금 일하는 중이면 작은 초록 점이 깜빡임 · 종료 시각이 지났으면 주황 점 (나타날 때 0.25초 톡 · 움직임 줄이기면 깜빡임·톡 없음) — 예전: 글자만 */}
+                            <LiveDot over={liveOver} small />
                             {liveOver ? '오늘 근무 종료 전 · 종료를 눌러야 계산돼요' : '오늘 근무 중 · 끝나면 계산돼요'}
                           </p>
                         )}
@@ -685,6 +687,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                         {live > 0 && s.days === 0 ? (
                           <>
                             <p className={`text-base font-extrabold whitespace-nowrap ${liveOver ? 'text-amber-600' : 'text-emerald-600'}`} data-live-shift data-live-over={liveOver ? '' : undefined}>
+                              {/* ✏️ 정기 개선 2026-12-29 13:35 (새로 추가): 지금 일하는 중이면 작은 초록 점이 깜빡임 · 종료 시각이 지났으면 주황 점 (나타날 때 0.25초 톡 · 움직임 줄이기면 깜빡임·톡 없음) — 예전: 글자만 */}
+                              <LiveDot over={liveOver} />
                               {liveOver ? '근무 종료 전' : '오늘 근무 중'}
                             </p>
                             <p className="text-xs whitespace-nowrap text-mute">{liveOver ? '종료를 눌러야 계산돼요' : '끝나면 계산돼요'}</p>
@@ -912,5 +916,17 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
         </>
       )}
     </div>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-29 13:35 (새로 추가): '오늘 근무 중'·'근무 종료 전' 앞 작은 점 — 홈 공고 카드 '오늘 · 진행 중' 점과 같은 모양
+//    근무 중 = 초록 점 + 퍼지는 고리 (움직임 줄이기면 고리 없음) · 종료 시각 지남 = 주황 점 (고리 없음) · 나타날 때 0.25초 톡
+function LiveDot({ over, small }: { over: boolean; small?: boolean }) {
+  const size = small ? 'size-1.5' : 'size-2'
+  return (
+    <span aria-hidden className={`relative mr-1.5 inline-flex ${size} animate-pop align-middle [animation-duration:250ms] motion-reduce:animate-none`} data-live-dot={over ? 'over' : 'on'}>
+      {!over && <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" />}
+      <span className={`relative inline-flex ${size} rounded-full ${over ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+    </span>
   )
 }
