@@ -22,6 +22,7 @@ import { FIX_DAYS, parseFix, pendingFix } from '@/lib/signals'
 import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 17:35: 아파서 쉼·귀가 조치 날은 '일찍 끝남'에서 뺌 (새로 추가)
 import { EMERGENCY_MEMO } from '@/lib/emergency' // ✏️ 정기 개선 2026-12-22 00:35: 긴급 QR 합류 날은 '늦게 시작'에서 뺌 (새로 추가)
 import { FixRequest } from '@/components/worker'
+import LiveFor from '@/components/LiveFor' // ✏️ 정기 개선 2026-12-29 15:35: 오늘 근무 중 카드 'n시간 n분째' (새 부품 · 새로 추가)
 import { farPunch } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 14:35
 import { CopyButton } from '@/components/ui'
 // ✏️ 정기 개선 2026-12-04 10:36: 고른 회사 칩이 줄 밖에 숨지 않게
@@ -126,6 +127,11 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
     live: workingToday(rows, kstDate()),
     // 근무 시간이 끝났는데 종료를 안 누름 → '종료를 눌러야 계산돼요' (내 근무와 같은 말)
     liveOver: rows.some((r) => !!r.clock_in && !r.clock_out && r.work_date === kstDate() && Date.now() >= scheduledEnd(shiftOf(job, r), r.work_date).getTime()),
+    // ✏️ 정기 개선 2026-12-29 15:35 (새로 추가): 오늘 아직 근무 중인 기록의 시작 시각 (담당자가 고친 시각이 있으면 그 시각 · 아래 '날짜별 기록'과 같은 값) — 'n시간 n분째'에만 씀
+    liveFrom: (() => {
+      const r = rows.find((x) => !!x.clock_in && x.work_date === kstDate() && !effectiveTimes(x).end)
+      return r ? effectiveTimes(r).start.toISOString() : null
+    })(),
     worked: rows.some((r) => !!r.clock_in),
     first: rows[rows.length - 1].work_date,
     last: rows[0].work_date,
@@ -642,7 +648,7 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                 })()}
               </div>
               <div className="stagger space-y-2">
-                {list.map(({ job, s, cut, paid, live, liveOver, worked, first, last, days }) => (
+                {list.map(({ job, s, cut, paid, live, liveOver, liveFrom, worked, first, last, days }) => ( // ✏️ 정기 개선 2026-12-29 15:35: liveFrom 더함 (예전: liveOver 다음 worked)
                   <div key={job.id} className="card space-y-3" data-history-job={job.id}>
                     <div className="flex items-start justify-between gap-3">
                       {/* 제목·회사·날짜 줄 어디를 눌러도 공고로 (이용 기록: 회사·날짜 줄을 여러 번 누름) — 제목 링크가 왼쪽 칸 전체를 덮음 */}
@@ -674,7 +680,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                           <p className={`text-xs font-semibold ${liveOver ? 'text-amber-600' : 'text-emerald-600'}`} data-live-shift data-live-over={liveOver ? '' : undefined}>
                             {/* ✏️ 정기 개선 2026-12-29 13:35 (새로 추가): 지금 일하는 중이면 작은 초록 점이 깜빡임 · 종료 시각이 지났으면 주황 점 (나타날 때 0.25초 톡 · 움직임 줄이기면 깜빡임·톡 없음) — 예전: 글자만 */}
                             <LiveDot over={liveOver} small />
-                            {liveOver ? '오늘 근무 종료 전 · 종료를 눌러야 계산돼요' : '오늘 근무 중 · 끝나면 계산돼요'}
+                            {/* ✏️ 정기 개선 2026-12-29 15:35: 근무 중이면 '끝나면 계산돼요'(맨 위 합계 칸과 같은 말) 대신 시작한 지 얼마나 됐는지 — 예전: '오늘 근무 중 · 끝나면 계산돼요' · 종료 전 문구는 그대로 */}
+                            {liveOver ? '오늘 근무 종료 전 · 종료를 눌러야 계산돼요' : liveFrom ? <>오늘 근무 중 · <LiveFor from={liveFrom} serverNow={Date.now()} /></> : '오늘 근무 중 · 끝나면 계산돼요'}
                           </p>
                         )}
                         {/* 정산 예정일: 담당자가 알린 날짜, 없으면 공고의 지급일 */}
@@ -691,7 +698,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                               <LiveDot over={liveOver} />
                               {liveOver ? '근무 종료 전' : '오늘 근무 중'}
                             </p>
-                            <p className="text-xs whitespace-nowrap text-mute">{liveOver ? '종료를 눌러야 계산돼요' : '끝나면 계산돼요'}</p>
+                            {/* ✏️ 정기 개선 2026-12-29 15:35: 근무 중이면 '끝나면 계산돼요'(맨 위 합계 칸 '오늘 근무는 끝나면 더해져요'와 같은 말) 대신 'n시간 n분째' (분이 바뀌면 0.25초 톡) — 예전: 늘 '끝나면 계산돼요' · 종료 전 문구는 그대로 */}
+                            <p className="text-xs whitespace-nowrap text-mute" data-live-sub>{liveOver ? '종료를 눌러야 계산돼요' : liveFrom ? <LiveFor from={liveFrom} serverNow={Date.now()} className="font-semibold text-emerald-700" /> : '끝나면 계산돼요'}</p>
                           </>
                         ) : (
                           <>
