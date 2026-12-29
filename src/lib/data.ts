@@ -19,6 +19,7 @@ import type { DayTimes } from './types' // ✏️ 정기 개선 2026-12-26 20:35
 import { isEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 예정 종료에 바로 '근무 종료' 안내를 띄우지 않으려고
 import { endOpenCalm } from './endOpen' // ✏️ 정기 개선 2026-12-29 19:35: 관리자 '종료 안 누름' 수도 근무자 화면과 같은 기준 (새로 더함)
 import type { JobCondition } from './types' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고)
+import { low2027, WAGE_2027_FROM } from './wage2027' // ✏️ 정기 개선 2026-12-30 07:35: 다른 회사 칩 '새해 시급' (wage27Soon) — 새로 추가
 
 const COMPANY_COLS =
   'company_name, ceo_name, business_no, company_address, company_phone, contact_name, contact_phone, default_hourly_wage, workplace_5plus'
@@ -931,6 +932,26 @@ export async function meetMissingSoon(companyId: string, today: string, tomorrow
 }
 
 /**
+ * ✏️ 정기 개선 2026-12-30 07:35 — 새로 추가: 이 회사 진행·예정 공고 중 근무일이 2027-01-01 뒤로 걸치는데 2027년 최저임금(시급 10,700원)보다 낮은 공고 수.
+ * 관리자 홈 '2027년 최저임금보다 낮은 공고' 할 일과 같은 기준 (low2027 · 진행·예정 = open·closed · 끝나는 날이 오늘 이후)
+ * 이 회사 자료만 (company_id 한 번 더 확인) · 못 읽으면 0 · 공고는 건드리지 않음 (세기만) · 알려 주기만 — 저장 기준·급여 계산은 그대로
+ * 여러 회사를 맡은 관리자 홈의 다른 회사 칩에 씀 — 회사를 바꿔 보지 않아도 새해 전에 고칠 공고가 있는 회사가 보이게
+ */
+export async function wage27Soon(companyId: string, today: string): Promise<number> {
+  const r = await db()
+    .from('jobs')
+    .select('*') // 급여 셈에 쓰는 칸(쉬는 시간·반올림·날짜별 시간 등)을 빠짐없이 — 관리자 홈 activeJobs와 같은 칸
+    .eq('company_id', companyId)
+    .in('status', ['open', 'closed'])
+    .gte('end_date', today > WAGE_2027_FROM ? today : WAGE_2027_FROM)
+    .limit(500)
+  if (r.error) return 0
+  return ((r.data ?? []) as unknown as (Job & { company_id: string })[]).filter(
+    (j) => j.company_id === companyId && (j.status === 'open' || j.status === 'closed') && j.end_date >= today && !!low2027(j),
+  ).length
+}
+
+/**
  * 여러 회사를 맡은 관리자: 지금 보는 회사 말고 다른 회사에 쌓인 일 — 새 문의(n) + 확정을 기다리는 지원자(waiting)
  * + 오늘 진행하는 행사(today) · 내일 시작하는 행사(tomorrow) + 끝난 행사인데 결과를 못 들은 대기 지원자(lapsed).
  * 회사는 이 관리자가 속한 곳(companies)만 봄 · 12곳까지 · 아무것도 없으면 뺌 (대시보드 안내·회사 고르기 표시)
@@ -947,7 +968,8 @@ export async function otherCompaniesTodo(
   // ✏️ 정기 개선 2026-12-15 06:35: arrive 추가 (예전: … sick: number; ot: number }[]>)
   // ✏️ 정기 개선 2026-12-20 00:35: vpay · vpaySum 추가 (예전: … ot: number; arrive: number }[]>)
   // ✏️ 정기 개선 2026-12-26 08:35: meet · meetToday 추가 (예전: … vpay: number; vpaySum: number }[]>)
-): Promise<{ id: string; name: string; n: number; waiting: number; today: number; tomorrow: number; unsigned: number; lapsed: number; payLate: number; join: number; worked: number; nodoc: number; absent: number; overEnd: number; change: number; changeToday: number; sick: number; ot: number; arrive: number; vpay: number; vpaySum: number; meet: number; meetToday: number }[]> {
+  // ✏️ 정기 개선 2026-12-30 07:35: w27 추가 (예전: … meet: number; meetToday: number }[]>)
+): Promise<{ id: string; name: string; n: number; waiting: number; today: number; tomorrow: number; unsigned: number; lapsed: number; payLate: number; join: number; worked: number; nodoc: number; absent: number; overEnd: number; change: number; changeToday: number; sick: number; ot: number; arrive: number; vpay: number; vpaySum: number; meet: number; meetToday: number; w27: number }[]> {
   const others = companies.filter((c) => c.id !== currentId).slice(0, 12)
   if (!others.length) return []
   const today = kstDate()
@@ -960,7 +982,8 @@ export async function otherCompaniesTodo(
       // ✏️ 정기 개선 2026-12-15 06:35: arrive 추가 (예전: const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd, change, sick, ot] = …)
       // ✏️ 정기 개선 2026-12-20 00:35: vlate 추가 (예전: const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd, change, sick, ot, arrive] = …)
       // ✏️ 정기 개선 2026-12-26 08:35: meet 추가 (예전: const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd, change, sick, ot, arrive, vlate] = …)
-      const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd, change, sick, ot, arrive, vlate, meet] = await Promise.all([
+      // ✏️ 정기 개선 2026-12-30 07:35: w27 추가 (예전: const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd, change, sick, ot, arrive, vlate, meet] = …)
+      const [n, now, lapsed, payLate, join, worked, nodoc, absent, overEnd, change, sick, ot, arrive, vlate, meet, w27] = await Promise.all([
         unreadForAdmins(c.id).catch(() => 0),
         companyNow(c.id, today, tomorrow).catch(() => ({ waiting: 0, today: 0, tomorrow: 0, unsigned: 0, pendingKeys: new Set<string>() })),
         lapsedWaiting(c.id, today).then(
@@ -1004,6 +1027,8 @@ export async function otherCompaniesTodo(
         withPay ? vendorLateNow(c.id, today).catch(() => ({ n: 0, sum: 0 })) : { n: 0, sum: 0 },
         // ✏️ 정기 개선 2026-12-26 08:35: 관리자 홈에서만 · 그 회사 오늘(시작 전)·내일 근무에 확정자가 있는데 집결 장소가 빈 공고 (회사를 바꾸면 '집결 장소 없음 · 오늘/내일 근무' 할 일)
         withPay ? meetMissingSoon(c.id, today, tomorrow).catch(() => ({ n: 0, today: 0 })) : { n: 0, today: 0 },
+        // ✏️ 정기 개선 2026-12-30 07:35: 관리자 홈에서만 · 그 회사 진행·예정 공고 중 2027년 최저임금(1/1부터 시급 10,700원)보다 낮은 공고 (회사를 바꾸면 '2027년 최저임금보다 낮은 공고' 할 일)
+        withPay ? wage27Soon(c.id, today).catch(() => 0) : 0,
       ])
       const { pendingKeys, ...counts } = now
       const workedN = worked.filter((w) => !pendingKeys.has(`${w.job_id}|${w.user_id}`)).length
@@ -1013,7 +1038,8 @@ export async function otherCompaniesTodo(
       // ✏️ 정기 개선 2026-12-15 06:35: arrive 추가 (예전: … sick, ot })
       // ✏️ 정기 개선 2026-12-20 00:35: vpay · vpaySum 추가 (예전: … sick, ot, arrive })
       // ✏️ 정기 개선 2026-12-26 08:35: meet · meetToday 추가 (예전: … vpay: vlate.n, vpaySum: vlate.sum })
-      return { id: c.id, name: c.name, n, ...counts, lapsed, payLate, join, worked: workedN, nodoc, absent, overEnd, change: change.n, changeToday: change.today, sick, ot, arrive, vpay: vlate.n, vpaySum: vlate.sum, meet: meet.n, meetToday: meet.today }
+      // ✏️ 정기 개선 2026-12-30 07:35: w27 추가 (예전: … meet: meet.n, meetToday: meet.today })
+      return { id: c.id, name: c.name, n, ...counts, lapsed, payLate, join, worked: workedN, nodoc, absent, overEnd, change: change.n, changeToday: change.today, sick, ot, arrive, vpay: vlate.n, vpaySum: vlate.sum, meet: meet.n, meetToday: meet.today, w27 }
     }),
   )
   // ✏️ 정기 개선 2026-12-11 00:35: '|| c.change > 0' 추가 (일정 변경 안 읽음만 있는 회사도 칩이 보이게)
@@ -1022,7 +1048,8 @@ export async function otherCompaniesTodo(
   // ✏️ 정기 개선 2026-12-15 06:35: '|| c.arrive > 0' 추가 (출근 확인 요청만 있는 회사도 칩이 보이게 · 예전: … || c.ot > 0)
   // ✏️ 정기 개선 2026-12-20 00:35: '|| c.vpay > 0' 추가 (외주 대금 지급일 지남만 있는 회사도 칩이 보이게 · 예전: … || c.arrive > 0)
   // ✏️ 정기 개선 2026-12-26 08:35: '|| c.meet > 0' 추가 (집결 장소 없음만 있는 회사도 칩이 보이게 · 예전: … || c.vpay > 0)
-  return rows.filter((c) => c.n > 0 || c.waiting > 0 || c.today > 0 || c.tomorrow > 0 || c.lapsed > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.vpay > 0 || c.meet > 0)
+  // ✏️ 정기 개선 2026-12-30 07:35: '|| c.w27 > 0' 추가 (새해 시급 낮은 공고만 있는 회사도 칩이 보이게 · 예전: … || c.meet > 0)
+  return rows.filter((c) => c.n > 0 || c.waiting > 0 || c.today > 0 || c.tomorrow > 0 || c.lapsed > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.vpay > 0 || c.meet > 0 || c.w27 > 0)
 }
 
 /**

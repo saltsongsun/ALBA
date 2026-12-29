@@ -35,6 +35,9 @@ import OtherCoJobs from './OtherCoJobs'
 import SearchOtherCo, { otherCoHits, tabHits, TAB_LABEL } from './SearchElsewhere'
 import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
 import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 목록의 '역할' 칩
+// ✏️ 정기 개선 2026-12-30 07:35 (새로 추가): 1/1부터 2027년 최저임금(시급 10,700원)보다 낮아지는 공고에 '새해 시급 낮음' · 홈 할 일에서 오면 그 카드 테두리 반짝
+import { low2027 } from '@/lib/wage2027'
+import HashFocus from '@/components/HashFocus'
 
 export const metadata: Metadata = { title: '공고' }
 
@@ -215,6 +218,9 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
   //   오늘 행사 → 출퇴근 보기 · 대기 → 확정 (다 찼거나 모집 끝이면 결과 알림) · 서명 안 함 → 서류 · 미지급 → 정산 · 집결 없음 → 적기
   //   급한 차례로 3개까지 · 위 배지·숫자는 그대로 두고 버튼만 더함 · 숫자는 이 회사 것만 (위 counts·waitingBy·unsignedBy·unpaid 그대로)
   //   예전: 카드 안에 배지만 있고, 카드를 눌러 들어간 뒤 지원자·서류·정산 탭을 다시 골라야 했음
+  // ✏️ 정기 개선 2026-12-30 07:35 — 새로 추가: 진행·예정 탭에서 근무일이 2027-01-01 뒤로 걸치는데 2027년 최저임금보다 낮은 공고 (관리자 홈 '2027년 최저임금보다 낮은 공고' 할 일과 같은 기준 · low2027)
+  //   이 회사 공고만 (목록이 이미 이 회사 것) · 알려 주기만 — 저장 기준·급여 계산은 그대로 · 취소·임시저장은 안 셈
+  const w27Of = (j: JobWithAppStatus) => (tab === 'active' && j.status !== 'cancelled' && j.status !== 'draft' ? low2027(j) : null)
   const jobActs = (j: JobWithAppStatus) => {
     const acts: { key: string; href: string; label: string; icon: IconName; tone: string }[] = []
     const base = `/admin/jobs/${j.id}`
@@ -236,6 +242,8 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
     if (unpaidOf(j.id) > 0) acts.push({ key: 'pay', href: `${base}?tab=pay`, label: `정산 ${unpaidOf(j.id)}명`, icon: 'card', tone: ACT_TONE.rose })
     if (tab === 'active' && (counts[j.id] ?? 0) > 0 && !j.meeting_point?.trim() && j.status !== 'cancelled' && !ended)
       acts.push({ key: 'meet', href: `${base}/edit#meeting_point`, label: '집결 장소 적기', icon: 'pin', tone: ACT_TONE.amber })
+    // ✏️ 정기 개선 2026-12-30 07:35 (새로 추가): 새해 최저 시급보다 낮으면 맨 뒤에 '시급 맞추기' (공고 수정 화면의 노란 줄 #wage-2027로 · 거기서 10,700원으로 맞추기 · 급한 일이 3개면 안 보임)
+    if (w27Of(j)) acts.push({ key: 'wage27', href: `${base}/edit#wage-2027`, label: '시급 맞추기', icon: 'card', tone: ACT_TONE.amber })
     return acts.slice(0, 3)
   }
   // 버튼 줄 (휴대폰 카드 아래 · 넓은 화면 표 '할 일' 칸) — 누르면 0.97로 살짝 눌림 (0.15초 · 움직임 줄이기면 끔)
@@ -317,7 +325,14 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
             // ✏️ 사용자 요청 2026-12-22: 카드 바로 아래 '지금 할 일' 버튼 줄을 붙이려고 Fragment로 감쌈 (카드는 그대로 · 버튼 줄은 카드 밖이라 링크 안에 링크가 생기지 않음)
             //   예전: <Link key={j.id} …> 카드 하나만
             <Fragment key={j.id}>
-            <Link href={`/admin/jobs/${j.id}`} className="card-link block p-4">
+            {/* ✏️ 정기 개선 2026-12-30 07:35: 새해 시급이 낮은 공고 카드에만 id·착지 표시 (홈 '2027년 최저임금보다 낮은 공고'에서 오면 이 카드로 내려와 주황 테두리 · 반짝 0.3초 · 움직임 줄이기면 반짝 끔)
+                예전: <Link href={`/admin/jobs/${j.id}`} className="card-link block p-4"> */}
+            <Link
+              href={`/admin/jobs/${j.id}`}
+              id={w27Of(j) ? `w27-${j.id}` : undefined}
+              data-target-land={w27Of(j) ? '' : undefined}
+              className={`card-link block p-4${w27Of(j) ? ' scroll-mt-24 data-[hash-focus]:ring-2 data-[hash-focus]:ring-amber-300' : ''}`}
+            >
               <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                 <span className={`badge ${statusOf(j)[1]}`} data-job-status>{statusOf(j)[0]}</span>
                 {dayTag(j) && (
@@ -348,6 +363,20 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                     서명 안 함 {unsignedBy[j.id]}명
                   </span>
                 )}
+                {/* ✏️ 정기 개선 2026-12-30 07:35 — 새로 추가: 1/1부터 2027년 최저임금(시급 10,700원)보다 낮아지는 공고 '새해 시급 낮음' (주황 · 0.25초 톡 · 움직임 줄이기면 끔)
+                    홈 할 일 '2027년 최저임금보다 낮은 공고'가 여러 개일 때 어느 공고인지 목록에서 바로 보이게 · 길게 누르면 지금 시급과 새 최저 */}
+                {(() => {
+                  const w = w27Of(j)
+                  return w ? (
+                    <span
+                      className="badge animate-pop whitespace-nowrap bg-amber-50 text-amber-700 [animation-duration:250ms] motion-reduce:animate-none"
+                      title={w.kind === 'hourly' ? `지금 시급 ${won(w.now)} · 1/1부터 최저 시급 ${won(w.min)}` : `지금 일당 ${won(w.now)} · 1/1부터 최저 시급으로 계산하면 ${won(w.min)}`}
+                      data-job-wage27={w.kind}
+                    >
+                      새해 시급 낮음
+                    </span>
+                  ) : null
+                })()}
                 {unpaidOf(j.id) > 0 && <span className="badge bg-rose-50 text-rose-600">💰 미지급 {unpaidOf(j.id)}명</span>}
                 {roleChip(j) /* ✏️ 정기 개선 2026-12-22 19:35: 역할 칩 (새로 추가 · 행사 이름 바로 앞) */}
                 {j.event_name && (
@@ -492,6 +521,12 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
                   {(unsignedBy[j.id] ?? 0) > 0 && (
                     <span className={`badge ml-1 whitespace-nowrap ${dayTag(j) ? 'bg-rose-50 text-rose-600' : 'bg-gray-100 text-sub'}`} title="서류를 보냈는데 아직 서명하지 않은 사람" data-job-unsigned={unsignedBy[j.id]}>
                       서명 안 함 {unsignedBy[j.id]}명
+                    </span>
+                  )}
+                  {/* ✏️ 정기 개선 2026-12-30 07:35 — 새로 추가: 넓은 화면 표에도 '새해 시급 낮음' (카드와 같은 기준·색) */}
+                  {w27Of(j) && (
+                    <span className="badge ml-1 whitespace-nowrap bg-amber-50 text-amber-700" title="1/1부터 2027년 최저 시급 10,700원보다 낮아요" data-job-wage27={w27Of(j)!.kind}>
+                      새해 시급 낮음
                     </span>
                   )}
                 </td>
@@ -782,6 +817,8 @@ export default async function AdminJobs(props: PageProps<'/admin/jobs'>) {
           {/* ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 진행·예정 탭 아래 '내 다른 회사 · 행사' (오늘·내일 · 근무 중·확정 인원 숫자만 · 줄 누르면 그 회사로 바꾸고 그 공고 열기)
               검색 중이면 안 띄움 · 다른 회사에 오늘·내일 행사가 없으면 칸 자체가 없음 (예전: 이 자리에 달력 넣기 줄만) */}
           {tab === 'active' && !term && <OtherCoJobs admin={admin} today={today} tomorrow={tomorrow} />}
+          {/* ✏️ 정기 개선 2026-12-30 07:35 (새로 추가): 홈 할 일 '2027년 최저임금보다 낮은 공고'에서 #w27-공고 로 오면 그 카드로 내려가 테두리 (넓은 화면은 표라 카드가 숨어 있어 건너뜀) */}
+          {tab === 'active' && <HashFocus prefix="w27-" />}
           {/* ✏️ 정기 개선 2026-12-28 10:35 (새로 더함): 찾는 중 · 내 다른 회사에도 맞는 공고가 있으면 목록 아래 카드 (위 결과 줄 '· 내 다른 회사 n개 ↓'로 바로 옴) */}
           {term && elsewhere && <SearchOtherCo data={elsewhere} term={term} />}
           {/* ✏️ 정기 개선 2026-12-19 07:35 — 새로 추가: 진행·예정 행사를 휴대폰 달력에 한 번에 (내 다른 회사 행사도 같이 · 날마다 1시간 30분 전 알림)
