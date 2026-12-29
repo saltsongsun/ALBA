@@ -1447,3 +1447,54 @@ export function StartSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-30 00:35 — 새로 추가: 관리자 '커뮤니티 관리'(/admin/community) 회색 자리 — 실제 화면과 같은 순서
+ * (제목·설명 두 줄 + 오른쪽 '커뮤니티 보기' 버튼 · 운영 스위치 두 줄 카드(이름·켜짐 배지·한 줄 설명 | 버튼) · '처리할 신고 n건' 한 줄 · 신고 글 카드 두 개)
+ * 예전: 이 화면도 모든 관리자 화면 공통 <Skeleton cards={4} />(카드 네 개)라 열리는 동안 모양이 달랐음
+ * 숨 쉬듯 밝아짐은 다른 회색 자리와 같음(.skeleton · 움직임 줄이기면 멈춤)
+ */
+export function AdminCommunitySkeleton() {
+  return (
+    <div aria-busy="true" aria-label="커뮤니티 관리 불러오는 중" className="skeleton space-y-4" data-skeleton="admin-community">
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className={`h-7 w-36 ${bar}`} />
+          <div className={`h-3.5 w-full max-w-72 ${bar}`} />
+        </div>
+        <div className="h-9 w-24 shrink-0 rounded-xl bg-white ring-1 ring-line" />
+      </div>
+      <div className="card divide-y divide-line p-0" data-skeleton-community-switches>
+        {[0, 1].map((i) => (
+          <div key={i} className="flex items-center gap-3 p-4">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex items-center gap-2">
+                <div className={`h-4 ${i ? 'w-20' : 'w-24'} ${bar}`} />
+                <div className="h-5 w-10 rounded-full bg-line/60" />
+              </div>
+              <div className={`h-3 ${i ? 'w-3/5' : 'w-4/5'} ${bar}`} />
+            </div>
+            <div className="h-9 w-14 shrink-0 rounded-xl bg-line/60" />
+          </div>
+        ))}
+      </div>
+      <div className={`h-4 w-44 ${bar}`} />
+      {[0, 1].map((i) => (
+        <div key={i} className="card space-y-2.5" data-skeleton-community-item>
+          <div className="flex items-center gap-1.5">
+            <div className="h-5 w-10 rounded-full bg-line/60" />
+            <div className="h-5 w-12 rounded-full bg-line/60" />
+            <div className={`ml-auto h-3 w-20 ${bar}`} />
+          </div>
+          <div className={`h-4 ${i ? 'w-1/2' : 'w-2/3'} ${bar}`} />
+          <div className={`h-3.5 w-full ${bar}`} />
+          <div className={`h-3.5 w-4/5 ${bar}`} />
+          <div className="flex items-center gap-2 pt-0.5">
+            <div className="h-8 w-20 rounded-xl bg-line/60" />
+            <div className={`ml-auto h-4 w-16 ${bar}`} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}

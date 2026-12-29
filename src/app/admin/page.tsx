@@ -73,6 +73,8 @@ import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 사용자 요
 import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 공고 이름 옆에 역할 칩 (새로 추가)
 import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35 — 새로 추가
 import { liveElseOf } from '@/lib/liveElse' // ✏️ 정기 개선 2026-12-24 08:35: 미출근 전화 칩 '다른 곳 근무 중' — 새로 추가
+import { allByIds } from '@/lib/db' // ✏️ 정기 개선 2026-12-30 00:35: 확정 대기 카드 '내 다른 회사에서 일한 날' 조회 (새로 추가)
+import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-30 00:35: 지원자 탭과 같은 배지 (새로 추가)
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -465,9 +467,48 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           () => false,
         )
       : Promise.resolve(false)
-    const [pendingLv, pendingTotal, , others, [rel, scores], replyMin, noted, firstConfirm] = await Promise.all([pendingLvP, pendingTotalP, weeklyP, othersP, relP, replyP, notedP, firstP])
+    // ✏️ 정기 개선 2026-12-30 00:35 — 새로 추가: 지원자가 내가 함께 맡은 다른 회사에서 일한 날 (출근한 날 · 오늘까지 · 회사별 날 수)
+    //   공고 지원자 탭 배지와 같은 기준 — 회사는 내가 소속된 곳만 (최고 관리자로 둘러보는 회사·지금 회사는 뺌) · 이 회사만 맡은 관리자는 조회도 안 함
+    //   못 읽으면 배지 없음 (카드의 다른 내용은 그대로)
+    const sibMine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+    const sibP: Promise<Map<string, SibWork[]>> =
+      sibMine.length && pendUids.length
+        ? allByIds<{ user_id: string; company_id: string; work_date: string; clock_in: string | null }>(pendUids, (part, a, b) =>
+            db()
+              .from('attendance')
+              .select('id, user_id, company_id, work_date, clock_in')
+              .in('company_id', sibMine.map((c) => c.id))
+              .in('user_id', part)
+              .lte('work_date', today)
+              .order('id')
+              .range(a, b),
+          ).then(
+            (rows) => {
+              const by = new Map<string, Map<string, Set<string>>>()
+              for (const r of rows) {
+                // 한 번 더 확인: 내가 맡은 다른 회사 · 출근한 날 · 오늘까지
+                if (!r.clock_in || r.work_date > today || !sibMine.some((c) => c.id === r.company_id)) continue
+                const m = by.get(r.user_id) ?? new Map<string, Set<string>>()
+                m.set(r.company_id, (m.get(r.company_id) ?? new Set<string>()).add(r.work_date))
+                by.set(r.user_id, m)
+              }
+              return new Map(
+                [...by].map(([uid, m]) => [
+                  uid,
+                  sibMine
+                    .filter((c) => m.has(c.id))
+                    .map((c) => ({ name: c.name, days: m.get(c.id)!.size }))
+                    .sort((x, y) => y.days - x.days),
+                ]),
+              )
+            },
+            () => new Map<string, SibWork[]>(),
+          )
+        : Promise.resolve(new Map<string, SibWork[]>())
+    // ✏️ 정기 개선 2026-12-30 00:35: 위 sibP를 함께 기다리고 sib를 돌려줌 (예전: [pendingLv, …, firstConfirm] = await Promise.all([pendingLvP, …, firstP]) · return { …, firstConfirm })
+    const [pendingLv, pendingTotal, , others, [rel, scores], replyMin, noted, firstConfirm, sib] = await Promise.all([pendingLvP, pendingTotalP, weeklyP, othersP, relP, replyP, notedP, firstP, sibP])
     const pendingMore = pendingTotal - pendingApps.length
-    return { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm }
+    return { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm, sib }
   })()
   pendingExtrasP.catch(() => {})
   // 곧(모레까지) 시작하거나 진행 중인데 확정 인원이 모자란 행사: 취소로 빈자리가 생겼을 때 바로 보이게
@@ -1223,7 +1264,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const sitOpen = sits
     .filter((s) => s.items.length > 0)
     .sort((a, b) => b.rank - a.rank || SIT_FIRST.indexOf(a.key) - SIT_FIRST.indexOf(b.key))[0]?.key
-  const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm } = await pendingExtrasP
+  // ✏️ 정기 개선 2026-12-30 00:35: sib 더함 (내 다른 회사에서 일한 날 · 예전: … noted, firstConfirm } = await pendingExtrasP)
+  const { pendingApps, pendingLv, pendingTotal, pendingMore, isFull, headOf, weeklyFor, briefFor, others, rel, scores, replyMin, noted, firstConfirm, sib } = await pendingExtrasP
   // '보통 3시간 내 답변 · 가장 오래 기다린 지원 2일째' (한 시간 넘게 기다린 지원자가 있을 때만 뒤쪽)
   const oldestMin = pendingApps.length ? (Date.now() - Math.min(...pendingApps.map((p) => Date.parse(p.created_at)))) / 60_000 : 0
   const waitLine = [
@@ -1408,6 +1450,12 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             })()}
           </div>
           <RelLine uid={p.user.id} />
+          {/* ✏️ 정기 개선 2026-12-30 00:35 — 새 줄: 내가 함께 맡은 다른 회사에서 일한 날 '다른 회사 둘째 3일' (지원자 탭과 같은 배지 · 이 회사에선 '첫 근무'여도 바로 보이게 · 없으면 줄 없음) */}
+          {sib.has(p.user.id) && (
+            <div className="mt-1 flex min-w-0" data-pending-sib>
+              <SibWorkBadge rows={sib.get(p.user.id)} />
+            </div>
+          )}
         </div>
       </div>
       <div className="flex min-w-0 items-center gap-1.5">
@@ -1515,6 +1563,12 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         <div className="mt-1">
           <RelLine uid={p.user.id} />
         </div>
+        {/* ✏️ 정기 개선 2026-12-30 00:35 — 새 줄: 넓은 화면 표에도 같은 배지 (없으면 줄 없음) */}
+        {sib.has(p.user.id) && (
+          <div className="mt-1 flex min-w-0" data-pending-sib>
+            <SibWorkBadge rows={sib.get(p.user.id)} />
+          </div>
+        )}
         <div className="mt-1">
           <ContactButtons phone={p.user.phone} name={p.user.name} stack />
         </div>

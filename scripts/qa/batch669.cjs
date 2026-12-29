@@ -162,8 +162,10 @@ const cleanup = async () => { for (const t of ['attendance', 'applications', 'us
   await delay(sk, '/admin/community')
   await sk.locator('nav[data-admin-tabbar] button').last().click().catch(() => {})
   await sk.locator('[data-admin-more] a[href="/admin/community"]').click({ timeout: 5000 }).catch(() => {})
-  const gen = await sk.locator('[aria-busy="true"][aria-label="불러오는 중"]').waitFor({ timeout: 3000 }).then(() => true, () => false)
-  ok('다른 관리자 화면(커뮤니티 관리): 예전 일반 회색 자리 · 인사이트 모양 아님', gen && (await sk.locator('[data-skeleton="insights"]').count()) === 0)
+  // ✏️ 정기 개선 2026-12-30 00:35: 커뮤니티 관리도 이제 그 화면 모양 회색 자리(batch681) → 일반 모양 또는 커뮤니티 모양이면 통과 · 인사이트 모양이 새지 않는지는 그대로 확인
+  //    (예전: const gen = await sk.locator('[aria-busy="true"][aria-label="불러오는 중"]').waitFor(…) · ok('… 예전 일반 회색 자리 · 인사이트 모양 아님', gen && …))
+  const gen = await sk.locator('[aria-busy="true"][aria-label="불러오는 중"], [data-skeleton="admin-community"]').first().waitFor({ timeout: 3000 }).then(() => true, () => false)
+  ok('다른 관리자 화면(커뮤니티 관리): 일반·커뮤니티 회색 자리 · 인사이트 모양 아님', gen && (await sk.locator('[data-skeleton="insights"]').count()) === 0)
   await sk.unroute('**/admin**')
   const st = await fetch(`${D}/admin/insights`, { headers: { cookie: `alba_session=${cookie(A)}` }, redirect: 'manual' }).then((x) => x.status).catch(() => 0)
   ok('최고 관리자: 인사이트 주소 200 그대로', st === 200, String(st))
@@ -174,9 +176,10 @@ const cleanup = async () => { for (const t of ['attendance', 'applications', 'us
   await delay(sr, '/admin/insights')
   await sr.locator('nav[data-admin-tabbar] button').last().click().catch(() => {})
   await sr.locator('[data-admin-more] a[href="/admin/insights"]').click({ timeout: 5000 }).catch(() => {})
-  const S2 = sr.locator('[data-skeleton="insights"]')
-  if (await S2.waitFor({ timeout: 3000 }).then(() => true, () => false)) {
-    const an = await S2.evaluate((el) => `${getComputedStyle(el).animationName}|${getComputedStyle(el).animationPlayState}|${getComputedStyle(el).animationDuration}`).catch(() => '?')
+  // ✏️ 정기 개선 2026-12-30 00:35: 회색 자리가 잠깐만 보여도 그 화면 그대로 읽게 매 화면마다 확인 (시험만 고침 · 가끔 사라진 뒤 읽어서 빈 값)
+  //    (예전: const S2 = sr.locator('[data-skeleton="insights"]') → waitFor(3초) 뒤 S2.evaluate(getComputedStyle …) 한 번)
+  const an = await sr.waitForFunction(() => { const el = document.querySelector('[data-skeleton="insights"]'); if (!el) return false; const cs = getComputedStyle(el); return `${cs.animationName}|${cs.animationPlayState}|${cs.animationDuration}` }, null, { timeout: 3000, polling: 'raf' }).then((h) => h.jsonValue(), () => '')
+  if (an) {
     ok('움직임 줄이기: 반짝임 멈춤', /^none|paused|1e-05s|0s/.test(an), an)
   } else ok('움직임 줄이기: 회색 자리 보임', false)
   await sr.unroute('**/admin**')

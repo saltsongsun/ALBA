@@ -143,8 +143,10 @@ const kday = (n = 0) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOStrin
   await delay('/admin/community')
   await a.locator('nav[data-admin-tabbar] button').last().click().catch(() => {})
   await a.locator('[data-admin-more] a[href="/admin/community"]').click({ timeout: 5000 }).catch(() => {})
-  const gen = await a.locator('[aria-busy="true"][aria-label="불러오는 중"]').waitFor({ timeout: 3000 }).then(() => true, () => false)
-  ok("다른 관리자 화면(커뮤니티 관리): 예전 일반 회색 자리 · 홈 모양 아님", gen && (await a.locator('[data-skeleton="admin-home"]').count()) === 0)
+  // ✏️ 정기 개선 2026-12-30 00:35: 커뮤니티 관리도 이제 그 화면 모양 회색 자리(batch681) → 일반 모양 또는 커뮤니티 모양이면 통과 · 홈 모양이 새지 않는지는 그대로 확인
+  //    (예전: const gen = await a.locator('[aria-busy="true"][aria-label="불러오는 중"]').waitFor(…) · ok("… 예전 일반 회색 자리 · 홈 모양 아님", gen && …))
+  const gen = await a.locator('[aria-busy="true"][aria-label="불러오는 중"], [data-skeleton="admin-community"]').first().waitFor({ timeout: 3000 }).then(() => true, () => false)
+  ok("다른 관리자 화면(커뮤니티 관리): 일반·커뮤니티 회색 자리 · 홈 모양 아님", gen && (await a.locator('[data-skeleton="admin-home"]').count()) === 0)
   await a.unroute('**/admin**')
 
   // ── 5. 움직임 줄이기: 회색 자리 숨쉬기 멈춤 ──
