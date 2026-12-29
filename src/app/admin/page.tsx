@@ -110,6 +110,7 @@ type TodoSit = (typeof TODO_SITS)[number]['key']
 function todoSit(key: string): TodoSit {
   if (/^(absent|over|arrive|shift)-/.test(key)) return 'now'
   if (/^(meeting|change|notice)-/.test(key) || key === 'quote-due') return 'before'
+  if (key.startsWith('sibdbl-')) return 'before' // ✏️ 정기 개선 2026-12-30 05:35 (새로 더함): '다른 회사 확정과 겹침'은 출근 전에 챙길 일
   if (/^(fix|ot|open|unpaid|lapsed)-/.test(key) || key.startsWith('vpay-')) return 'after'
   return 'desk'
 }
@@ -712,6 +713,75 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       )
     : Promise.resolve([])
   changeUnreadP.catch(() => {})
+  // ✏️ 정기 개선 2026-12-30 05:35 — 새로 추가: 앞으로 7일 안 이 회사 확정자가 내가 함께 맡은 다른 회사에서도 같은 시간에 '확정'됐으면 '확인할 일'에 한 줄
+  //   (지원자 탭 '⚠ 둘째 확정과 겹침'과 같은 계산 · 이 회사에서 먼저 확정한 뒤 다른 회사가 나중에 확정하면 이 회사 관리자는 몰랐던 빈틈)
+  //   회사는 내가 소속된 다른 회사만 (최고 관리자로 둘러보는 중이면 조회 안 함 · 이 회사만 맡은 관리자도 조회 안 함) · 알려 주기만 함 (확정·서버 규칙은 그대로)
+  //   공고마다 겹치는 사람 수만 셈 (이름·전화·다른 회사 공고 제목은 안 가져옴) · 근무가 다 끝난 공고는 빼고 · 못 읽으면 줄 없음
+  const roleNow = admin.companies.find((c) => c.id === admin.companyId)?.role
+  const dblCos = roleNow && roleNow !== 'super' ? admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super') : []
+  const dblUntil = kstDate(new Date(Date.now() + 6 * 86_400_000))
+  const dblJobs = activeJobs.filter((j) => j.start_date <= dblUntil && (counts[j.id] ?? 0) > 0 && !workOver(j, j.end_date)).slice(0, 20)
+  const sibDblP: Promise<{ id: string; title: string; n: number; s: number; app: string }[]> =
+    dblCos.length && dblJobs.length
+      ? Promise.resolve(
+          db()
+            .from('applications')
+            .select('id, job_id, user_id, available_dates')
+            .eq('company_id', admin.companyId)
+            .in('job_id', dblJobs.map((j) => j.id))
+            .eq('status', 'approved'),
+        )
+          .then(async (r) => {
+            if (r.error) return []
+            const mine = (r.data ?? []) as { id: string; job_id: string; user_id: string; available_dates: string[] | null }[]
+            const uids = [...new Set(mine.map((a) => a.user_id))]
+            if (!uids.length) return []
+            const rows = await allByIds<{
+              user_id: string
+              company_id: string
+              status: string
+              available_dates: string[] | null
+              job: Pick<Job, 'id' | 'company_id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times' | 'conditions'> | null
+            }>(uids, (part, a, b) =>
+              db()
+                .from('applications')
+                .select('id, user_id, company_id, status, available_dates, job:jobs(id, company_id, status, start_date, end_date, start_time, end_time, day_times, conditions)')
+                .in('company_id', dblCos.map((c) => c.id))
+                .in('user_id', part)
+                .eq('status', 'approved')
+                .order('id')
+                .range(a, b),
+            )
+            const now = Date.now()
+            const edge = Date.parse(`${dblUntil}T00:00:00+09:00`) + 86_400_000
+            const byJob = new Map<string, { users: Set<string>; s: number; app: string }>()
+            for (const a of mine) {
+              const j = dblJobs.find((x) => x.id === a.job_id)
+              if (!j) continue
+              let first = Infinity
+              for (const o of rows) {
+                const oj = o.job
+                // 한 번 더 확인: 같은 사람 · 확정 · 내가 소속된 다른 회사 · 공고도 같은 회사 · 모집 중/마감 · 안 끝남
+                if (o.user_id !== a.user_id || o.status !== 'approved' || !oj || oj.company_id !== o.company_id) continue
+                if (!dblCos.some((c) => c.id === o.company_id) || !['open', 'closed'].includes(oj.status) || oj.end_date < today) continue
+                for (const w of overlapAll({ ...j, dates: a.available_dates }, { ...oj, dates: o.available_dates }, now)) if (w.a[0] < edge) first = Math.min(first, w.a[0])
+              }
+              if (first === Infinity) continue
+              const g = byJob.get(j.id) ?? { users: new Set<string>(), s: first, app: a.id }
+              g.users.add(a.user_id)
+              if (first < g.s) Object.assign(g, { s: first, app: a.id })
+              byJob.set(j.id, g)
+            }
+            return [...byJob]
+              .map(([id, g]) => ({ id, title: dblJobs.find((x) => x.id === id)?.title ?? '', n: g.users.size, s: g.s, app: g.app }))
+              .sort((x, y) => x.s - y.s)
+          })
+          .then(
+            (v) => v,
+            () => [],
+          )
+      : Promise.resolve([])
+  sibDblP.catch(() => {})
   // ✏️ 정기 개선 2026-12-09 17:35: 진행·예정 공고가 앱으로 받는 계약서(근로·용역) 서식에 꼭 넣을 칸(기간·시간·휴게·임금·지급일·장소·업무 / 용역: 기간·업무·대금·지급일)이 빠졌으면 '확인할 일'에 서식마다 한 줄 — 새로 추가
   //   (공고 서류 탭 '서식에 … 칸이 없어요'와 같은 기준 · 이 회사 서식만 · 근무가 다 끝난 공고·마감했는데 확정자 없는 공고는 빼고 · 서식 글은 화면으로 보내지 않고 빠진 칸 이름만 · 못 읽으면 줄 없음)
   const gapJobs = activeJobs.filter((j) => (j.required_docs?.length ?? 0) > 0 && !workOver(j, j.end_date) && (j.status === 'open' || (counts[j.id] ?? 0) > 0))
@@ -847,7 +917,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   const comingBy = await comingP
   // ✏️ 정기 개선 2026-12-09 17:35: tplGaps 추가 · 예전: const [lapsedJobs, noticeUnread] = await Promise.all([lapsedP, noticeUnreadP])
   // ✏️ 정기 개선 2026-12-10 21:35: changeUnread 추가 · 예전: const [lapsedJobs, noticeUnread, tplGaps] = await Promise.all([lapsedP, noticeUnreadP, tplGapP])
-  const [lapsedJobs, noticeUnread, tplGaps, changeUnread] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP])
+  // ✏️ 정기 개선 2026-12-30 05:35: 위 sibDblP(다른 회사 확정과 겹침)도 함께 기다림 (예전: const [lapsedJobs, noticeUnread, tplGaps, changeUnread] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP]))
+  const [lapsedJobs, noticeUnread, tplGaps, changeUnread, sibDbl] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP, sibDblP])
   const arrived = new Set(todayAtts.map((a) => `${a.job_id}|${a.user_id}`))
   const arriveMsgs = fieldMsgs.filter((m) => signalOf(m.body) === 'arrive')
   // 오늘 '늦어요'(도착 예정 시각) · '현장인데 위치 확인이 안 돼요'를 보낸 사람: 가장 최근 것 하나 (이 회사 · 오늘 행사 문의함에서만)
@@ -1156,6 +1227,20 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       tone: j.today ? 'text-rose-600' : 'text-amber-700',
       sub: j.title,
     })),
+    // ✏️ 정기 개선 2026-12-30 05:35 — 새로 추가: 앞으로 7일 안 이 회사 확정자가 내가 소속된 다른 회사에서도 같은 시간에 확정됨 (사람 수만 · 가장 이른 날)
+    //   한 명이면 지원자 탭 그 사람 카드로 (카드의 '⚠ … 확정과 겹침' 줄이 한 번 반짝) · 여러 명이면 지원자 탭으로 · 오늘·내일이면 빨강, 그 뒤면 주황
+    ...sibDbl.map((j) => {
+      const d = kstDate(new Date(j.s))
+      return {
+        key: `sibdbl-${j.id}`,
+        icon: 'alert' as const,
+        text: `다른 회사 확정과 겹침 · ${d <= today ? '오늘' : d === tomorrow ? '내일' : fmtDate(d)} 근무`,
+        n: j.n,
+        href: j.n === 1 ? `/admin/jobs/${j.id}?tab=apps#app-${j.app}` : `/admin/jobs/${j.id}?tab=apps`,
+        tone: d <= tomorrow ? 'text-rose-600' : 'text-amber-700',
+        sub: j.title,
+      }
+    }),
     ...noticeUnread.map((j) => ({
       key: `notice-${j.id}`,
       icon: 'megaphone' as const,
