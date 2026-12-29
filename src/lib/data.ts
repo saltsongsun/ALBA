@@ -653,7 +653,8 @@ export async function outAskedPairs(companyId: string, jobIds: string[]): Promis
 
 /** ✏️ 정기 개선 2026-12-29 19:35 — 새로 추가: 아래 overEndNow·overEndByJob이 같이 씀 — '행사 끝날 때까지' 공고에서 아직 조용히 둘 기록인지
  *  그런 공고가 없으면 읽지 않음 · 버튼 기록을 못 읽으면 예전처럼 모두 '종료 안 누름'으로 셈 (안내를 놓치지 않게) */
-async function endOpenCalmOf(
+// ✏️ 정기 개선 2026-12-29 21:35: export 더함 — 공고 목록 '내 다른 회사 · 행사' 카드(OtherCoJobs)도 같은 기준을 쓰게 (예전: 이 파일 안에서만 · 내용은 그대로)
+export async function endOpenCalmOf(
   companyId: string,
   byId: Map<string, Pick<Job, 'id' | 'start_time' | 'end_time'> & { conditions?: JobCondition[] | null }>,
   today: string,

@@ -1338,3 +1338,69 @@ export function InsightsSkeleton() {
     </div>
   )
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-29 21:35 — 새로 추가: 운영센터(/ops) 회색 자리 — 실제 화면과 같은 순서 (제목 · 지금 할 일 · 숫자 칸 2×2 · 날마다 방문 막대 7칸 · 회사별 활동 · 메뉴 3칸)
+ * 예전: 운영센터에는 로딩 자리가 없어서, 누르고 나서 화면이 바뀔 때까지 아무 표시가 없었음 · 숨 쉬듯 밝아짐은 다른 회색 자리와 같음(.skeleton · 움직임 줄이기면 멈춤)
+ */
+export function OpsSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="운영센터 불러오는 중" className="skeleton space-y-4" data-skeleton="ops">
+      <div className="space-y-2">
+        <div className={`h-7 w-28 ${bar}`} />
+        <div className={`h-3.5 w-36 ${bar}`} />
+      </div>
+      <div className="card space-y-3 px-4 py-3" data-skeleton-ops-todo>
+        {[0, 1].map((i) => (
+          <div key={i} className="flex items-center gap-2.5">
+            <div className="size-2 shrink-0 rounded-full bg-line/80" />
+            <div className={`h-4 ${i ? 'w-1/2' : 'w-2/3'} ${bar}`} />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-skeleton-ops-tiles>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="card min-w-0 space-y-2 px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className={`h-3.5 w-14 ${bar}`} />
+              <div className="size-7 shrink-0 rounded-full bg-line/60" />
+            </div>
+            <div className={`h-7 w-12 ${bar}`} />
+            <div className={`h-3 w-4/5 ${bar}`} />
+          </div>
+        ))}
+      </div>
+      <div className="card space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className={`h-4 w-24 ${bar}`} />
+          <div className={`h-3 w-14 ${bar}`} />
+        </div>
+        <div className="grid h-28 grid-cols-7 items-end gap-1.5" data-skeleton-ops-bars>
+          {[45, 60, 40, 75, 55, 85, 100].map((h, i) => (
+            <div key={i} className="flex h-full min-w-0 flex-col items-center justify-end gap-1">
+              <div className={`w-full rounded-t-md ${i === 6 ? 'bg-line' : 'bg-line/60'}`} style={{ height: `${Math.round(h * 0.72)}px` }} />
+              <div className={`h-3 w-4 ${bar}`} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="card space-y-3 p-4">
+        <div className={`h-4 w-24 ${bar}`} />
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center justify-between gap-3">
+            <div className={`h-4 ${i === 1 ? 'w-1/3' : 'w-2/5'} ${bar}`} />
+            <div className={`h-3 w-28 shrink-0 ${bar}`} />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex flex-col items-center gap-1.5 rounded-xl bg-white px-1 py-2.5 ring-1 ring-line">
+            <div className="size-5 rounded-md bg-line/70" />
+            <div className={`h-3 w-12 ${bar}`} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

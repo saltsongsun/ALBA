@@ -6,6 +6,9 @@
 //   - 줄을 누르면 그 회사로 바꾸고 그 공고를 바로 엶 (오늘은 출퇴근 탭 · switchCompany가 내 회사인지·그 회사 공고인지 다시 확인)
 //   - 다른 회사에 오늘·내일 행사가 없으면 칸 자체를 안 띄움 · 못 읽으면 조용히 안 띄움 · 읽기만 (저장·확정·출퇴근 규칙은 그대로)
 //   - 카드 0.25초 올라옴 · '오늘' 칩 0.25초 톡 · 근무 중 점 깜빡임 · 근무 중인 행사는 시간 막대 · 움직임 줄이기면 모두 없음
+// ✏️ 정기 개선 2026-12-29 21:35: '행사 끝날 때까지' 공고 — 예정 끝 시각이 지났어도 3시간 안이고 담당자가 아직 '근무 종료 확인'을 안 보냈으면
+//   주황 'HH:MM 끝 · 근무 중 n명' 대신 초록 '근무 중 n명' (근무 중 줄과 같이 위로) + 좁은 막대도 '끝날 때까지' 모양(화면 읽기 글 '예정 HH:MM 지남') — 관리자 홈·문의함과 같은 기준(endOpenCalmOf · 그 회사 문의함만)
+//   버튼을 보냈거나 3시간이 넘었거나 기록을 못 읽으면 예전처럼 주황 줄 · 끝 시각 글자도 '예정 HH:MM 지남' (끝날 때까지 공고만)
 import { switchCompany } from '@/app/actions/company'
 import CompanyMark, { companyParts } from '@/components/CompanyMark'
 import DayTrack from '@/components/DayTrack'
@@ -21,6 +24,8 @@ import { hhmm, kstAt } from '@/lib/time'
 import { dayStart } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { jobDay } from '@/lib/pay' // ✏️ 정기 개선 2026-12-26 20:35: 시작·끝 글자도 그날 시간 (새로 추가)
 import type { DayTimes } from '@/lib/types' // ✏️ 정기 개선 2026-12-26 20:35 (새로 추가)
+import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 21:35 (새로 추가): '행사 끝날 때까지' 공고인지
+import { endOpenCalmOf } from '@/lib/data' // ✏️ 정기 개선 2026-12-29 21:35 (새로 추가): 관리자 홈과 같은 '아직 조용히 둘 기록' 기준
 
 const SHOW = 5
 const ORDER = { live: 0, before: 1, over: 2, tomorrow: 3 } as const
@@ -49,7 +54,8 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
   const now = Date.now()
   let jobs: Row[] = []
   let apps: { job_id: string; company_id: string; available_dates: string[] | null }[] = []
-  let live: { job_id: string; company_id: string; work_date: string }[] = []
+  // ✏️ 정기 개선 2026-12-29 21:35: user_id·clock_in·sched_start·sched_end도 받음 ('행사 끝날 때까지' 공고의 사람별 예정 끝 · 버튼 받은 뒤인지) — 예전: { job_id, company_id, work_date }
+  let live: { job_id: string; company_id: string; work_date: string; user_id: string; clock_in: string | null; sched_start: string | null; sched_end: string | null }[] = []
   try {
     const r = await db()
       .from('jobs')
@@ -73,14 +79,35 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
       allByIds<{ job_id: string; company_id: string; available_dates: string[] | null }>(jobIds, (part, a, b) =>
         db().from('applications').select('job_id, company_id, available_dates').in('job_id', part).in('company_id', ids).eq('status', 'approved').range(a, b),
       ),
-      allByIds<{ job_id: string; company_id: string; work_date: string }>(jobIds, (part, a, b) =>
-        db().from('attendance').select('job_id, company_id, work_date').in('job_id', part).in('company_id', ids).is('clock_out', null).range(a, b),
+      // ✏️ 정기 개선 2026-12-29 21:35: 고르는 칸에 user_id, clock_in, sched_start, sched_end 더함 (예전: 'job_id, company_id, work_date') — 조건(이 회사들 · 종료 안 누른 기록)은 그대로
+      allByIds<{ job_id: string; company_id: string; work_date: string; user_id: string; clock_in: string | null; sched_start: string | null; sched_end: string | null }>(jobIds, (part, a, b) =>
+        db().from('attendance').select('job_id, company_id, work_date, user_id, clock_in, sched_start, sched_end').in('job_id', part).in('company_id', ids).is('clock_out', null).range(a, b),
       ),
     ])
   } catch {
     return null
   }
   const coOf = new Map(jobs.map((j) => [j.id, j.company_id]))
+  // ✏️ 정기 개선 2026-12-29 21:35 (새로 추가): '행사 끝날 때까지' 공고 중 오늘 예정 끝이 지났고 아직 근무 중인 사람이 있는 공고만 — 회사마다 따로 그 회사 문의함에서 버튼 기록을 읽음
+  //   (그런 공고가 없으면 아무것도 안 읽음 · 못 읽으면 그 회사는 예전처럼 주황 줄)
+  const calmBy = new Map<string, (a: (typeof live)[number]) => boolean>()
+  try {
+    const eoJobs = jobs.filter(
+      (j) =>
+        isEndOpen(j) &&
+        j.start_date <= today &&
+        (j.end_date || j.start_date) >= today &&
+        now >= scheduledEnd(j, today).getTime() &&
+        live.some((a) => a.job_id === j.id && a.company_id === j.company_id && a.work_date === today),
+    )
+    const cos = [...new Set(eoJobs.map((j) => j.company_id))]
+    const fns = await Promise.all(
+      cos.map((c) => endOpenCalmOf(c, new Map(eoJobs.filter((j) => j.company_id === c).map((j) => [j.id, j] as [string, Row])), today, now).catch(() => () => false)),
+    )
+    cos.forEach((c, i) => calmBy.set(c, fns[i]))
+  } catch {
+    // 못 읽으면 모두 예전처럼
+  }
   const rows = jobs
     .map((j) => {
       const end = j.end_date || j.start_date
@@ -95,11 +122,19 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
       const crew = apps.filter((a) => a.job_id === j.id && coOf.get(a.job_id) === a.company_id && (a.available_dates ?? [day]).includes(day)).length
       const startAt = dayStart(j, day) // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (예전: kstAt(day, j.start_time))
       const endAt = scheduledEnd(j, day)
-      const state: keyof typeof ORDER = day === tomorrow ? 'tomorrow' : now >= endAt.getTime() ? 'over' : now >= startAt.getTime() ? 'live' : 'before'
+      // ✏️ 정기 개선 2026-12-29 21:35: const → let ('행사 끝날 때까지' 공고는 아래에서 'live'로 바꿀 수 있게 · 계산은 그대로)
+      let state: keyof typeof ORDER = day === tomorrow ? 'tomorrow' : now >= endAt.getTime() ? 'over' : now >= startAt.getTime() ? 'live' : 'before'
+      // ✏️ 정기 개선 2026-12-29 21:35 (새로 추가): 끝났어도 근무 중인 사람이 모두 '아직 조용히 둘 기록'이면 (예정 끝 + 3시간 안 · 버튼 안 받음) 근무 중 줄로
+      const calmFn = state === 'over' && day === today && working > 0 ? calmBy.get(j.company_id) : undefined
+      const calm =
+        !!calmFn &&
+        live.filter((a) => a.job_id === j.id && a.company_id === j.company_id && a.work_date === today && calmFn(a)).length === working
+      if (calm) state = 'live'
       const name = mine.find((c) => c.id === j.company_id)?.name ?? ''
       // ✏️ 정기 개선 2026-12-24 00:35: brk (휴게 시간 칸 · 오늘만) 더함 — 예전: { j, day, crew, working, startAt, endAt, state, name, tbd }
       const brk = day === today ? breakAt(j.conditions, day, startAt, endAt) : null
-      return { j, day, crew, working, startAt, endAt, state, name, tbd: headcountTbd(j), brk }
+      // ✏️ 정기 개선 2026-12-29 21:35: calm 더함 — 예전: { j, day, crew, working, startAt, endAt, state, name, tbd: headcountTbd(j), brk }
+      return { j, day, crew, working, startAt, endAt, state, name, tbd: headcountTbd(j), brk, calm }
     })
     .filter((r): r is NonNullable<typeof r> => !!r)
     // 오늘 먼저 (근무 중 → 시작 전 → 끝남) → 내일 → 시작 시각 → 짧은 회사 이름 가나다
@@ -133,7 +168,8 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
           const p = companyParts(r.name)
           const short = r.tbd || r.j.headcount <= 0 ? 0 : Math.max(0, r.j.headcount - r.crew)
           return (
-            <li key={r.j.id} data-other-jobs-row={r.state}>
+            // ✏️ 정기 개선 2026-12-29 21:35: data-other-jobs-calm 더함 ('행사 끝날 때까지' 공고가 예정 끝 뒤에도 근무 중 줄일 때만) — 예전: data-other-jobs-row만
+            <li key={r.j.id} data-other-jobs-row={r.state} data-other-jobs-calm={r.calm ? '' : undefined}>
               <form action={switchCompany}>
                 <input type="hidden" name="company" value={r.j.company_id} />
                 <input type="hidden" name="open" value={r.day === today ? `/admin/jobs/${r.j.id}?tab=att&date=${r.day}` : `/admin/jobs/${r.j.id}`} />
@@ -174,7 +210,9 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
                           // 끝났는데 아직 종료를 안 누른 사람만 남은 경우 (사람 수만)
                           <span className="text-mute">
                             {/* ✏️ 정기 개선 2026-12-26 20:35: 그날 끝 시각 (예전: hhmm(r.j.end_time)) */}
-                            {hhmm(jobDay(r.j, r.day).end_time)} 끝{r.working > 0 && <b className="text-amber-700"> · 근무 중 {r.working}명</b>}
+                            {/* ✏️ 정기 개선 2026-12-29 21:35: '행사 끝날 때까지' 공고면 '예정 HH:MM 지남' (끝 시각은 예정일 뿐 · 예전: 'HH:MM 끝') — 다른 공고는 그대로 */}
+                            {isEndOpen(r.j) ? <>예정 {hhmm(jobDay(r.j, r.day).end_time)} 지남</> : <>{hhmm(jobDay(r.j, r.day).end_time)} 끝</>}
+                            {r.working > 0 && <b className="text-amber-700"> · 근무 중 {r.working}명</b>}
                           </span>
                         ) : (
                           // ✏️ 정기 개선 2026-12-26 20:35: 그날 시간 (예전: `${hhmm(r.j.start_time)}~${hhmm(r.j.end_time)}`)
@@ -197,6 +235,7 @@ export default async function OtherCoJobs({ admin, today, tomorrow }: { admin: A
                         end={hhmm(jobDay(r.j, r.day).end_time)} // ✏️ 정기 개선 2026-12-26 20:35: 그날 시간 (예전: hhmm(r.j.end_time))
                         serverNow={now}
                         brk={r.brk} // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
+                        endOpen={isEndOpen(r.j)} // ✏️ 정기 개선 2026-12-29 21:35 (새로 더함): '행사 끝날 때까지' 공고면 '예정 종료까지' · 지나면 '예정 HH:MM 지남' (좁은 막대라 글자는 화면 읽기용 · 관리자 홈 막대와 같은 기준)
                         compact
                         className="mt-1.5"
                       />
