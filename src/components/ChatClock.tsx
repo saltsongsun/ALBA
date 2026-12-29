@@ -8,6 +8,7 @@ import type { Attendance, Job } from '@/lib/types'
 import Icon from './Icon'
 import { ClockPanel } from './worker'
 import { jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 18:35 (새로 추가): 끝나는 시간 모르는 공고
 
 /**
  * 문의 채팅 안의 근무 시작·종료 (담당자가 '근무 시작하러 가기'·'근무 종료하러 가기' 버튼을 보내면 그 말풍선 아래에 진짜 버튼).
@@ -64,6 +65,8 @@ export default async function ChatClock({ userId, companyId }: { userId: string;
           useLocation={job.lat != null}
           gpsRequired={job.gps_required}
           serverNow={Date.now()}
+          // ✏️ 정기 개선 2026-12-29 18:35 (새로 추가): '행사 끝날 때까지' 공고면 내 근무의 종료 상자와 같게 — 예정 종료가 지나도 '⏳ 예정 HH:MM 지남 · n 더 일하는 중' (예전: 채팅에서는 '넘은 시간은 확인 뒤 급여에' 주황 상자)
+          endOpen={isEndOpen(job)}
           paidFrom={job.early_clamp && !open.adj_in && Date.parse(open.clock_in) < kstAt(open.work_date, shift!.start_time).getTime() ? hhmm(shift!.start_time) : undefined}
         />
       ) : todayAtt?.clock_out ? (

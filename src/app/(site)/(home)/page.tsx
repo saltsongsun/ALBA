@@ -21,6 +21,8 @@ import { shows } from '@/lib/jobFields' // ✏️ 정기 개선 2026-12-21 01:35
 import JobSort from '@/components/JobSort' // ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 날짜순 · 일당순
 import ShiftBar from '@/components/ShiftBar'
 import StartCountdown from '@/components/StartCountdown'
+import EndOpenOver from '@/components/EndOpenOver' // ✏️ 정기 개선 2026-12-29 18:35 (새 부품): '행사 끝날 때까지' 공고 예정 종료 지남 한 줄
+import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 18:35 (새로 추가)
 import { isUuid } from '@/lib/validate'
 import { freeDays, nearGap, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: nearGap 추가 (예전: overlapDay만) · ✏️ 정기 개선 2026-12-11 00:35: freeDays 추가
 import { NewJobsChip } from '@/components/NewJobs'
@@ -510,6 +512,13 @@ export default async function HomePage(props: PageProps<'/'>) {
     todayJob && user && todayState === 'working' && outLate
       ? await overdueShiftFor(user.id).then((o) => (o && o.jobId === todayJob.id ? { askedAt: o.askedAt ?? null } : null), () => null)
       : null
+  // ✏️ 정기 개선 2026-12-29 18:35 (새로 추가): '행사 끝날 때까지' 공고는 예정 종료가 지나도 아직 일하는 중일 수 있어서
+  //   담당자가 근무 종료 버튼을 보내지 않았고 예정 종료 뒤 3시간 안이면 (맨 위 안내가 안 뜨는 동안 · overdueShiftFor와 같은 기준)
+  //   '근무 종료를 아직 안 눌렀어요'(빨강 점 · 버튼 톡) 대신 '지금 근무 중이에요' + '⏳ 예정 종료 지남 · +n' 한 줄 · 버튼은 '출퇴근 →' (누르면 예전처럼 내 근무의 종료 상자로)
+  //   예전 공고(이 줄 없음)·근무 종료 버튼을 받은 때·3시간 넘으면 예전 그대로
+  const endOpenCalm =
+    !!todayJob && !!todayEnd && outLate && isEndOpen(todayJob) && !heroAsk && !outCover?.askedAt && Date.now() < todayEnd.getTime() + 3 * 3_600_000
+  const outLateHero = outLate && !endOpenCalm
   // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 오늘 근무 카드가 '서명 →'이면 그 공고 담당자가 서명을 요청한 때 한 줄 ('담당자가 기다려요 · 09:48', 시각은 안 잘리게)
   //   내 문의함 · 그 공고(job_id) · 그 공고 회사(company_id) 글만 · 첫 줄 '✍️ 서류 서명 요청' · 24시간 안 가장 최근 것 (내 근무 화면 서명 줄과 같은 규칙)
   //   근무 종료 버튼 줄('담당자가 기다려요')이 이미 있으면 한 줄만 (카드가 길어지지 않게) · 못 읽으면 줄 없이 예전 그대로
@@ -555,7 +564,7 @@ export default async function HomePage(props: PageProps<'/'>) {
     ? todayState === 'before'
       ? '출퇴근 전 서명이 남았어요'
       : todayState === 'working'
-        ? outLate
+        ? outLateHero // ✏️ 정기 개선 2026-12-29 18:35: '행사 끝날 때까지' 공고는 예정 종료 뒤에도 잠깐 '근무 중' (예전: outLate)
           ? '서명·근무 종료가 남았어요'
           : '근무 중 · 서명이 남았어요'
         : '근무 끝 · 서명이 남았어요'
@@ -564,7 +573,7 @@ export default async function HomePage(props: PageProps<'/'>) {
         ? '변경 동의를 기다려요'
         : '근무시간이 바뀌었어요'
       : todayState === 'working'
-      ? outLate
+      ? outLateHero // ✏️ 정기 개선 2026-12-29 18:35: 위와 같은 이유 (예전: outLate)
         ? '근무 종료를 아직 안 눌렀어요'
         : '지금 근무 중이에요'
       : shiftOver
@@ -587,7 +596,7 @@ export default async function HomePage(props: PageProps<'/'>) {
         (heroAsk
           ? { key: 'today', text: '오늘 근무시간 바뀜', dot: 'bg-amber-400' }
           : todayState === 'working'
-          ? outLate
+          ? outLateHero // ✏️ 정기 개선 2026-12-29 18:35: '행사 끝날 때까지' 공고는 예정 종료 뒤 3시간 안이면 '오늘 근무 중'(초록) 그대로 (예전: outLate)
             ? { key: 'today', text: '오늘 근무 종료 전', dot: 'bg-rose-500' }
             : { key: 'today', text: '오늘 근무 중', dot: 'bg-emerald-500', live: true }
           : todayState === 'done'
@@ -659,7 +668,8 @@ export default async function HomePage(props: PageProps<'/'>) {
             data-today-hero
             data-today-state={todayState}
             data-today-sign={todaySignId ? '' : undefined}
-            data-today-out-late={outLate ? '' : undefined}
+            data-today-out-late={outLateHero ? '' : undefined /* ✏️ 정기 개선 2026-12-29 18:35: 예전 outLate */}
+            data-today-end-open-over={endOpenCalm ? '' : undefined /* ✏️ 정기 개선 2026-12-29 18:35 (새로 추가): '행사 끝날 때까지' 공고 예정 종료 지남 */}
             data-today-in-late={inLate && !todaySignId ? '' : undefined}
             data-today-ask={heroAsk && !todaySignId ? (outLate ? 'over' : '') : undefined}
             className="relative mb-4 flex animate-pop items-center gap-3 overflow-hidden rounded-[24px] bg-[linear-gradient(135deg,#10b981_0%,#0d9488_100%)] p-4 text-white transition active:scale-[0.985]"
@@ -705,6 +715,8 @@ export default async function HomePage(props: PageProps<'/'>) {
                 )}
                 {todayJob.location_name && ` · ${todayJob.location_name}`}
               </span>
+              {/* ✏️ 정기 개선 2026-12-29 18:35 (새로 추가): '행사 끝날 때까지' 공고가 예정 종료를 지났으면 '⏳ 예정 18:00 지남 · +n분' 한 줄 (위 시간 줄이 360px에서 잘리면 예정 시각이 안 보여서 짧게 다시 · 분이 바뀔 때 0.25초 톡 · 움직임 줄이기면 그대로) */}
+              {endOpenCalm && todayEnd && todayShift && <EndOpenOver end={todayEnd.toISOString()} endText={hhmm(todayShift.end_time)} serverNow={Date.now()} />}
               {/* ✏️ 정기 개선 2026-12-24 12:35 (새로 추가): 맨 위 안내를 숨겼을 때 담당자가 근무 종료 버튼을 보냈으면 그 시각 (맨 위 안내의 '담당자가 근무 종료를 기다려요'를 짧게 · 360px 한 줄 · 0.25초 톡 · 움직임 줄이기면 그대로) */}
               {outCover?.askedAt && (
                 <span className="mt-0.5 block animate-pop truncate text-xs font-bold text-white [animation-duration:250ms] motion-reduce:animate-none" data-today-out-asked data-lg-wrap>
@@ -734,9 +746,10 @@ export default async function HomePage(props: PageProps<'/'>) {
             {/* 서명이 먼저면 버튼이 한 번 톡 튀어 눈에 띄게 (움직임 줄이기면 그대로) */}
             {/* ✏️ 정기 개선 2026-12-13 01:35: 답을 기다리는 변경이면 '답하기 →' (주황 글씨 · 톡) — 예전: 서명 → 종료 → 시작 → 확인 → 출퇴근 → (글씨는 늘 청록) */}
             <span
-              className={`relative shrink-0 rounded-full bg-[#fff] px-3 py-1.5 text-sm font-bold ${heroAsk && !todaySignId ? 'text-amber-700' : 'text-teal-700'} ${todaySignId || outLate || inLate || heroAsk ? 'animate-bump [animation-delay:450ms]' : ''}`}
+              className={`relative shrink-0 rounded-full bg-[#fff] px-3 py-1.5 text-sm font-bold ${heroAsk && !todaySignId ? 'text-amber-700' : 'text-teal-700'} ${todaySignId || outLateHero || inLate || heroAsk ? 'animate-bump [animation-delay:450ms]' : ''}`}
             >
-              {todaySignId ? '서명 →' : heroAsk ? '답하기 →' : outLate ? '종료 →' : inLate ? '시작 →' : shiftOver ? '확인 →' : '출퇴근 →'}
+              {/* ✏️ 정기 개선 2026-12-29 18:35: '행사 끝날 때까지' 공고가 예정 종료 뒤 3시간 안이면 톡 없이 '출퇴근 →' (예전: outLate면 '종료 →' + 톡) */}
+              {todaySignId ? '서명 →' : heroAsk ? '답하기 →' : outLateHero ? '종료 →' : inLate ? '시작 →' : shiftOver ? '확인 →' : '출퇴근 →'}
             </span>
             {shiftSpan && <ShiftBar from={shiftSpan.from} to={shiftSpan.to} />}
           </Link>
