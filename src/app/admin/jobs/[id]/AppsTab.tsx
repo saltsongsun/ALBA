@@ -55,7 +55,9 @@ import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정
 /** 지원 상태 바꾸기 버튼 (휴대폰 카드는 넓게, 표는 작게) */
 /** full: 모집 인원이 다 찼으면 확정할 때 한 번 더 물어봄 (초과 확정 실수 막기) */
 // ✏️ 사용자 요청 2026-12-12: blocked(같은 시간 이 회사 다른 공고에 확정됨)이면 확정 버튼 대신 누를 수 없는 '겹쳐서 확정 못 해요' · 예전: blocked 없음
-function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean }) {
+// ✏️ 정기 개선 2026-12-30 03:35: sib(내가 함께 맡은 다른 회사에서 같은 시간에 확정된 사람)이면 확정을 한 번 더 눌러야 확정 — 막지는 않음(서버 규칙 그대로) · 예전: sib 없음
+//   예전: function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean }) {
+function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false, sib = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean; sib?: boolean }) {
   const btn = (primary: boolean) => `${primary ? 'btn-primary' : 'btn-gray'} ${wide ? 'w-full' : 'btn-sm'}`
   // 휴대폰 카드: 확인 문구가 뜬 버튼이 넓어져서(짧게 늘어나는 움직임) 문구가 두 줄로 꺾이지 않게
   const form = wide ? 'flex-1 transition-[flex-grow] duration-200 has-[[data-confirm=armed]]:grow-[3]' : ''
@@ -72,9 +74,15 @@ function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어�
         </span>
       )}
       {a.status !== 'approved' && a.status !== 'cancelled' && !blocked && (
-        <form action={decideApplication.bind(null, a.id, 'approved')} className={form}>
-          {full ? (
-            <ConfirmSubmit className={btn(true)} confirmText={fullText}>
+        // ✏️ 정기 개선 2026-12-30 03:35: data-sib-confirm(한 번 누르면 카드의 '확정과 겹침' 줄이 진해짐 · globals.css) + sib이면 한 번 더 확인
+        //   예전: <form … className={form}> {full ? (<ConfirmSubmit className={btn(true)} confirmText={fullText}>확정</ConfirmSubmit>) : …}
+        <form action={decideApplication.bind(null, a.id, 'approved')} className={form} data-sib-confirm={sib ? '' : undefined}>
+          {full || sib ? (
+            <ConfirmSubmit
+              className={btn(true)}
+              // 짧게: 왜 묻는지는 같은 카드의 '⚠ ○○ 확정과 겹침' 줄이 진해지며 보여 줌 (360px에서 버튼 글자가 두 줄로 꺾이지 않게)
+              confirmText={sib ? (full ? '다 참 · 겹쳐도 확정?' : '겹쳐도 확정?') : fullText}
+            >
               확정
             </ConfirmSubmit>
           ) : (
@@ -656,6 +664,9 @@ export default async function AppsTab({
   // 확정하면 주휴수당이 생기는 대기 지원자 (관리자에게만 · 모두 확정 전에 한 번 더)
   const weeklyWaiting = apps.filter((a) => becomes(a) && !a.held_at).length
   const allOver = jobEnded || dates.some((d) => byDay[d] + waitByDay[d] > job.headcount) || minorsWaiting > 0 || weeklyWaiting > 0
+  // ✏️ 정기 개선 2026-12-30 03:35 — 새로 추가: '대기 n명 모두 확정'에 들어가는 사람(보류·이 회사 겹침으로 서버가 빼는 사람 제외) 중 내 다른 회사 확정과 겹치는 사람 수
+  //   1명 이상이면 '모두 확정'도 한 번 더 누르게 (막지는 않음 · 서버 approveAllApplied 그대로)
+  const sibWaiting = apps.filter((a) => a.status === 'applied' && !a.held_at && !blockOf.has(a.user_id) && sibClash.has(a.user_id)).length
   // 모집이 끝났는데(마감·종료·지난 행사·남은 날 인원 다 참) 대기자가 남아 있으면: 미선발로 정리하고 결과 알리기
   // 마지막 날 근무까지 끝났으면(오늘 저녁 포함) 모집도 끝난 것: 대기자는 확정이 아니라 미선발 알림으로 정리
   const recruitDone =
@@ -827,7 +838,7 @@ export default async function AppsTab({
         </div>
         <ContactButtons phone={a.user.phone} name={a.user.name} urgent={startedNow(a)} />
         {a.status === 'approved' && <PositionInput appId={a.id} value={a.position} listId={`pos-${job.id}`} />}
-        <Decide a={a} wide full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 */}
+        <Decide a={a} wide full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} sib={sibClash.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 · ✏️ 정기 개선 2026-12-30 03:35: sib 더함 (내 다른 회사 확정과 겹치면 한 번 더 · 예전: sib 없음) */}
       </div>
     )
   }
@@ -917,7 +928,8 @@ export default async function AppsTab({
             {waiting > 0 && (
               <form action={approveAllApplied.bind(null, job.id)} data-approve-all>
                 {/* 모집 인원을 넘기게 되면 한 번 더 확인 */}
-                {allOver ? (
+                {/* ✏️ 정기 개선 2026-12-30 03:35: 내 다른 회사 확정과 겹치는 대기자가 있어도 한 번 더 (예전: {allOver ? ( ) */}
+                {allOver || sibWaiting > 0 ? (
                   <ConfirmSubmit
                     className={canRejectWaiting ? 'btn-white btn-sm' : 'btn-primary btn-sm'}
                     confirmText={
@@ -925,6 +937,8 @@ export default async function AppsTab({
                         ? `끝난 행사 · ${waiting}명 모두 확정?`
                         : minorsWaiting
                         ? `연소자 ${minorsWaiting}명(${minorLimits.join('·')}) 포함 · 확정?`
+                        : sibWaiting // ✏️ 정기 개선 2026-12-30 03:35 — 새로 추가 (연소자 다음 · 주휴·인원 앞)
+                        ? `다른 회사와 겹치는 ${sibWaiting}명 포함 · 확정?`
                         : weeklyWaiting && !dates.some((d) => byDay[d] + waitByDay[d] > job.headcount)
                           ? `주휴 대상 ${weeklyWaiting}명 생겨요 · 모두 확정?`
                           : multi
@@ -1247,7 +1261,7 @@ export default async function AppsTab({
                           )}
                         </td>
                         <td className="whitespace-nowrap">
-                          <Decide a={a} full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 */}
+                          <Decide a={a} full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} sib={sibClash.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 · ✏️ 정기 개선 2026-12-30 03:35: sib 더함 (예전: sib 없음) */}
                         </td>
                       </tr>
                     )
