@@ -13,6 +13,8 @@ import { fmtDate, fmtDateRange, kstDate, kstDateTime } from '@/lib/time'
 import { getUser } from '@/lib/session' // ✏️ 정기 개선 2026-12-11 12:35: 이 업체 계정으로 열었는지만 봄 (로그인 없어도 화면은 예전 그대로)
 import { ASK_INVOICE, invoiceTag } from '@/lib/signals' // ✏️ 정기 개선 2026-12-11 12:35: 이미 알렸는지 (업체 '견적·대금'과 같은 기준)
 import type { Quote, QuoteRequest } from '@/lib/types'
+import NextQuotes from '@/components/NextQuotes' // ✏️ 정기 개선 2026-12-29 10:35: 내 업체 계정이면 '다음 답할 견적'
+import { partnerQuotes } from '@/lib/partners' // ✏️ 정기 개선 2026-12-29 10:35: 내 업체 견적만 읽음 (업체 홈과 같은 함수)
 
 export const metadata: Metadata = { title: '견적 요청', robots: { index: false, follow: false } }
 
@@ -104,6 +106,27 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
           )
       : false
 
+  // ✏️ 정기 개선 2026-12-29 10:35: '다음 답할 견적' — 이 견적의 업체와 이어진 계정으로 로그인해 열었을 때만 (예전: 없음)
+  //   내 업체 견적(partnerQuotes · 업체 홈과 같은 함수) 안에 이 견적이 있어야 내 것으로 봄 → 아니면 아무것도 안 보임 (로그인 안 함·다른 계정·읽기 실패도 같음)
+  //   아직 안 낸 · 받는 중인 요청만 · 이 회사 요청 먼저 → 마감이 가까운 순 (마감일 없음은 뒤) → 원래대로 최근 순
+  const me = await getUser().catch(() => null)
+  const myQuotes = me ? await partnerQuotes(me.id).catch(() => []) : []
+  const nextQuotes = myQuotes.some((o) => o.id === q.id)
+    ? myQuotes
+        .filter((o) => o.id !== q.id && o.status === 'requested' && o.request?.status === 'open')
+        .map((o, i) => ({ o, i }))
+        .sort(
+          (a, b) =>
+            Number(a.o.request?.company_id !== req.company_id) - Number(b.o.request?.company_id !== req.company_id) ||
+            (a.o.request?.due_date ?? '9999').localeCompare(b.o.request?.due_date ?? '9999') ||
+            a.i - b.i,
+        )
+        .map(({ o }) => ({ id: o.id, token: o.token, title: o.request?.title ?? '', company: o.company, companyId: o.request?.company_id ?? '', due: o.request?.due_date ?? null }))
+    : []
+  // ✏️ 정기 개선 2026-12-29 10:35: 업체가 이 링크에서 3분 안에 보낸 견적이면 '✓ 방금 보냈어요' (담당자가 대신 적은 견적은 아님)
+  const sentAt = q.submitted_by === 'vendor' && q.submitted_at ? Date.parse(q.submitted_at) : NaN
+  const justSent = Number.isFinite(sentAt) && Date.now() - sentAt < 3 * 60e3 && sentAt <= Date.now() + 6e4
+
   return (
     <div className="mx-auto max-w-xl space-y-4 px-4 pt-6 pb-16">
       <header className="flex items-center gap-2">
@@ -153,7 +176,29 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
 
       {q.amount != null && (
         <section className="card space-y-1">
-          <p className="text-sm font-semibold text-sub">보내 주신 견적</p>
+          {/* ✏️ 정기 개선 2026-12-29 10:35: 제목 줄 오른쪽에 '✓ 방금 보냈어요' (0.25초 톡 + 체크 0.3초 그림 · 움직임 줄이기면 없음) — 예전: 제목 p만 */}
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-sub">보내 주신 견적</p>
+            {justSent && (
+              <span
+                className="inline-flex shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-emerald-700 motion-reduce:animate-none"
+                data-quote-just-sent
+              >
+                <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" aria-hidden>
+                  <path
+                    d="M5 12.5l4.5 4.5L19 7.5"
+                    pathLength={1}
+                    className="animate-[draw_0.3s_var(--ease-spring)_0.1s_forwards] [stroke-dasharray:1] [stroke-dashoffset:1] motion-reduce:animate-none motion-reduce:[stroke-dashoffset:0]"
+                    stroke="currentColor"
+                    strokeWidth={2.8}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                방금 보냈어요
+              </span>
+            )}
+          </div>
           <p className="text-2xl font-extrabold tabular-nums">{won(q.amount)}</p>
           <p className="text-xs text-mute">
             부가세 {q.vat_included ? '포함' : '별도'}
@@ -259,6 +304,8 @@ export default async function VendorQuotePage(props: PageProps<'/quote/[token]'>
           />
         </>
       )}
+      {/* ✏️ 정기 개선 2026-12-29 10:35: 내 업체 계정이면 '다음 답할 견적' (이 회사 요청 먼저 · 3건까지) — 예전: 없음 */}
+      <NextQuotes items={nextQuotes} companyId={req.company_id} justSent={justSent} today={today} />
       {settings.contact_phone && (
         <p className="text-center text-sm text-sub">
           문의{' '}
