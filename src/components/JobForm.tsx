@@ -17,7 +17,7 @@ import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22
 import { ROLE_MAX, ROLE_SUGGEST, splitRole } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 역할
 import { isEndOpen, withoutEndOpen } from '@/lib/endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '행사 끝날 때까지' (새 파일)
 import { onPhoneInput, phoneShown } from './phoneTyping'
-import type { RecentJobValues } from '@/lib/recent-job'
+import type { RecentJobValues, RecentTime } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-30 14:35: RecentTime 더함 (예전: RecentJobValues만)
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 import UnsavedBar from './UnsavedBar'
 import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: 집결 칸으로 오면 가운데로·테두리 (기존 부품)
@@ -235,6 +235,25 @@ function weeklyHint(sd: string, ed: string, spanDays: number, paidMin: number): 
   const weekMin = best * Math.min(480, paidMin)
   return { kind: weekMin >= 900 ? 'maybe' : 'short', best: weekMin }
 }
+
+// ✏️ 정기 개선 2026-12-30 14:35 — 새 부품: 값이 바뀌면 그 글자가 0.2초 톡 (예: 시각을 고쳐 '휴게 빼고 n시간'이 달라질 때 — 바뀐 걸 눈으로 바로 알게)
+//   처음 그릴 때·빈 값에서 처음 채워질 때는 그대로 · 움직임 줄이기면 없음 · 글자는 그대로 (안에 span만 더함)
+function PopOnChange({ value, children }: { value: string; children: React.ReactNode }) {
+  const seen = useRef<string | null>(null)
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (seen.current && value && seen.current !== value) setN((x) => x + 1)
+    seen.current = value
+  }, [value])
+  return (
+    <span key={n} className={n ? 'inline-block animate-pop [animation-duration:200ms] motion-reduce:animate-none' : undefined} data-pop-change={n ? '' : undefined}>
+      {children}
+    </span>
+  )
+}
+
+// ✏️ 정기 개선 2026-12-30 14:35 — 새로 추가: '최근 시간' 칩 글자 ('09:00~18:00' · 밤샘은 '22:00~다음날 06:00' · 끝날 때까지 공고는 '10:00~끝날 때까지')
+const timeChipText = (t: RecentTime) => (t.open ? `${t.start}~끝날 때까지` : t.end <= t.start ? `${t.start}~다음날 ${t.end}` : `${t.start}~${t.end}`)
 
 function Field({ label, children, hint, warn, className = '' }: { label: string; children: React.ReactNode; hint?: React.ReactNode; warn?: boolean; className?: string }) {
   return (
@@ -494,11 +513,13 @@ function CoordLine({ note, check, onSwap }: { note: 'link' | 'dms' | 'swap' | 's
 }
 
 /** '최근 값' 칩: 이 회사가 지난 공고에 쓴 값을 눌러서 넣음 (고른 칩은 ✓ · 값이 없으면 줄 자체가 없음) */
-function RecentChips({ name, label, items, onPick, className = '' }: { name: string; label: string; items: { key: string; text: string }[]; onPick: (i: number) => void; className?: string }) {
+// ✏️ 정기 개선 2026-12-30 14:35: scroll 옵션 더함 (켜면 한 줄로 옆으로 밀기 + 끝 흐림 .fade-x — 칩 글자가 길어 360px에서 두 줄로 흔들리지 않게 · '최근 시간' 칩만 씀, 나머지는 예전 그대로 줄바꿈)
+//   예전: scroll 없음 (항상 flex-wrap)
+function RecentChips({ name, label, items, onPick, className = '', scroll = false }: { name: string; label: string; items: { key: string; text: string }[]; onPick: (i: number) => void; className?: string; scroll?: boolean }) {
   const [picked, setPicked] = useState<string | null>(null)
   if (!items.length) return null
   return (
-    <div className={`flex flex-wrap items-center gap-1.5 ${className}`} data-recent={name}>
+    <div className={`${scroll ? 'fade-x flex flex-nowrap overflow-x-auto pb-0.5 [&>*]:shrink-0' : 'flex flex-wrap'} items-center gap-1.5 ${className}`} data-recent={name}>
       <span className="shrink-0 text-xs font-semibold text-mute">{label}</span>
       {items.map((it, i) => (
         <button
@@ -928,10 +949,29 @@ export default function JobForm({
           {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 체크하면 이름이 '예정 종료' · 안내 '대략이라도 적어요' (예전: 늘 '종료 시각 *'과 아래 안내) */}
           <Field
             label={endOpen ? '예정 종료 *' : '종료 시각 *'}
-            hint={endOpen ? (overnight ? `다음날 ${et}쯤 · 대략이라도 적어요` : '대략이라도 적어요 · 계약서에 들어가요') : overnight ? `다음날 ${et} 끝 (밤샘)` : est && est.paidMin > 0 ? `휴게 빼고 ${hoursOf(est.paidMin)}` : '시작보다 이르면 다음날'}
+            // ✏️ 정기 개선 2026-12-30 14:35: '휴게 빼고 n시간'의 시간 글자를 PopOnChange로 감쌈 (시각을 고치면 0.2초 톡 · 글자는 그대로) · 예전: `휴게 빼고 ${hoursOf(est.paidMin)}`
+            hint={endOpen ? (overnight ? `다음날 ${et}쯤 · 대략이라도 적어요` : '대략이라도 적어요 · 계약서에 들어가요') : overnight ? `다음날 ${et} 끝 (밤샘)` : est && est.paidMin > 0 ? <>휴게 빼고 <PopOnChange value={hoursOf(est.paidMin)}>{hoursOf(est.paidMin)}</PopOnChange></> : '시작보다 이르면 다음날'}
           >
             <input type="time" name="end_time" className="input" defaultValue={job?.end_time.slice(0, 5) ?? '18:00'} required />
           </Field>
+          {/* ✏️ 정기 개선 2026-12-30 14:35 — 새로 추가: 새 공고만 시각 칸 바로 아래 '최근 시간' 칩 (이 회사 지난 공고의 시작~종료 · 겹치지 않게 3개)
+              이 회사에 지난 공고가 없으면 내 다른 회사 공고 시각 2개 ('내 다른 회사') · 누르면 두 칸에 넣고 초록 테두리(기존 put·flash) + '끝나는 시간을 몰라요'도 그 공고대로
+              칩 ✓ 0.2초 톡 (기존 RecentChips) · 넓은 화면은 맨 아래 줄 · 공고 수정에는 없음 (확정자가 있을 수 있어서) */}
+          {isNew && !!recent?.times?.length && (
+            <div className="col-span-2 -mt-1.5 sm:order-last sm:col-span-5" data-recent-times-row>
+              <RecentChips
+                name="times"
+                scroll
+                label={recent.timesOther ? '내 다른 회사' : '최근'}
+                items={recent.times.map((t) => ({ key: `${t.start}~${t.end}|${t.open ? 1 : 0}`, text: timeChipText(t) }))}
+                onPick={(i) => {
+                  const t = recent.times![i]
+                  put({ start_time: t.start, end_time: t.end })
+                  setEndOpen(t.open)
+                }}
+              />
+            </div>
+          )}
           {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '끝나는 시간을 몰라요 · 행사 끝날 때까지' 체크 (한 줄 전체 · 넓은 화면은 맨 아래 줄) — 새로 추가
               켜면: 실제 끝난 시각까지 출퇴근 기록대로 계산 · 1분 단위 · 시급제만 (일급제면 노란 줄 + '시급제로 바꾸기') · 0.25초 톡 (움직임 줄이기면 없음) */}
           <div className="col-span-2 sm:order-last sm:col-span-5" data-end-open-row>

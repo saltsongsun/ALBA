@@ -1,7 +1,7 @@
 import type { Job, JobCondition } from './types'
 import { TRAIT_LABEL } from './traits' // ✏️ 사용자 요청 2026-12-22
 import { splitTraits, type TraitKey } from './traits' // ✏️ 정기 개선 2026-12-25 20:35: 지난 공고 '일 특징' 묶음 (새로 추가)
-import { withoutEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고)
+import { isEndOpen, withoutEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고) · ✏️ 정기 개선 2026-12-30 14:35: isEndOpen 더함 ('최근 시간' 칩 · 예전: withoutEndOpen만)
 
 /** 새 공고 등록에서 한 번에 넣을 수 있는 '최근 값' (이 회사의 지난 공고에서 — 장소·지급일 안내·현장 담당자) */
 export type RecentJobValues = {
@@ -22,6 +22,29 @@ export type RecentJobValues = {
   /** ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): 이 회사 지난 공고의 '일 특징' 묶음 (겹치지 않게 최근 2개 · 새 공고에서 눌러서 한 번에 켬)
    *  keys: 특징 키(목록 순서) · detail: '기술 필요' 분야 · title: 그 공고 제목 (칩 설명용) */
   traitSets?: { keys: TraitKey[]; detail: string; title: string }[]
+  /** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): 이 회사 지난 공고의 시작~종료 시각 (겹치지 않게 최근 3개 · open: '행사 끝날 때까지' 공고) — 새 공고에서 눌러서 두 칸에 넣음 */
+  times?: RecentTime[]
+  /** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): 이 회사에 지난 공고가 없어 내 다른 회사 공고에서 가져온 시각이면 true (칩 이름만 '내 다른 회사') */
+  timesOther?: boolean
+}
+
+/** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): '최근 시간' 칩 하나 (HH:MM · open이면 종료는 '예정 종료') */
+export type RecentTime = { start: string; end: string; open: boolean }
+
+/** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): 최근 공고부터 시작~종료 시각이 다른 것만 max개 (시각이 비었거나 모양이 틀리면 건너뜀) */
+export function recentTimes(rows: { start_time?: string | null; end_time?: string | null; conditions?: JobCondition[] | null; created_at?: string | null }[], max: number): RecentTime[] {
+  const hm = (s: string | null | undefined) => {
+    const m = /^(\d{2}):(\d{2})/.exec(s ?? '')
+    return m ? `${m[1]}:${m[2]}` : ''
+  }
+  return uniq(
+    [...rows]
+      .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+      .map((j) => ({ start: hm(j.start_time), end: hm(j.end_time), open: isEndOpen(j) }))
+      .filter((t) => t.start && t.end),
+    (t) => `${t.start}~${t.end}|${t.open ? 1 : 0}`,
+    max,
+  )
 }
 
 type Row = Pick<Job, 'location_name' | 'address' | 'lat' | 'lng' | 'gps_radius_m' | 'pay_day' | 'manager_name' | 'manager_phone'> & {
@@ -38,6 +61,9 @@ type Row = Pick<Job, 'location_name' | 'address' | 'lat' | 'lng' | 'gps_radius_m
   supplies?: string | null
   /** ✏️ 정기 개선 2026-12-25 20:35 (새로 추가): '일 특징' 칩 설명에 쓰는 공고 제목 */
   title?: string | null
+  /** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): '최근 시간' 칩 */
+  start_time?: string | null
+  end_time?: string | null
 }
 
 function uniq<T>(list: T[], key: (t: T) => string, max: number): T[] {
@@ -96,5 +122,7 @@ export function recentJobValues(rows: Row[]): RecentJobValues {
       (x) => `${x.keys.join(',')}|${x.detail}`,
       2,
     ),
+    // ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): 최근 공고부터 시작~종료 시각이 다른 것 3개 (끝날 때까지 공고는 따로 셈)
+    times: recentTimes(jobs, 3),
   }
 }

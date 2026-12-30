@@ -83,7 +83,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   await rest(`jobs?company_id=eq.${j.company_id}`, 'PATCH', { location_name: null, address: null, pay_day: null, manager_name: null, manager_phone: null, conditions: [] })
   await a.goto(`${D}/admin/jobs/new`)
   await a.locator('#job-form').waitFor({ timeout: 15000 }).catch(() => {})
-  ok('지난 공고에 쓴 값이 없으면 줄 자체가 없음', (await a.locator('[data-recent]').count()) === 0)
+  // ✏️ 정기 개선 2026-12-30 14:35: 시작·종료 시각은 공고마다 꼭 있어서 '최근 시간' 칩 줄(data-recent=times)은 빼고 셈 (예전: [data-recent] 전체가 0개)
+  ok('지난 공고에 쓴 값이 없으면 줄 자체가 없음', (await a.locator('[data-recent]:not([data-recent=times])').count()) === 0)
 
   ok('자바스크립트 오류 없음', errs.length === 0, errs.join(' | '))
   await b.close()

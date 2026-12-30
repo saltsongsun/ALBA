@@ -15,7 +15,7 @@ import { contactLabel } from '@/lib/format'
 import { requireAdmin } from '@/lib/session'
 import { otherCompanyContracts } from '@/lib/otherTemplates'
 import { missingSetup } from '@/lib/setup'
-import { recentJobValues } from '@/lib/recent-job'
+import { recentJobValues, recentTimes } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-30 14:35: recentTimes 더함 (예전: recentJobValues만)
 import { sameDayJobs } from '@/lib/sameDayJobs' // ✏️ 정기 개선 2026-12-18 21:35: 같은 날 다른 행사 (새로 추가)
 
 export const metadata: Metadata = { title: '새 공고' }
@@ -26,7 +26,7 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   // 내가 대표·관리자로 있는 다른 회사 (최고 관리자 권한으로만 보이는 회사는 빼고) — 그 회사 공고로 시작할 수 있게
   const mine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
   // ✏️ 정기 개선 2026-12-18 21:35: sameDay 추가 (이 회사 + 내 다른 회사의 120일 안 행사 · 예전: [settings, sealSet, templates, recent, others, otherTpls])
-  const [settings, sealSet, templates, recent, others, otherTpls, sameDay] = await Promise.all([
+  const [settings, sealSet, templates, recent0, others, otherTpls, sameDay] = await Promise.all([ // ✏️ 정기 개선 2026-12-30 14:35: recent → recent0 (아래에서 '최근 시간'만 채워 recent로 · 예전: recent)
     getSettings(admin.companyId),
     hasSeal(admin.companyId),
     db()
@@ -42,7 +42,8 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
       // ✏️ 정기 개선 2026-11-27 13:36: early_clamp 함께 읽음 (지난 공고처럼 켜기 칩) · 15:36: gps_required · auto_approve도
       // ✏️ 정기 개선 2026-12-02 13:36: meeting_point · dress_code · supplies도 (집결·복장·준비물 '최근' 칩 · 이 회사 공고만은 그대로)
       // ✏️ 정기 개선 2026-12-25 20:35: title도 읽음 ('일 특징' 최근 칩 설명 · 이 회사 공고만은 그대로) · 예전: select('…, supplies, created_at')
-      .select('location_name, address, lat, lng, gps_radius_m, pay_day, manager_name, manager_phone, conditions, early_clamp, gps_required, auto_approve, meeting_point, dress_code, supplies, title, created_at').eq('company_id', admin.companyId)
+      // ✏️ 정기 개선 2026-12-30 14:35: start_time · end_time도 읽음 ('최근 시간' 칩 · 이 회사 공고만은 그대로) · 예전: select('…, supplies, title, created_at')
+      .select('location_name, address, lat, lng, gps_radius_m, pay_day, manager_name, manager_phone, conditions, early_clamp, gps_required, auto_approve, meeting_point, dress_code, supplies, title, start_time, end_time, created_at').eq('company_id', admin.companyId)
       .order('created_at', { ascending: false })
       .limit(20)
       .then(
@@ -67,6 +68,26 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
     otherCompanyContracts(admin),
     sameDayJobs(admin),
   ])
+  // ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): 이 회사에 시각이 적힌 지난 공고가 없으면(새 회사) 내 다른 회사(대표·관리자로 있는 곳만 · 최고 관리자로만 보는 회사 빼고) 최근 공고의 시작~종료 시각 2개
+  //   시각만 넘김 (제목·회사 이름·사람 정보 없음) · 못 읽으면 칩 없이 그대로
+  const recent =
+    !recent0.times?.length && mine.length
+      ? await db()
+          .from('jobs')
+          .select('start_time, end_time, conditions, company_id, status, created_at')
+          .in('company_id', mine.map((c) => c.id))
+          .neq('status', 'cancelled')
+          .order('created_at', { ascending: false })
+          .limit(10)
+          .then(
+            (r) => {
+              const rows = ((r.data ?? []) as (Parameters<typeof recentTimes>[0][number] & { company_id: string; status: string })[]).filter((j) => j.status !== 'cancelled' && mine.some((c) => c.id === j.company_id))
+              const times = recentTimes(rows, 2)
+              return times.length ? { ...recent0, times, timesOther: true } : recent0
+            },
+            () => recent0,
+          )
+      : recent0
   // 이 회사의 계약서·명세서에 들어갈 정보가 비어 있으면 올리기 전에 알려 줌 (막지는 않음)
   const missing = missingSetup(settings, sealSet)
   const multi = admin.companies.length > 1
