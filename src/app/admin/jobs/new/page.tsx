@@ -70,20 +70,30 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   ])
   // ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): 이 회사에 시각이 적힌 지난 공고가 없으면(새 회사) 내 다른 회사(대표·관리자로 있는 곳만 · 최고 관리자로만 보는 회사 빼고) 최근 공고의 시작~종료 시각 2개
   //   시각만 넘김 (제목·회사 이름·사람 정보 없음) · 못 읽으면 칩 없이 그대로
+  // ✏️ 정기 개선 2026-12-31 06:35: 이 회사에 장소가 적힌 지난 공고가 없을 때도 같은 내 다른 회사 공고에서 장소 2개 ('최근 장소' 칩 자리에 '내 다른 회사')
+  //   장소명·주소·좌표·반경만 넘김 (제목·회사 이름·사람 정보 없음) · 시간과 장소는 따로: 이 회사 값이 있으면 그 값 그대로 · 못 읽으면 칩 없이 그대로
+  //   예전: !recent0.times?.length 일 때만 읽고 select('start_time, end_time, conditions, company_id, status, created_at') · times만 채움
+  const needTimes = !recent0.times?.length
+  const needPlaces = !recent0.places.length
   const recent =
-    !recent0.times?.length && mine.length
+    (needTimes || needPlaces) && mine.length
       ? await db()
           .from('jobs')
-          .select('start_time, end_time, conditions, company_id, status, created_at')
+          .select('start_time, end_time, conditions, location_name, address, lat, lng, gps_radius_m, company_id, status, created_at')
           .in('company_id', mine.map((c) => c.id))
           .neq('status', 'cancelled')
           .order('created_at', { ascending: false })
           .limit(10)
           .then(
             (r) => {
-              const rows = ((r.data ?? []) as (Parameters<typeof recentTimes>[0][number] & { company_id: string; status: string })[]).filter((j) => j.status !== 'cancelled' && mine.some((c) => c.id === j.company_id))
-              const times = recentTimes(rows, 2)
-              return times.length ? { ...recent0, times, timesOther: true } : recent0
+              const rows = ((r.data ?? []) as (Parameters<typeof recentTimes>[0][number] & Parameters<typeof recentJobValues>[0][number] & { company_id: string; status: string })[]).filter((j) => j.status !== 'cancelled' && mine.some((c) => c.id === j.company_id))
+              const times = needTimes ? recentTimes(rows, 2) : []
+              const places = needPlaces ? recentJobValues(rows).places.slice(0, 2) : []
+              return {
+                ...recent0,
+                ...(times.length ? { times, timesOther: true } : {}),
+                ...(places.length ? { places, placesOther: true } : {}),
+              }
             },
             () => recent0,
           )

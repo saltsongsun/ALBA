@@ -510,8 +510,10 @@ function RadiusQuick({ value, formRef, onPick }: { value: string; formRef: React
   const okN = value.trim() !== '' && Number.isFinite(n) && n >= 50 && n <= 5000
   const m = (r: number) => (r >= 1000 ? `${r / 1000}km` : `${r}m`)
   return (
-    <div className="-mt-1 flex flex-wrap items-center gap-1.5" data-radius-quick>
-      <span className="shrink-0 text-xs font-semibold text-mute">반경</span>
+    // ✏️ 정기 개선 2026-12-31 06:35: 360px에서 '1km'가 둘째 줄로 내려가던 것 → 이름 + 칩 4개를 한 줄 칸 나눔(칩 같은 너비)으로 · 걸어서 줄은 다음 줄 전체
+    //   (예전: flex flex-wrap items-center gap-1.5 · 칩 px-3 · 걸어서 줄 basis-full) · 칩 글자·data-*·누르는 동작은 그대로 · 360px보다 좁으면 간격 4px ('✓ 1km'도 안 잘리게)
+    <div className="-mt-1 grid grid-cols-[auto_repeat(4,minmax(0,1fr))] items-center gap-1 min-[360px]:gap-1.5" data-radius-quick>
+      <span className="shrink-0 pr-0.5 text-xs font-semibold text-mute">반경</span>
       {RADII.map((r) => {
         const on = okN && n === r
         return (
@@ -520,7 +522,8 @@ function RadiusQuick({ value, formRef, onPick }: { value: string; formRef: React
             type="button"
             aria-pressed={on}
             data-radius={r}
-            className={`rounded-full border px-3 py-1.5 text-[13px] font-semibold tabular-nums transition duration-150 active:scale-95 motion-reduce:transition-none ${
+            // ✏️ 정기 개선 2026-12-31 06:35: 칸 너비에 맞춰 가운데 · 줄바꿈 없음 · 360px보다 좁으면 옆 여백 2px (예전: px-3 · 글자 길이만큼)
+            className={`min-w-0 whitespace-nowrap rounded-full border px-0.5 py-1.5 text-center min-[360px]:px-1 text-[13px] font-semibold tabular-nums transition duration-150 active:scale-95 motion-reduce:transition-none ${
               on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line text-sub hover:border-brand-500 hover:text-brand-700'
             }`}
             onClick={() => {
@@ -543,7 +546,8 @@ function RadiusQuick({ value, formRef, onPick }: { value: string; formRef: React
           </button>
         )
       })}
-      <span className={`basis-full text-xs ${okN ? 'text-sub' : 'font-semibold text-amber-700'}`} data-radius-walk>
+      {/* ✏️ 정기 개선 2026-12-31 06:35: 칸 나눔이라 col-span-full 더함 (예전: basis-full만) */}
+      <span className={`col-span-full basis-full text-xs ${okN ? 'text-sub' : 'font-semibold text-amber-700'}`} data-radius-walk>
         {okN ? `${m(n)} · 행사장에서 걸어서 약 ${walkMin(n)}분 거리` : '허용 반경은 50~5000m로 넣어 주세요'}
       </span>
     </div>
@@ -1160,7 +1164,8 @@ export default function JobForm({
         {recent && (
           <RecentChips
             name="place"
-            label="최근 장소"
+            // ✏️ 정기 개선 2026-12-31 06:35: 이 회사에 지난 장소가 없어 내 다른 회사 공고 장소를 보여 줄 때는 '내 다른 회사' (예전: 항상 '최근 장소')
+            label={recent.placesOther ? '내 다른 회사' : '최근 장소'}
             items={recent.places.map((pl) => ({ key: `${pl.name}|${pl.address}`, text: pl.name || pl.address }))}
             onPick={(i) => {
               const pl = recent.places[i]
