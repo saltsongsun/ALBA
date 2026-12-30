@@ -1304,3 +1304,21 @@ html:has([data-bulk-bar] .btn-primary[data-confirm='armed']) :is([id^='app-'], t
 [data-day-bar]:has([data-now-needle][data-near-tick='4']) [data-day-tick='4'] {
   opacity: 0.3;
 }
+
+/* ✏️ 정기 개선 2026-12-31 05:35 — 새로 추가: 회사 설정 관리자 목록에서 내 다른 회사에서도 관리자인 사람의 '빼기'를 한 번 누르면(4초 안에 한 번 더 누르면 뺌)
+   그 줄의 '○○도 관리' 칩에 진한 테두리 + 짧게 흔들림(0.25초) — 버튼 글자 '이 회사만 빼요'와 함께, 그 회사에서는 그대로라는 걸 바로 보이게 · 움직임 줄이기면 테두리만
+   처음 나타날 때의 pop(이미 끝남)을 같이 적어 둬야 4초 뒤 원래대로 돌아갈 때 pop이 다시 재생되지 않음 */
+[data-admin-also] {
+  transition: box-shadow 0.2s ease-out;
+}
+li:has([data-admin-remove='also'] [data-confirm='armed']) [data-admin-also] {
+  box-shadow: 0 0 0 2px var(--color-brand-400);
+  animation:
+    pop 0.25s var(--ease-spring) both,
+    shake 0.25s ease-out 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  li:has([data-admin-remove='also'] [data-confirm='armed']) [data-admin-also] {
+    animation: none;
+  }
+}

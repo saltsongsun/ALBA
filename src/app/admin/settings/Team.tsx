@@ -122,6 +122,32 @@ export default async function Team({ admin }: { admin: AdminUser }) {
       })
     }
   }
+  // ✏️ 정기 개선 2026-12-31 05:35 (새로 추가): 관리자 목록 '○○도 관리' — 이 회사 관리자 중 내가 함께 맡은 다른 회사에서도 관리자인 사람
+  //   다른 회사는 내가 소속된 곳만 (최고 관리자로 둘러보는 회사·지금 회사는 뺌 · 위 '함께한 기록'과 같은 기준) · 이 회사 관리자 id만 물어봄 · 못 읽으면 표시 없음
+  const alsoCos = admin.isSuper ? [] : admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  const alsoAdmin = new Map<string, string[]>()
+  if (alsoCos.length && members.length > 1) {
+    const rows = await db()
+      .from('company_members')
+      .select('user_id, company_id')
+      .in(
+        'company_id',
+        alsoCos.map((c) => c.id),
+      )
+      .in(
+        'user_id',
+        members.map((m) => m.user_id),
+      )
+      .then(
+        (r) => (r.error ? [] : ((r.data ?? []) as { user_id: string; company_id: string }[])),
+        () => [],
+      )
+    for (const m of members) {
+      // 한 번 더 확인: 내가 맡은 다른 회사 · 그 사람 줄만 (회사 목록 순서)
+      const names = alsoCos.filter((c) => rows.some((x) => x.user_id === m.user_id && x.company_id === c.id)).map((c) => c.name)
+      if (names.length && m.user_id !== admin.id) alsoAdmin.set(m.user_id, names)
+    }
+  }
   const ownerNames = members.filter((m) => m.role === 'owner').map((m) => people.get(m.user_id)?.name).filter(Boolean)
   // 대표 관리자 먼저
   const sorted = [...members].sort((a, b) => (a.role === b.role ? 0 : a.role === 'owner' ? -1 : 1))
@@ -364,6 +390,7 @@ export default async function Team({ admin }: { admin: AdminUser }) {
           // ✏️ 정기 개선 2026-12-30 12:35 (새로 추가): 방금(10분 안) 합류한 관리자 — 위 가입 신청에서 '승인'을 누르고 돌아왔을 때 어느 줄이 새로 생겼는지 보이게
           //   '새로' 대신 '✓ 방금 합류' 톡 (0.25초) + 줄 테두리가 한 번 퍼짐 (0.3초 · 움직임 줄이기면 둘 다 없음)
           const just = fresh && now - Date.parse(m.created_at) < 10 * 60_000
+          const also = alsoAdmin.get(m.user_id) // ✏️ 정기 개선 2026-12-31 05:35: 내 다른 회사에서도 관리자인지 (새로 추가)
           return (
             // ✏️ 정기 개선 2026-12-30 12:35: 방금 합류면 둥근 모서리 + data-ring-once (옆 여백은 그대로라 이름 줄이 다른 줄과 맞음 · 예전: 늘 className="flex items-center gap-2 py-2.5")
             <li
@@ -404,10 +431,30 @@ export default async function Team({ admin }: { admin: AdminUser }) {
                     </span>
                   )}
                 </span>
+                {/* ✏️ 정기 개선 2026-12-31 05:35 (새로 추가): 내가 함께 맡은 다른 회사에서도 관리자면 작은 칩 한 줄 — '둘째도 관리' / '내 다른 회사 n곳도 관리'
+                    짧은 이름(법인 표시 뺌) · 전체 이름은 title · 0.25초 톡 · 움직임 줄이기면 없음 · 위 '빼기'를 한 번 누르면 이 칩에 테두리(이 회사에서만 빠진다는 뜻) */}
+                {also && (
+                  <span
+                    className="mt-1 inline-flex max-w-full animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 motion-reduce:animate-none"
+                    title={`내가 함께 맡은 회사에서도 관리자 · ${also.join(' · ')}`}
+                    data-admin-also={also.length}
+                  >
+                    <Icon name="building" className="shrink-0 text-brand-500" />
+                    {also.length === 1 ? (
+                      // 이름과 '도'를 붙여 한 덩어리로 ('둘째도 관리' · 사이 틈 없음 · 길면 끝이 …)
+                      <span className="min-w-0 truncate">
+                        <b className="font-bold">{companyParts(also[0]).core}</b>도 관리
+                      </span>
+                    ) : (
+                      <span className="whitespace-nowrap">내 다른 회사 {also.length}곳도 관리</span>
+                    )}
+                  </span>
+                )}
               </span>
               {owner && !me && (m.role === 'admin' || admin.isSuper) && (
-                <form action={removeTeamAdmin.bind(null, m.user_id)} className="shrink-0">
-                  <ConfirmSubmit className="btn-gray btn-sm" confirmText="뺄까요?">
+                // ✏️ 정기 개선 2026-12-31 05:35: 다른 회사에서도 관리자면 두 번째 누름 글자를 '이 회사만 빼요' (그 회사에서는 그대로 · 빼는 규칙은 같음) — 예전: 늘 confirmText="뺄까요?"
+                <form action={removeTeamAdmin.bind(null, m.user_id)} className="shrink-0" data-admin-remove={also ? 'also' : undefined}>
+                  <ConfirmSubmit className="btn-gray btn-sm" confirmText={also ? '이 회사만 빼요' : '뺄까요?'}>
                     빼기
                   </ConfirmSubmit>
                 </form>
