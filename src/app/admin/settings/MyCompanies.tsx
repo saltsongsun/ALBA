@@ -8,6 +8,7 @@ import CompanyMark, { CompanyLabel, companyParts } from '@/components/CompanyMar
 import { MIN_WAGE_2026 } from '@/lib/pay'
 import { MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 칩 (새 파일)
 import MyCompanySwitch from './MyCompanySwitch'
+import MyCoFix, { MyCoLand, type FixKey } from './MyCoFix' // ✏️ 정기 개선 2026-12-30 17:35: 주황 칩을 누르면 그 회사 설정의 그 칸으로 (새 파일)
 
 /** '설정 보기' 버튼이 회사 id를 실어 보내는 빈 폼 */
 const MY_COS_FORM = 'my-cos-switch'
@@ -64,17 +65,24 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
       <form id={MY_COS_FORM} action={switchCompany} hidden>
         <input type="hidden" name="back" value="/admin/settings" />
       </form>
+      {/* ✏️ 정기 개선 2026-12-30 17:35 — 새로 추가: 다른 회사 칩을 눌러 바꿔 왔으면 바뀐 화면에서 그 칸으로 (화면에 그리는 것 없음) */}
+      <MyCoLand current={cur?.id} />
       <ul className="divide-y divide-line border-t border-line">
         {list.map((c, i) => {
           const filled = filledOf(c)
           const need = needOf(c)
           const low = c.wage != null && c.wage < MIN_WAGE_2026
-          const missing = [
-            c.biz === 'none' && '사업자번호',
-            !c.address && '주소',
-            !c.seal && '직인',
-            !c.contact && '문의 연락처',
-          ].filter(Boolean) as string[]
+          // ✏️ 정기 개선 2026-12-30 17:35: 칩을 누르면 갈 칸 이름도 같이 (예전: 글자만 — [label] 배열)
+          const missing = (
+            [
+              c.biz === 'none' && ['사업자번호', 'business_no'],
+              !c.address && ['주소', 'company_address'],
+              !c.seal && ['직인', 'seal'],
+              !c.contact && ['문의 연락처', 'contact_phone'],
+            ].filter(Boolean) as [string, FixKey][]
+          )
+          // ✏️ 정기 개선 2026-12-30 17:35: 칩 버튼에 같이 넘기는 것 (그 회사 · 지금 회사인지 · 회사 바꾸기 폼)
+          const fix = { id: c.id, short: companyParts(c.name).core.trim(), current: c.current, form: MY_COS_FORM }
           // 막대 4칸: 채움(다 채우면 초록) · 번호 숫자 다름(주황) · 빈 칸(회색)
           const seg = [c.biz === 'bad' ? 'bad' : c.biz === 'ok' ? 'on' : 'off', c.address ? 'on' : 'off', c.seal ? 'on' : 'off', c.contact ? 'on' : 'off']
           const allOk = need === 0
@@ -113,24 +121,32 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
               </div>
               {/* 확인할 것은 주황 · 참고 정보(기본 시급 · 5인 이상)는 회색 — 360px에서 넘치면 다음 줄로 */}
               <div className="flex min-w-0 flex-wrap gap-1 text-[11px] font-semibold" data-my-co-chips>
-                {missing.map((m) => (
-                  <span key={m} className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700" data-my-co-miss={m}>
+                {/* ✏️ 정기 개선 2026-12-30 17:35: 주황 칩 → 누르면 그 칸으로 가는 버튼 (글자·색은 그대로 · 끝에 '›' · 0.15초 눌림)
+                    예전: <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700" data-my-co-miss={m}>{m} 없음</span> (누를 수 없음) */}
+                {missing.map(([m, key]) => (
+                  <MyCoFix key={m} {...fix} field={key} label={m} className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700" data-my-co-miss={m}>
                     {m} 없음
-                  </span>
+                  </MyCoFix>
                 ))}
                 {c.biz === 'bad' && (
-                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700" data-my-co-miss="번호 숫자">
+                  <MyCoFix {...fix} field="business_no" label="사업자등록번호" className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700" data-my-co-miss="번호 숫자">
                     번호 숫자 확인
-                  </span>
+                  </MyCoFix>
                 )}
                 {/* ✏️ 정기 개선 2026-12-30 13:35 — 새로 추가: 주소는 채웠지만 번지·건물 번호가 없으면 주황 칩 (pop 0.25초 · 움직임 줄이기면 없음)
                     '확인할 곳' 수(needOf)·막대 칸은 그대로 — 알려 주기만 */}
+                {/* ✏️ 정기 개선 2026-12-30 17:35: 누르면 회사 주소 칸으로 (예전: <span> — 누를 수 없음 · 글자·색·움직임 그대로) */}
                 {c.address && c.addrNoNum && (
-                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-my-co-addr-nonum>
+                  <MyCoFix {...fix} field="company_address" label="회사 주소" className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-my-co-addr-nonum="">
                     주소 번지 없음
-                  </span>
+                  </MyCoFix>
                 )}
-                {c.wage != null ? (
+                {/* ✏️ 정기 개선 2026-12-30 17:35: 최저보다 낮은 주황 칩만 누르면 기본 시급 칸으로 (회색 참고 칩은 예전 그대로 <span>) */}
+                {c.wage != null && low ? (
+                  <MyCoFix {...fix} field="default_hourly_wage" label="기본 시급" className="rounded-full bg-amber-50 px-1.5 py-0.5 tabular-nums text-amber-700" data-my-co-wage={String(c.wage)}>
+                    시급 {c.wage.toLocaleString('ko-KR')}원 · 최저보다 낮음
+                  </MyCoFix>
+                ) : c.wage != null ? (
                   <span className={`rounded-full px-1.5 py-0.5 tabular-nums ${low ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-sub'}`} data-my-co-wage={c.wage}>
                     시급 {c.wage.toLocaleString('ko-KR')}원{low ? ' · 최저보다 낮음' : ''}
                   </span>
@@ -141,10 +157,11 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
                 )}
                 {/* ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 기본 시급이 2026년 최저는 넘지만 2027년 최저(1/1부터 10,700원)보다 낮으면 주황 칩 하나 더 (pop 0.25초 · 움직임 줄이기면 없음)
                     '확인할 곳' 수(needOf)는 그대로 — 알려 주기만 */}
+                {/* ✏️ 정기 개선 2026-12-30 17:35: 누르면 기본 시급 칸으로 (예전: <span> — 누를 수 없음 · 글자·색·움직임 그대로) */}
                 {c.wage != null && !low && c.wage < MIN_WAGE_2027 && (
-                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-my-co-wage27>
+                  <MyCoFix {...fix} field="default_hourly_wage" label="기본 시급" className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-my-co-wage27="">
                     📅 1/1부터 {MIN_WAGE_2027.toLocaleString('ko-KR')}원보다 낮음
-                  </span>
+                  </MyCoFix>
                 )}
                 {c.fivePlus && (
                   <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-sub" data-my-co-5plus>
