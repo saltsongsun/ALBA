@@ -31,6 +31,7 @@ import Link from 'next/link' // ✏️ SeenLine (정기 개선 2026-11-26 19:35)
 import { onAccountPaste } from './accountPaste'
 import { onPhoneInput, phoneShown } from './phoneTyping'
 import Fold from './Fold'
+import BigSign, { type BigInk } from './BigSign' // ✏️ 정기 개선 2026-12-30 09:35: 서명란 '크게 쓰기' (새로 추가)
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
 import type { BreakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
 
@@ -1476,6 +1477,25 @@ export function SignaturePad({
   // 쓴 글씨가 0.2초에 흐려지며 지워짐 (흰 막이 덮임 · 움직임 줄이기면 바로)
   const [wiping, setWiping] = useState(false)
   const wipeTimer = useRef(0)
+  // ✏️ 정기 개선 2026-12-30 09:35 (새로 추가): '크게 쓰기' — 넓은 칸에 쓴 서명을 이 서명란에 옮김 + 옮긴 뒤 '✓ 옮겼어요' 줄(4초)·초록 테두리(0.9초)
+  const [big, setBig] = useState(false)
+  const bigBtn = useRef<HTMLButtonElement>(null)
+  const [moved, setMoved] = useState(0)
+  const [landed, setLanded] = useState(false)
+  // 버튼 자리: 서명 칸 제목 줄 오른쪽 ([data-sign-big-slot]) — 없으면 아래 버튼 줄 (undefined = 아직 찾는 중)
+  const [bigSlot, setBigSlot] = useState<HTMLElement | null | undefined>(undefined)
+  useEffect(() => {
+    setBigSlot(padRef.current?.closest('form')?.querySelector<HTMLElement>('[data-sign-big-slot]') ?? null)
+  }, [])
+  useEffect(() => {
+    if (!moved) return
+    const a = window.setTimeout(() => setLanded(false), 900)
+    const b = window.setTimeout(() => setMoved(0), 4000)
+    return () => {
+      window.clearTimeout(a)
+      window.clearTimeout(b)
+    }
+  }, [moved])
   // 흐려지는 중(0.2초)에 다시 쓰거나 되돌리면: 남은 지우기를 바로 끝내거나 취소 (새 글씨·되돌린 서명이 지워지지 않게)
   const stopWipe = (finish: boolean) => {
     if (!wipeTimer.current) return
@@ -1570,6 +1590,31 @@ export function SignaturePad({
     return { x: e.clientX - r.left, y: e.clientY - r.top }
   }
 
+  // ✏️ 정기 개선 2026-12-30 09:35 (새로 추가): 크게 쓴 서명에서 글씨 있는 자리만 잘라 이 칸 가운데에 맞춰 넣고, 그 그림을 제출 값으로 (그 밖의 흐름은 직접 그린 것과 같음)
+  const fromBig = (b: BigInk) => {
+    const c = canvasRef.current
+    if (!c) return
+    stopWipe(true)
+    dropUndo()
+    const r = c.getBoundingClientRect()
+    const ctx = c.getContext('2d')!
+    ctx.clearRect(0, 0, r.width, r.height)
+    const pad = 10
+    const k = Math.min((r.width - pad * 2) / b.box.w, (r.height - pad * 2) / b.box.h, 1)
+    const w = b.box.w * k
+    const h = b.box.h * k
+    ctx.drawImage(b.canvas, b.box.x * b.ratio, b.box.y * b.ratio, b.box.w * b.ratio, b.box.h * b.ratio, (r.width - w) / 2, (r.height - h) / 2, w, h)
+    ink.current = Math.max(MIN_INK, b.ink * k)
+    setShort(false)
+    setEmpty(false)
+    exportImage()
+    onDrawn?.()
+    setBig(false)
+    setMoved(Date.now())
+    setLanded(true)
+    bigBtn.current?.focus()
+  }
+
   const exportImage = () => {
     const c = canvasRef.current!
     const out = document.createElement('canvas')
@@ -1585,9 +1630,11 @@ export function SignaturePad({
       <div className="relative">
         <canvas
           ref={canvasRef}
+          // ✏️ 정기 개선 2026-12-30 09:35: 크게 쓴 서명을 옮긴 직후 0.9초는 초록 테두리 (landed) — 그 밖에는 예전 그대로
           className={`h-44 w-full touch-none rounded-xl border-2 bg-white transition-colors duration-200 ${
-            active ? 'border-solid border-brand-400' : `border-dashed ${invalid && empty ? 'border-rose-400' : short && empty ? 'border-amber-400' : 'border-line'}`
+            landed ? 'border-solid border-emerald-400 ring-4 ring-emerald-100' : active ? 'border-solid border-brand-400' : `border-dashed ${invalid && empty ? 'border-rose-400' : short && empty ? 'border-amber-400' : 'border-line'}`
           }`}
+          data-sign-landed={landed ? '' : undefined}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             // ✏️ 정기 개선 2026-12-06 11:35: 새로 쓰기 시작하면 '되돌리기'는 사라짐 (새 글씨를 덮어쓰지 않게)
@@ -1651,6 +1698,12 @@ export function SignaturePad({
             조금 더 길게 이름을 써 주세요
           </p>
         )}
+        {/* ✏️ 정기 개선 2026-12-30 09:35 (새로 추가): 크게 쓴 서명을 옮긴 뒤 4초 동안 한 줄 (0.25초 톡 · 움직임 줄이기면 바로) */}
+        {moved > 0 && !empty && !undoKey && (
+          <p key={moved} className="mr-auto animate-pop text-sm font-semibold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none" role="status" data-sign-moved>
+            ✓ 크게 쓴 서명을 옮겼어요
+          </p>
+        )}
         {/* ✏️ 정기 개선 2026-12-06 11:35: 지운 뒤 6초 동안 '되돌리기' (아래 막대가 줄어듦 · 움직임 줄이기면 막대 없음) — 그동안 '같은 서명 쓰기'는 잠깐 숨김 */}
         {undoKey ? (
           <button
@@ -1676,6 +1729,16 @@ export function SignaturePad({
             </button>
           )
         )}
+        {/* ✏️ 정기 개선 2026-12-30 09:35 (새로 추가): 서명란이 작아 쓰기 힘들 때 — 화면 아래에서 넓은 칸이 올라옴.
+            버튼은 제목 줄 오른쪽 자리에 놓음 (아래 줄은 예전 그대로 — 360px에서 안내 글·버튼이 두 줄로 밀리지 않게) · 자리가 없으면 여기에 */}
+        {(() => {
+          const btn = (
+            <button ref={bigBtn} type="button" className="btn-soft btn-sm" onClick={() => setBig(true)} aria-haspopup="dialog" data-sign-big-open>
+              크게 쓰기
+            </button>
+          )
+          return bigSlot ? createPortal(btn, bigSlot) : bigSlot === null ? btn : null
+        })()}
         <button
           type="button"
           className="btn-gray btn-sm"
@@ -1704,6 +1767,17 @@ export function SignaturePad({
         </button>
       </div>
       <input ref={inputRef} type="hidden" name={name} />
+      {/* ✏️ 정기 개선 2026-12-30 09:35 (새로 추가): '크게 쓰기' 넓은 칸 (body에 붙음) — 닫으면 '크게 쓰기' 버튼으로 포커스 */}
+      {big && (
+        <BigSign
+          minInk={MIN_INK}
+          onClose={() => {
+            setBig(false)
+            bigBtn.current?.focus()
+          }}
+          onDone={fromBig}
+        />
+      )}
     </div>
   )
 }
@@ -1819,7 +1893,11 @@ export function SignForm({ docId, title, userId }: { docId: string; title: strin
       noValidate
       className="card no-print scroll-mt-20 space-y-4"
     >
-      <h2 className="font-bold">근로자 서명</h2>
+      {/* ✏️ 정기 개선 2026-12-30 09:35: 제목 줄 오른쪽에 '크게 쓰기' 버튼 자리 (SignaturePad가 놓음 · 줄 높이는 그대로) — 예전: 제목(h2) 한 줄만 */}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-bold">근로자 서명</h2>
+        <span className="-my-1 inline-flex" data-sign-big-slot />
+      </div>
       <SignaturePad
         name="signature"
         reuse={saved}
