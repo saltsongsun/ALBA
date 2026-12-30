@@ -223,12 +223,13 @@ function DayBar({ start, end, from, to }: { start: string; end: string; from?: s
       </span>
       {from && to && <NowNeedle from={from} to={to} />}
       </span>
+      {/* ✏️ 정기 개선 2026-12-31 00:35: 시각 글자마다 data-day-tick 번호 + 0.2초 흐려짐 전환 더함 ('지금' 바늘과 겹치는 글자만 흐리게 — globals.css · 글자·줄 모양은 그대로) */}
       <span className="mt-0.5 flex justify-between text-[10px] leading-none text-mute tabular-nums" aria-hidden>
-        <span>0시</span>
-        <span>6시</span>
-        <span>12시</span>
-        <span>18시</span>
-        <span>24시</span>
+        {['0시', '6시', '12시', '18시', '24시'].map((t, i) => (
+          <span key={t} className="transition-opacity duration-200 motion-reduce:transition-none" data-day-tick={i}>
+            {t}
+          </span>
+        ))}
       </span>
       {nightMin > 0 && (
         <span className="mt-1 block text-xs font-semibold break-keep text-sub" data-day-night>

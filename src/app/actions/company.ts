@@ -15,6 +15,7 @@ import { adminCompanies, COMPANY_COOKIE, createSession, getUser, requireAdmin, r
 import { isBizNo, isPin, isUuid, line, normalizePhone, optLine, optStr, str, weakPin } from '@/lib/validate'
 import { bizNoFmt } from '@/lib/members'
 import { bizNoOwners } from '@/lib/bizNo'
+import { workerInCompany } from '@/lib/company' // ✏️ 정기 개선 2026-12-31 00:35: 위 OPEN_WORKER 확인 (새로 더함)
 import { roJosa } from '@/lib/format'
 import { sendAdminPush, sendPush, superAdminIds } from '@/lib/push'
 import { caughtByHoneypot, ipKey, overLimit } from '@/lib/ratelimit'
@@ -65,6 +66,8 @@ const OPEN_ROW: [RegExp, string][] = [
   [new RegExp(`^/admin/vendors/(${ID})$`), 'vendors'],
   [new RegExp(`^/admin/docs/(${ID})$`), 'doc_templates'],
 ]
+// ✏️ 정기 개선 2026-12-31 00:35: 근무자 정보 — 그 회사에 지원했거나 소속된 사람일 때만 (근무자 정보 화면의 '이 회사 사람' 기준 workerInCompany 그대로 · 새로 더함)
+const OPEN_WORKER = new RegExp(`^/admin/workers/(${ID})$`)
 async function openTarget(path: string, companyId: string): Promise<string | null> {
   const jobId = OPEN_JOB.exec(path)?.[1] ?? OPEN_JOB_TOOL.exec(path)?.[1]
   if (jobId) {
@@ -90,6 +93,9 @@ async function openTarget(path: string, companyId: string): Promise<string | nul
     const { count } = await db().from('messages').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('thread_user_id', userId)
     return count ? path : null
   }
+  // ✏️ 정기 개선 2026-12-31 00:35: 근무자 정보 '내 다른 회사' 줄에서 그 회사로 바꾸며 같은 사람 화면으로 (아니면 위처럼 null → 근무자 목록 · 새로 더함)
+  const workerId = OPEN_WORKER.exec(path)?.[1]
+  if (workerId) return (await workerInCompany(companyId, workerId)) ? path : null
   return null
 }
 

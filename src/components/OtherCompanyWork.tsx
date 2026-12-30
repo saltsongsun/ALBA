@@ -8,8 +8,11 @@
  * - 펼친 목록은 사진 아래 카드 전체 너비 (OtherCompanyWorkList)
  * - 펼칠 때 0.2초 아래로 · 화살표 0.2초 돌기 · 움직임 줄이기면 없음
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react' // ✏️ 정기 개선 2026-12-31 00:35: useRef 더함 (예전: useEffect, useSyncExternalStore)
+import { useFormStatus } from 'react-dom' // ✏️ 정기 개선 2026-12-31 00:35: 줄 누른 뒤 바꾸는 중 표시 (새로 더함)
+import { switchCompany } from '@/app/actions/company' // ✏️ 정기 개선 2026-12-31 00:35: 줄 누르면 그 회사로 (서버가 내가 맡은 회사인지·그 회사 근무자인지 다시 확인 · 새로 더함)
 import { companyParts } from './CompanyMark'
+import { roJosa } from '@/lib/format' // ✏️ 정기 개선 2026-12-31 00:35: '○○로/으로' (새로 더함)
 
 export type OtherWork = { id: string; name: string; days: number; last: string }
 
@@ -75,8 +78,52 @@ export default function OtherCompanyWork({ rows }: { rows: OtherWork[] }) {
   )
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-31 00:35 (새로 더함): 줄을 누르면 그 회사로 바꾸고 같은 사람의 근무자 정보로 — 그 회사 기록(근무·서류·정산)을 바로 보게
+ * - 원래 있던 회사 이름·'근무 n일 · 마지막 M/D' 글자와 줄 모양은 그대로 · 줄 위에 투명한 누르는 칸 + 오른쪽 끝 '›'만 더함
+ * - 회사 바꾸기는 위 회사 고르기와 같은 switchCompany (서버가 내가 맡은 회사인지 다시 확인 · 그 회사에 지원·소속된 사람일 때만 이 사람 화면 · 아니면 그 회사 근무자 목록)
+ * - 저장하지 않은 내용이 있으면 회사 고르기처럼 한 번 멈추고 알림 → 4초 안에 다시 누르면 바꿈
+ * - 누를 때 0.15초 옅은 파란 바탕 · 바꾸는 중엔 '›' 대신 도는 표시 (움직임 줄이기면 색만 바로 · 돌지 않음)
+ */
+function RowGo({ name }: { name: string }) {
+  const { pending } = useFormStatus()
+  const armedUntil = useRef(0)
+  const short = companyParts(name).core
+  const label = `${short}${roJosa(short)} 바꿔서 이 사람 보기`
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      aria-busy={pending}
+      aria-label={label}
+      title={label}
+      data-track="다른 회사에서 근무자 보기"
+      onClick={(e) => {
+        if (document.documentElement.dataset.unsavedForm === '1' && Date.now() > armedUntil.current) {
+          e.preventDefault()
+          armedUntil.current = Date.now() + 4000
+          window.dispatchEvent(new Event('unsaved:switch'))
+        }
+      }}
+      className="absolute -inset-x-1.5 -top-0.5 bottom-0 flex items-center justify-end rounded-md pr-1 text-mute transition-colors duration-150 hover:bg-brand-500/5 hover:text-brand-600 active:bg-brand-500/10 disabled:bg-brand-500/10 disabled:text-brand-600 motion-reduce:transition-none"
+      data-worker-other-go
+    >
+      {pending ? (
+        <svg aria-hidden viewBox="0 0 20 20" className="size-3.5 animate-spin motion-reduce:animate-none" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round">
+          <path d="M10 3a7 7 0 1 1-7 7" />
+        </svg>
+      ) : (
+        <svg aria-hidden viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
+          <path d="m8 5 5 5-5 5" />
+        </svg>
+      )}
+    </button>
+  )
+}
+
 /** 펼친 목록: 카드 전체 너비 (사진 아래) · 회사 · 근무 n일 · 마지막 M/D */
-export function OtherCompanyWorkList({ rows }: { rows: OtherWork[] }) {
+// ✏️ 정기 개선 2026-12-31 00:35: workerId 더함 (주면 줄마다 '그 회사에서 이 사람 보기' · 예전: rows만)
+export function OtherCompanyWorkList({ rows, workerId }: { rows: OtherWork[]; workerId?: string }) {
   const open = useOpen()
   if (!open || !rows.length) return null
   return (
@@ -89,7 +136,8 @@ export function OtherCompanyWorkList({ rows }: { rows: OtherWork[] }) {
           예전: <ul className="space-y-1"> · <li className="flex items-baseline gap-2 text-sm"> (막대 없음 · 글자·순서는 그대로) */}
       <ul className="space-y-1.5">
         {rows.map((r, i) => (
-          <li key={r.id} className="relative flex items-baseline gap-2 pb-1 text-sm" data-worker-other-row>
+          // ✏️ 정기 개선 2026-12-31 00:35: workerId 있을 때 오른쪽 '›' 자리만큼 pr-5 (예전: pr 없음 · 나머지 그대로)
+          <li key={r.id} className={`relative flex items-baseline gap-2 pb-1 text-sm ${workerId ? 'pr-5' : ''}`} data-worker-other-row>
             <b className="min-w-0 flex-1 truncate font-semibold">{r.name}</b>
             <span className="shrink-0 whitespace-nowrap text-sub tabular-nums">
               근무 <b className="font-semibold text-emerald-700">{r.days}일</b> · 마지막 {md(r.last)}
@@ -101,6 +149,15 @@ export function OtherCompanyWorkList({ rows }: { rows: OtherWork[] }) {
               style={{ width: `${Math.max(6, Math.round((r.days / Math.max(...rows.map((x) => x.days), 1)) * 100))}%`, animationDelay: `${i * 40}ms` }}
               data-worker-other-bar
             />
+            {/* ✏️ 정기 개선 2026-12-31 00:35: 줄 전체를 누르면 그 회사로 바꾸고 이 사람 화면으로 (위 RowGo · 새로 더함) */}
+            {workerId && (
+              <form action={switchCompany} className="contents">
+                <input type="hidden" name="company" value={r.id} />
+                <input type="hidden" name="open" value={`/admin/workers/${workerId}`} />
+                <input type="hidden" name="back" value={`/admin/workers/${workerId}`} />
+                <RowGo name={r.name} />
+              </form>
+            )}
           </li>
         ))}
       </ul>

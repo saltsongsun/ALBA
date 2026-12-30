@@ -445,7 +445,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
             )}
           </Head>
           {/* ✏️ 정기 개선 2026-12-06 11:35: 위 '내 다른 회사' 칩을 누르면 펼쳐지는 회사별 목록 (카드 전체 너비 · 예전: 없음) */}
-          <OtherCompanyWorkList rows={otherWork} />
+          {/* ✏️ 정기 개선 2026-12-31 00:35: workerId 더함 — 줄을 누르면 그 회사로 바꾸고 이 사람 화면으로 (예전: rows만) */}
+          <OtherCompanyWorkList rows={otherWork} workerId={u.id} />
           {/* ✏️ 정기 개선 2026-12-30 01:35: 내 다른 회사에서 확정된 앞으로 14일 근무 (회사 · 날짜 · 시간 · 이 회사 근무와 겹침/같은 날) — 예전: 없음 */}
           <OtherCompanyNext rows={otherNext} today={today} />
           {/* ✏️ 오늘 근무 한 줄: 전화 받고 '지금 어디예요?' 할 때 바로 · 누르면 그 공고 출퇴근 탭 — 정기 개선 2026-11-26 17:35 */}

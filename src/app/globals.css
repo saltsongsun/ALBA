@@ -1294,3 +1294,13 @@ html:has([data-bulk-bar] .btn-primary[data-confirm='armed']) :is([id^='app-'], t
     animation: none;
   }
 }
+
+/* ✏️ 정기 개선 2026-12-31 00:35 — 새로 추가: 공고 화면 '하루 시간 띠'에서 '지금' 바늘(NowNeedle)과 겹치는 아래 시각 글자만 흐리게
+   (바늘이 data-near-tick에 겹치는 글자 번호를 붙임 · 글자는 그대로 · 0.2초 전환은 글자 쪽 class, 움직임 줄이기면 바로) */
+[data-day-bar]:has([data-now-needle][data-near-tick='0']) [data-day-tick='0'],
+[data-day-bar]:has([data-now-needle][data-near-tick='1']) [data-day-tick='1'],
+[data-day-bar]:has([data-now-needle][data-near-tick='2']) [data-day-tick='2'],
+[data-day-bar]:has([data-now-needle][data-near-tick='3']) [data-day-tick='3'],
+[data-day-bar]:has([data-now-needle][data-near-tick='4']) [data-day-tick='4'] {
+  opacity: 0.3;
+}
