@@ -683,7 +683,8 @@ export function SettingsForm({
   return (
     <form id="settings-form" action={action} onReset={keepInputs} className="space-y-5">
       {/* 고친 뒤 맨 아래 '설정 저장'을 잊고 나가지 않게: 아래 탭 위에 저장 바 */}
-      <UnsavedBar formId="settings-form" state={state} />
+      {/* ✏️ 정기 개선 2026-12-31 03:35: company — 여러 회사를 맡았을 때만 저장 바·'저장했어요'에 지금 고치는 회사 + 둘째 줄 '바뀐 칸 n개 ›' (예전: company 없이) */}
+      <UnsavedBar formId="settings-form" state={state} company={company} />
       {/* 계약서에 들어가는 정보 4가지: 쓰는 대로 ✓, 누르면 그 칸으로 */}
       {/* ✏️ 정기 개선 2026-12-06 23:35: bizBad 추가 — 저장된 사업자등록번호의 숫자가 맞지 않으면 처음부터 그 항목만 '숫자 확인' (예전: initial만) */}
       <SetupChecklist
