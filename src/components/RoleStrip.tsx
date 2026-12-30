@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { addRole } from '@/app/actions/roles'
 import { SubmitButton } from '@/components/ui'
 import { DayTimesMark } from '@/components/DayTimesNote' // ✏️ 정기 개선 2026-12-27 00:35: 날짜마다 시간이 다른 역할 표시 (새로 추가)
+import RoleWage27 from '@/components/RoleWage27' // ✏️ 정기 개선 2026-12-30 21:35: 2027년 최저임금 미리 알림 (새 파일)
 import { roleOf, ROLE_MAX, ROLE_SUGGEST } from '@/lib/roles'
 import { hhmm } from '@/lib/time'
 import { won } from '@/lib/format'
@@ -131,6 +132,28 @@ export default function RoleStrip({ job, roles, counts, canAdd }: { job: Job; ro
                 <input name="role_headcount" type="number" inputMode="numeric" min={1} max={999} className="input" required defaultValue={job.headcount} />
               </label>
             </div>
+            {/* ✏️ 정기 개선 2026-12-30 21:35: 2027년 근무일이 있으면 적은 시급·일급을 바로 확인 + '…원으로 맞추기' (새로 추가 · 서버 확인·저장 규칙은 그대로) */}
+            <RoleWage27
+              rule={{
+                pay_type: job.pay_type,
+                hourly_wage: job.hourly_wage,
+                daily_wage: job.daily_wage,
+                break_mode: job.break_mode,
+                break_minutes: job.break_minutes,
+                round_unit: job.round_unit,
+                early_clamp: job.early_clamp,
+                start_time: job.start_time,
+                end_time: job.end_time,
+                day_times: job.day_times ?? null,
+                premium_enabled: job.premium_enabled,
+                allowance: job.allowance,
+                tax_type: job.tax_type,
+                employment_insurance: job.employment_insurance,
+                conditions: job.conditions ?? null,
+                start_date: job.start_date,
+                end_date: job.end_date,
+              }}
+            />
             <p className="text-xs text-mute sm:col-span-2">
               지금: {hhmm(job.start_time)}~{hhmm(job.end_time)} · {payOf(job)} · {job.headcount}명 · 장소·서류·안내는 그대로 복사돼요
             </p>

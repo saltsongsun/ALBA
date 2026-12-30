@@ -318,6 +318,75 @@ function Wage27Line({ low, daily, onFix }: { low: { name: string; to: number; la
   return null
 }
 
+// ✏️ 정기 개선 2026-12-30 21:35 — 새 부품: 저장이 '2027년 최저임금'으로 막혔을 때 오류 상자 바로 아래에서 고치기
+//   · 오류 글이 '2027년 근무일이 있어요'로 시작하고 지금 값도 낮을 때만: '시급 10,700원으로 맞추기' (기존 put — 값만 넣고 칸 초록 테두리)
+//     + '급여 칸 보기 ›' (#wage-2027 — 접힌 급여 칸을 열고 그 줄로 · 기존 HashFocus · 이미 #wage-2027이면 한 번 지웠다 다시 넣어 또 움직임)
+//   · 맞춘 뒤: '✓ … 맞췄어요 · 다시 저장해 주세요' (pop 0.25초) · 다시 저장해 결과가 바뀌면 처음 상태로
+//   · 나올 때 pop 0.2초 · 움직임 줄이기면 움직임 없이 · 서버 확인·저장 규칙은 그대로 (오류 글·저장 버튼도 그대로)
+function SaveFix27({
+  state,
+  low,
+  onFix,
+}: {
+  state: { error?: string } | null | undefined
+  low: { name: string; to: number; label: string } | null
+  onFix: (name: string, to: number) => void
+}) {
+  const [fixed, setFixed] = useState<string | null>(null)
+  useEffect(() => {
+    setFixed(null)
+  }, [state])
+  if (!state?.error?.startsWith('2027년 근무일이 있어요')) return null
+  if (fixed)
+    return (
+      <p className="mt-1.5 rounded-2xl bg-white/95 p-1.5 shadow-sm ring-1 ring-black/[0.04] backdrop-blur-sm" data-save-fix27="ok">
+        <span role="status" className="inline-flex rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm ring-1 ring-emerald-200 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">
+          ✓ {fixed}으로 맞췄어요 · 다시 저장해 주세요
+        </span>
+      </p>
+    )
+  if (!low) return null
+  return (
+    <div data-save-fix27 className="mt-1.5 flex flex-wrap items-center gap-2 rounded-2xl bg-white/95 p-1.5 shadow-sm ring-1 ring-black/[0.04] backdrop-blur-sm animate-[pop_0.2s_var(--ease-spring)_both] motion-reduce:animate-none">
+      <button
+        type="button"
+        data-save-fix27-btn
+        onClick={() => {
+          onFix(low.name, low.to)
+          setFixed(low.label)
+        }}
+        className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-rose-700 shadow-sm ring-1 ring-rose-300 transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+      >
+        {low.label}으로 맞추기
+      </button>
+      <a
+        href="#wage-2027"
+        data-save-fix27-go
+        onClick={(e) => {
+          // 접힌 급여 칸은 먼저 펼치고, 펼쳐지는 0.28초(globals.css details-content)가 끝난 뒤 주소를 바꿔 내려감
+          // (펼치는 중에 바로 주소를 바꾸면 브라우저가 칸만 열고 화면은 안 내려감) · 이미 주소 끝이 #wage-2027이면 한 번 지우고 다시 넣어 같은 움직임(테두리)
+          e.preventDefault()
+          let opened = false
+          for (let up = document.getElementById('wage-2027')?.parentElement; up; up = up.parentElement)
+            if (up instanceof HTMLDetailsElement && !up.open) {
+              up.open = true
+              opened = true
+            }
+          const go = () => {
+            if (location.hash === '#wage-2027') history.replaceState(history.state, '', location.pathname + location.search)
+            location.hash = 'wage-2027'
+          }
+          if (opened) setTimeout(go, 320)
+          else go()
+        }}
+        className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-rose-700 shadow-sm ring-1 ring-rose-200 transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+      >
+        급여 칸 보기 ›
+      </a>
+    </div>
+  )
+}
+
 // ✏️ 정기 개선 2026-12-09 14:35: warn — 노란 한 줄 (서식에 꼭 넣을 칸이 빠졌을 때) · 예전: warn 없음
 function Check({ name, value, label, defaultChecked, hint, warn }: { name: string; value?: string; label: string; defaultChecked?: boolean; hint?: string; warn?: string }) {
   return (
@@ -1637,6 +1706,8 @@ export default function JobForm({
         {/* ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 저장 전에 '바뀐 것 n개 · n명에게 알려요' 한 줄 (누르면 미리 보기 칸으로) */}
         {job && <ChangePill n={changes.length} state={sendSt} to={approved + applied} targetId="change-preview" />}
         <FormMessage state={state} />
+        {/* ✏️ 정기 개선 2026-12-30 21:35: 2027년 최저임금으로 저장이 막혔으면 오류 바로 아래 '…으로 맞추기 · 급여 칸 보기 ›' (새로 추가 · 오류 글·버튼은 그대로) */}
+        <SaveFix27 state={state} low={low27} onFix={(name, to) => put({ [name]: String(to) })} />
         <SubmitButton className="btn-primary mt-2 w-full py-3.5 text-base shadow-lg" pendingText="저장 중…" track={job ? '공고 저장' : '공고 등록'}>
           {job ? (
             '공고 저장'
