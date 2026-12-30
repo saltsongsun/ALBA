@@ -78,6 +78,7 @@ import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-
 import { liveElseOf } from '@/lib/liveElse' // ✏️ 정기 개선 2026-12-24 08:35: 미출근 전화 칩 '다른 곳 근무 중' — 새로 추가
 import { allByIds } from '@/lib/db' // ✏️ 정기 개선 2026-12-30 00:35: 확정 대기 카드 '내 다른 회사에서 일한 날' 조회 (새로 추가)
 import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-30 00:35: 지원자 탭과 같은 배지 (새로 추가)
+import { sibAdminsToInvite } from '@/lib/sib-admins' // ✏️ 정기 개선 2026-12-31 08:35: 시작하기 '내 다른 회사 관리자 n명 · 문자로 초대' (새로 추가)
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -1065,7 +1066,11 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             () => null,
           )
       : null
+  // ✏️ 정기 개선 2026-12-31 08:35 (새로 추가): '함께 일할 관리자 초대'가 남은 새 회사 — 내가 함께 맡은 다른 회사 관리자 중 이 회사엔 아직 없는 사람 (이름·수만)
+  //   회사 설정 '내 다른 회사 관리자 · 문자로 초대'와 같은 기준 (대표만 · 최고 관리자 제외 · 내 소속 회사만 · 번호 없는 사람 제외) · 관리자가 나 혼자일 때만 읽음 · 못 읽으면 안 보임
+  const startTeamP = isOwner && !admin.isSuper && memberCount <= 1 && importFrom.length > 0 ? sibAdminsToInvite(admin).catch(() => null) : Promise.resolve(null)
   const [reviews, otherTodo, myShift, joined, workedUnsignedAll] = await Promise.all([reviewsP, othersP, myShiftP, joinedP, workedUnsignedP])
+  const startTeam = await startTeamP // ✏️ 정기 개선 2026-12-31 08:35 (새로 추가): 위 조회는 함께 돌고 여기서 받음
   // 새로 합류한 다른 회사는 할 일이 없어도 '다른 회사' 줄에 (누르면 그 회사로) — 정기 개선 2026-11-22 20:35
   const otherUnread = [
     ...otherTodo.map((c) => ({ ...c, joined: joined.includes(c.id) })),
@@ -2592,6 +2597,33 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     </span>
                   </Link>
                 )}
+                {/* ✏️ 정기 개선 2026-12-31 08:35 (새로 추가): '함께 일할 관리자 초대' 바로 아래 — 내 다른 회사 관리자 중 이 회사엔 아직 없는 사람이 있으면 한 줄
+                    누르면 회사 설정 '내 다른 회사 관리자 · 문자로 초대' 칸으로 내려가 테두리가 한 번 퍼짐 · 이름·수만 (번호는 안 보임)
+                    대표만 · 최고 관리자로 둘러본 회사는 없음 · 내 소속 회사만 · 360px에서 두 덩어리로 줄바꿈 · 0.25초 올라옴 (움직임 줄이기면 바로) */}
+                {st.key === 'team' && !st.done && startTeam && (
+                  <Link
+                    href="/admin/settings#sib-invite"
+                    className="mb-2 flex animate-[rise_0.25s_var(--ease-spring)_both] items-center gap-3 rounded-xl bg-white px-3 py-2.5 ring-1 ring-brand-100 transition active:scale-[0.99] motion-reduce:animate-none"
+                    data-start-team={startTeam.n}
+                  >
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-bold text-brand-700">
+                      {startTeam.names[0].slice(0, 1)}
+                    </span>
+                    <span className="min-w-0 flex-1 leading-snug">
+                      <b className="block text-sm">내 다른 회사 관리자 {startTeam.n}명</b>
+                      <span className="block text-xs break-keep text-sub" data-start-team-names>
+                        <span className="inline-block">
+                          {startTeam.names[0]}
+                          {startTeam.n > 1 ? ` 외 ${startTeam.n - 1}명` : ''}
+                        </span>{' '}
+                        <span className="inline-block">· 문자로 바로 초대해요</span>
+                      </span>
+                    </span>
+                    <span aria-hidden className="shrink-0 font-bold text-brand-600">
+                      ›
+                    </span>
+                  </Link>
+                )}
               </li>
               )
             })}
@@ -3008,7 +3040,22 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
 
       <section>
         <h2 className="section-title">진행·예정 공고</h2>
-        {activeJobs.length === 0 && (
+        {/* ✏️ 정기 개선 2026-12-31 08:35: 새 회사(공고를 한 번도 안 올림)이고 위 '해피워크 시작하기'가 떠 있으면 — 같은 말(시간·시급·장소만 넣으면…)과 큰 📋 칸을 반복하지 않고 한 줄로
+            '진행 중인 공고가 없어요' + '+ 새 공고' 버튼 하나 (같은 /admin/jobs/new) · 0.2초 페이드(pt-fade) (움직임 줄이기면 바로) · 다른 때는 아래 예전 칸 그대로
+            (예전: 항상 <Empty icon="📋" title="진행 중인 공고가 없어요">…<Link …>+ 새 공고 등록</Link></Empty>) */}
+        {activeJobs.length === 0 && fresh && showStart && (
+          <div
+            className="card flex animate-[pt-fade_0.2s_ease-out_both] items-center justify-between gap-3 py-3 motion-reduce:animate-none"
+            data-dash-jobs-empty
+            data-dash-jobs-empty-compact
+          >
+            <p className="min-w-0 text-sm text-sub">진행 중인 공고가 없어요</p>
+            <Link href="/admin/jobs/new" className="btn-gray btn-sm shrink-0">
+              + 새 공고
+            </Link>
+          </div>
+        )}
+        {activeJobs.length === 0 && !(fresh && showStart) && (
           <div data-dash-jobs-empty>
             <Empty icon="📋" title="진행 중인 공고가 없어요">
               <p>시간·시급·장소만 넣으면 바로 모집을 시작해요.</p>

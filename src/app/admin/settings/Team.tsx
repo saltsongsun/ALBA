@@ -10,6 +10,7 @@ import { fmtDate, kstDate, kstTime, waitedText } from '@/lib/time'
 import SibInvite, { type SibAdmin } from './SibInvite' // ✏️ 정기 개선 2026-12-25 10:35: 새로 추가
 import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-30 12:35: 가입 신청 줄 '다른 회사 ○○ n일' (새로 추가)
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-30 12:35: 가입 신청 줄 짧은 회사 이름 (새로 추가)
+import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-31 08:35: 앱 안에서 #sib-invite로 넘어와도 테두리 (기존 부품 · 새로 추가)
 
 type Person = { id: string; name: string; phone: string }
 
@@ -363,8 +364,17 @@ export default async function Team({ admin }: { admin: AdminUser }) {
       )}
 
       {/* ✏️ 정기 개선 2026-12-25 10:35 (새로 추가): 내 다른 회사 관리자 중 이 회사엔 아직 없는 사람 → '문자로 초대' (초대 코드 글 + 합류 주소) */}
+      {/* ✏️ 정기 개선 2026-12-31 08:35: id="sib-invite" · scroll-mt-20 · data-target-land · data-[hash-focus] 테두리 추가 — 관리자 홈 '시작하기'의 '내 다른 회사 관리자 n명 · 문자로 초대 ›'에서 오면 이 칸으로 내려와 테두리가 한 번 퍼짐 (0.3초 · 움직임 줄이기면 없음)
+          앱 안 이동(주소 #만 바뀜)은 :target이 안 바뀌어서 HashFocus가 표시(data-hash-focus)를 붙여 같은 테두리 · 주소로 바로 열면 :target(data-target-land)
+          (예전: <div className="space-y-1 rounded-2xl p-4 ring-1 ring-line" data-sib-invites=…>) */}
+      {code && sibAll.length > 0 && <HashFocus prefix="sib-invite" />}
       {code && sibAll.length > 0 && (
-        <div className="space-y-1 rounded-2xl p-4 ring-1 ring-line" data-sib-invites={sibAll.length}>
+        <div
+          id="sib-invite"
+          className="scroll-mt-20 space-y-1 rounded-2xl p-4 ring-1 ring-line data-[hash-focus]:animate-[flash-ring_0.3s_ease-out_0.3s_1] motion-reduce:data-[hash-focus]:animate-none"
+          data-sib-invites={sibAll.length}
+          data-target-land
+        >
           <div className="flex items-center justify-between gap-2">
             <p className="truncate text-sm font-semibold text-sub">내 다른 회사 관리자</p>
             <span className="shrink-0 text-xs text-mute tabular-nums">{sibAll.length}명</span>
