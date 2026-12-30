@@ -1355,6 +1355,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               const clash = w.length > 0 && clashDays.has(d)
               // ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 아파서·다쳐서·사정으로 빠진 날 (그날 근무·대기 없음) → 하늘색 칸 + 점 자리에 '쉼'
               const rest = weekRest[i]
+              // ✏️ 정기 개선 2026-12-30 22:35 — 새로 추가: 오늘 칸에 지금 근무 중인 근무(오늘 시작을 누르고 아직 종료 전)가 있으면 점 자리 첫 점을 초록 + 퍼지는 링으로 (움직임 줄이기면 링 없음)
+              const liveCell = i === 0 && !!openAtt && openAtt.work_date === today && w.some((x) => x.job_id === openAtt.job_id)
               // ✏️ 정기 개선 2026-12-14 01:35: rest 칸 색 한 줄 더함 — 예전: 근무 없음 · 대기 없음이면 흰 칸
               const cls = rest
                 ? 'bg-sky-50 text-sky-800 ring-1 ring-sky-200'
@@ -1384,9 +1386,17 @@ export default async function MePage(props: PageProps<'/me'>) {
                     </span>
                   ) : (
                   <span aria-hidden className="flex gap-0.5" data-week-dots={w.length}>
-                    {Array.from({ length: Math.max(1, Math.min(w.length, 3)) }, (_, k) => (
-                      <span key={k} className={`size-1.5 rounded-full ${w.length ? 'bg-white' : wait.length ? 'ring-1 ring-brand-500' : 'bg-transparent'}`} />
-                    ))}
+                    {/* ✏️ 정기 개선 2026-12-30 22:35: 지금 근무 중이면 첫 점만 초록 점 + 퍼지는 링 (점 크기·자리 그대로) — 예전: 늘 아래 한 줄 (<span key={k} className={`size-1.5 rounded-full …`} />) */}
+                    {Array.from({ length: Math.max(1, Math.min(w.length, 3)) }, (_, k) =>
+                      liveCell && k === 0 ? (
+                        <span key={k} className="relative flex size-1.5" data-week-live>
+                          <span className="absolute inset-0 animate-ping rounded-full bg-emerald-300 motion-reduce:animate-none" />
+                          <span className="relative size-1.5 rounded-full bg-emerald-300" />
+                        </span>
+                      ) : (
+                        <span key={k} className={`size-1.5 rounded-full ${w.length ? 'bg-white' : wait.length ? 'ring-1 ring-brand-500' : 'bg-transparent'}`} />
+                      ),
+                    )}
                   </span>
                   )}
                 </>
@@ -1398,7 +1408,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                       // ✏️ 정기 개선 2026-12-07 20:35: 겹치는 날은 겹침 칸으로 · 읽어 주기에 '시간 겹침' (예전: 늘 그날 근무 카드로)
                       href={clash ? '#my-clash' : i === 0 || todayApps.some((t) => t.id === w[0].id) ? '#today-work' : `#work-${w[0].id}`}
                       // ✏️ 정기 개선 2026-12-16 22:35: 새로 확정된 근무가 있는 날은 읽어 주기에 ' · 새로 확정' (예전: … ${clash ? ' · 시간 겹침' : ''}`})
-                      aria-label={`${fmtDate(d)} ${w.map((x) => x.job.title).join(', ')}${clash ? ' · 시간 겹침' : ''}${w.some((x) => freshOkIds.has(x.id)) ? ' · 새로 확정' : ''}`}
+                      // ✏️ 정기 개선 2026-12-30 22:35: 지금 근무 중이면 읽어 주기에 ' · 지금 근무 중' (예전: … ${w.some((x) => freshOkIds.has(x.id)) ? ' · 새로 확정' : ''}`})
+                      aria-label={`${fmtDate(d)} ${w.map((x) => x.job.title).join(', ')}${clash ? ' · 시간 겹침' : ''}${w.some((x) => freshOkIds.has(x.id)) ? ' · 새로 확정' : ''}${liveCell ? ' · 지금 근무 중' : ''}`}
                       // ✏️ 정기 개선 2026-12-16 22:35: 새로 확정된 날만 relative 추가 (오른쪽 위 초록 점 자리 · 예전: … rounded-xl py-2 transition ${cls}`})
                       className={`flex animate-pop flex-col items-center gap-1 rounded-xl py-2 transition ${cls}${w.some((x) => freshOkIds.has(x.id)) ? ' relative' : ''}`}
                       style={{ animationDelay: `${i * 30}ms` }}

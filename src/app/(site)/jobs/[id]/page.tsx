@@ -564,6 +564,13 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const overMin = overEnd ? Math.floor((Date.now() - overEnd.getTime()) / 60_000) : -1
   const lastOut = lastAtt ? (lastAtt.adj_out ?? lastAtt.clock_out) : null
   const replyMin = app?.status === 'applied' && !lapsed && job.status !== 'cancelled' ? await replyMinutes(job.company_id).catch(() => null) : null
+  // ✏️ 정기 개선 2026-12-30 22:35 — 새로 추가: 지원하기 전에도 '지원하면 보통 n시간 안에 알려 줘요' (지원 칸이 보이는 근무자만 · 위 replyMin과 같은 replyMinutes 숫자 하나 · 그 회사 기록만)
+  //   첫 근무일(아직 안 지난 날 중 첫날) 시작까지 남은 시간이 보통 답 시간보다 짧으면 주황 줄 + '문의하기 ›' (기다리다 늦지 않게) · 지원은 막지 않음
+  const replyPre =
+    !!user && asWorker && canApply && !ownJob && !wrongType && !needIdentity && (!app || app.status === 'cancelled') ? await replyMinutes(job.company_id).catch(() => null) : null
+  const preFirstDay = replyPre != null ? dates.filter((d) => d >= kstDate()).sort()[0] : undefined
+  const preUntilMin = preFirstDay ? Math.round((dayStart(job, preFirstDay).getTime() - Date.now()) / 60_000) : null
+  const replyUrgent = replyPre != null && preUntilMin != null && preUntilMin > 0 && preUntilMin < replyPre
   // 아직 지원 전이면 겹치는 근무를 미리 알려 줌 (지원은 막지 않음: 여러 날 행사는 날짜를 골라 지원할 수 있어서)
   const clashes =
     canApply && (!app || app.status === 'cancelled')
@@ -1697,6 +1704,31 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                     </a>
                   )
                 })()}
+              {/* ✏️ 정기 개선 2026-12-30 22:35 — 새로 추가: 지원 버튼 바로 위 '지원하면 보통 n시간 안에 알려 줘요' (0.25초 톡 · 움직임 줄이기면 바로)
+                  · 시작까지 남은 시간이 그보다 짧으면 주황 + '급하면 문의하기 ›' (이 공고 문의로) · 숫자는 회사 후기 화면에 이미 보이는 값과 같음 */}
+              {replyPre != null && (
+                <p
+                  className={`flex animate-[pop_0.25s_var(--ease-spring)_both] items-start gap-2 rounded-xl px-3.5 py-2.5 text-[13px] motion-reduce:animate-none ${
+                    replyUrgent ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200/70' : 'bg-bg text-sub'
+                  }`}
+                  data-apply-reply={replyUrgent ? 'urgent' : 'ok'}
+                >
+                  <Icon name="clock" className={`mt-0.5 shrink-0 ${replyUrgent ? 'text-amber-600' : 'text-mute'}`} />
+                  <span className="min-w-0 flex-1 break-keep">
+                    <span className="block">
+                      지원하면 보통 <b className={`font-semibold ${replyUrgent ? '' : 'text-ink'}`}>{replySpan(replyPre)}</b> 안에 알려 줘요
+                    </span>
+                    {replyUrgent && preUntilMin != null && (
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-amber-800" data-apply-reply-urgent>
+                        <span>시작까지 {minutesText(preUntilMin)} 남았어요</span>
+                        <Link href={`/me/chat?job=${job.id}`} className="font-semibold whitespace-nowrap underline-offset-2 hover:underline" data-apply-reply-ask>
+                          급하면 문의하기 ›
+                        </Link>
+                      </span>
+                    )}
+                  </span>
+                </p>
+              )}
               {/* 실수로 눌러 지원되지 않게: 첫 번째 누름은 확인 문구만, 한 번 더 눌러야 지원
                   ✏️ 정기 개선 2026-12-07 23:35: 확정된 근무와 겹치면 확인 말을 '겹쳐도 지원하려면 한 번 더'로 (그 밖엔 예전 그대로 '한 번 더 누르면 (의뢰에) 지원돼요') */}
               <ConfirmSubmit
