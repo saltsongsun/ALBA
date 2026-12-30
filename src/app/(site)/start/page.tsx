@@ -85,7 +85,8 @@ export default async function StartPage(props: PageProps<'/start'>) {
       <div key={join ? 'join' : 'new'} className="animate-[rise_0.25s_var(--ease-spring)_both] space-y-5" data-start-body>
       {join ? (
         <>
-          <ol className="card space-y-2 text-sm">
+          {/* ✏️ 정기 개선 2026-12-30 11:35: data-join-steps 표시만 추가 — 넣은 코드가 회사와 맞으면 ①에 ✓, ②가 진하게 (globals.css · 예전: 표시 없음) */}
+          <ol className="card space-y-2 text-sm" data-join-steps>
             <li>① 대표 관리자에게 <b>회사 코드</b>를 받아요</li>
             <li>② 코드를 넣고 관리자 가입을 신청해요</li>
             <li>③ 대표 관리자가 승인하면 관리자 화면이 열려요</li>

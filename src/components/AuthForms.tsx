@@ -1180,6 +1180,28 @@ function joinCodeInput(e: React.FormEvent<HTMLInputElement>) {
 }
 
 /**
+ * ✏️ 정기 개선 2026-12-30 11:35 새 함수: 붙여 넣은 글에서 회사 코드 8자리만 골라냄 (못 찾으면 null)
+ *   대표 관리자가 보내는 초대 글은 '…관리자로 가입해 주세요.\n회사 코드: ABCD-EFGH\nhttps://…/start?tab=join&code=ABCDEFGH' 꼴
+ *   ① 코드만(띄어쓰기·줄표 섞여도) ② 링크의 code= ③ '코드'·'코드는' 바로 뒤 ④ 글 속 ABCD-EFGH 꼴이 하나뿐이고 영문이 섞였을 때
+ *   (전화번호 010-1234-5678의 1234-5678은 앞뒤에 줄표가 붙어 있어 고르지 않음)
+ */
+function codeFromPaste(text: string): string | null {
+  const t = text.normalize('NFKC')
+  const pick = (s?: string) => {
+    const v = (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    return v.length === 8 ? v : null
+  }
+  const only = t.trim()
+  if (only.length <= 12 && /^[A-Za-z0-9\s-]+$/.test(only)) return pick(only)
+  const q = t.match(/[?&]code=([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})(?![A-Za-z0-9])/i)
+  if (q) return pick(q[1])
+  const k = t.match(/코드(?:는|가)?\s*[:：]?\s*([A-Za-z0-9]{4}[-\s]?[A-Za-z0-9]{4})(?![A-Za-z0-9-])/)
+  if (k) return pick(k[1])
+  const all = [...new Set((t.match(/(?<![A-Za-z0-9-])[A-Za-z0-9]{4}-[A-Za-z0-9]{4}(?![A-Za-z0-9-])/g) ?? []).map((s) => s.toUpperCase()))].filter((s) => /[A-Z]/.test(s))
+  return all.length === 1 ? pick(all[0]) : null
+}
+
+/**
  * 기존 회사에 관리자로 가입 신청: 대표 관리자에게 받은 회사 코드 + (처음이면) 관리자 계정.
  * 대표 관리자가 승인하면 관리자 화면이 열림
  */
@@ -1204,6 +1226,30 @@ export function JoinCompanyForm({ signedIn, name, code, worker }: { signedIn: bo
     if (code) peek(code)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // ✏️ 정기 개선 2026-12-30 11:35: 초대 글·링크를 통째로 붙여 넣어도 코드만 골라 넣기 (새로 추가)
+  //   예전: 칸이 9자까지라 글 앞부분 9자만 들어가 '해피워크에서…'·'https://h…'가 잘린 채 엉뚱한 글자가 됨
+  //   코드만 붙여 넣으면(앞뒤 띄어쓰기 포함) 칸을 코드로 채우기만 · 글에서 골라냈을 때만 아래 '✓ 코드만 골라 넣었어요' 줄
+  //   못 찾으면 칸은 그대로 두고 '코드를 못 찾았어요' 줄 · 9자 이하의 일부 코드는 예전 그대로 붙여 넣어짐
+  const [pasted, setPasted] = useState<null | { kind: 'ok' | 'miss'; n: number }>(null)
+  const onCodePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const raw = e.clipboardData.getData('text')
+    const c = codeFromPaste(raw)
+    const n = (pasted?.n ?? 0) + 1
+    if (!c) {
+      if (raw.trim().length <= 9) return
+      e.preventDefault()
+      setPasted({ kind: 'miss', n })
+      return
+    }
+    e.preventDefault()
+    const el = e.currentTarget
+    el.value = `${c.slice(0, 4)}-${c.slice(4)}`
+    // 직접 친 것처럼 입력 이벤트를 보내 줄표 맞추기·어느 회사인지 확인·적던 칸 이어 쓰기가 그대로 돎
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    ringFilled(el)
+    const plain = raw.trim().toUpperCase().replace(/[\s-]/g, '') === c
+    setPasted(plain ? null : { kind: 'ok', n })
+  }
   return (
     <form action={action} onReset={keepInputs} className="space-y-5">
       <Honeypot />
@@ -1230,7 +1276,9 @@ export function JoinCompanyForm({ signedIn, name, code, worker }: { signedIn: bo
             onInput={(e) => {
               joinCodeInput(e)
               peek(e.currentTarget.value)
+              setPasted(null) // ✏️ 정기 개선 2026-12-30 11:35: 다시 고쳐 치면 붙여 넣기 안내 줄은 닫음 (새 줄)
             }}
+            onPaste={onCodePaste} // ✏️ 정기 개선 2026-12-30 11:35: 초대 글·링크 붙여 넣기 (새 줄)
             aria-describedby="code-check"
             aria-invalid={co === 'none' || undefined}
             data-missing={co === 'none' ? '' : undefined}
@@ -1278,6 +1326,16 @@ export function JoinCompanyForm({ signedIn, name, code, worker }: { signedIn: bo
               '대표 관리자의 회사 설정 화면에 있어요.'
             )}
           </p>
+          {/* ✏️ 정기 개선 2026-12-30 11:35: 붙여 넣은 글에서 코드를 골랐을 때·못 찾았을 때 한 줄 (톡 0.2초 · 움직임 줄이기면 그냥 보임 · 새로 추가) */}
+          {pasted && (
+            <p
+              key={pasted.n}
+              className={`mt-1 animate-[pop_0.2s_var(--ease-spring)_both] text-xs font-semibold motion-reduce:animate-none ${pasted.kind === 'ok' ? 'text-emerald-700' : 'text-amber-700'}`}
+              data-code-paste={pasted.kind}
+            >
+              {pasted.kind === 'ok' ? '✓ 붙여 넣은 글에서 코드만 골라 넣었어요' : '붙여 넣은 글에서 코드를 못 찾았어요 · 영문·숫자 8자리 코드만 넣어 주세요'}
+            </p>
+          )}
         </div>
       </section>
 
