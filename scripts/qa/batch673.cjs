@@ -103,7 +103,8 @@ const openOf = (cs) => (cs ?? []).filter((c) => c?.label === OPEN.label && c?.va
   await rest('company_members', 'POST', { company_id: C3, user_id: O, role: 'owner', created_at: '2026-10-01T00:00:00Z' })
   for (const uid of PS)
     await rest('users', 'POST', { ...ub, id: uid, name: NAME[uid], phone: null, emergency_phone: null, nickname: null, photo_at: null, bank_account_enc: null, careers: [], is_super: false, created_at: '2026-09-01T00:00:00Z' })
-  const pay = { pay_type: 'hourly', hourly_wage: 10320, daily_wage: null, tax_type: 'daily', employment_insurance: true, premium_enabled: false, allowance: 0, break_mode: 'auto', early_clamp: false, audience: 'worker', headcount: 8, pay_day: null, required_docs: [], applications: [], attendance: [], hidden_fields: [], created_at: at, lat: null, lng: null, gps_required: false, gps_radius_m: 300, day_times: null, manager_name: null, manager_phone: null, contract_method: 'paper' }
+  // ✏️ 사용자 요청 2026-12-30 (2027년 최저임금 서버 확인): kday(2)가 2027년이 될 수 있어 공고 시급을 10,700원 이상으로 (예전: hourly_wage: 10320)
+  const pay = { pay_type: 'hourly', hourly_wage: 10800, daily_wage: null, tax_type: 'daily', employment_insurance: true, premium_enabled: false, allowance: 0, break_mode: 'auto', early_clamp: false, audience: 'worker', headcount: 8, pay_day: null, required_docs: [], applications: [], attendance: [], hidden_fields: [], created_at: at, lat: null, lng: null, gps_required: false, gps_radius_m: 300, day_times: null, manager_name: null, manager_phone: null, contract_method: 'paper' }
   const full = {}
   const mkJob = async (jid, o) => {
     await rest('jobs', 'POST', { ...jb, ...pay, id: jid, company_id: C1, company: { company_name: c1.company_name, verified: true }, title: TITLE[jid], created_by: N, status: 'open', start_time: '10:00:00', end_time: '18:00:00', round_unit: 30, conditions: [], ...o })

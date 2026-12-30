@@ -2,7 +2,11 @@
 // 2027년 최저임금: 시간급 10,700원 (고용노동부 2026-08-05 결정·고시 · 2027-01-01부터)
 // 알려 주기만 해요 — 저장할 때 막는 기준(MIN_WAGE_2026)·급여 계산·서버 검사는 그대로
 //   (서버가 2027년 근무일에 10,700원을 쓰게 바꾸는 건 급여 규칙 변경이라 승인 뒤에 · 제안만)
-import { estimateDay, type PayRule } from './pay'
+// ✏️ 사용자 요청 2026-12-30 ("그렇게 바꾸자"): 이제 서버도 저장할 때 이 기준으로 확인해요 — 위 두 줄은 예전 설명
+//   · 공고 저장(saveJob)·역할 공고(addRole): 근무일이 2027-01-01 뒤로 걸치면 low2027로 확인 → 낮으면 저장 안 됨
+//   · 회사 기본 시급: 저장하는 날(한국 날짜)이 2027년이면 10,700원 밑으로는 안 내려감 (minWageOn)
+//   · 급여 계산(정산·명세서)은 그대로 — 저장할 때 확인만
+import { estimateDay, MIN_WAGE_2026, type PayRule } from './pay' // ✏️ 사용자 요청 2026-12-30: MIN_WAGE_2026 더함 (minWageOn용) · 예전: import { estimateDay, type PayRule } from './pay'
 import { dayTimesList } from './dayTimes'
 import type { Job } from './types'
 
@@ -11,6 +15,12 @@ export const MIN_WAGE_2027 = 10_700
 export const WAGE_2027_FROM = '2027-01-01'
 
 type WageJob = PayRule & Pick<Job, 'start_date' | 'end_date' | 'start_time' | 'end_time'>
+
+/**
+ * ✏️ 사용자 요청 2026-12-30 — 새로 추가: 그날 기준 최저 시급 (2027-01-01부터 10,700원 · 그 전 10,320원)
+ * 회사 기본 시급 저장·새 회사 기본값에 씀 (그날 = 한국 날짜 'YYYY-MM-DD')
+ */
+export const minWageOn = (date: string) => (date >= WAGE_2027_FROM ? MIN_WAGE_2027 : MIN_WAGE_2026)
 
 /** 공고 근무일 중 2027년 날이 있는지 (끝나는 날 기준) */
 export const reaches2027 = (endDate: string | null | undefined) => !!endDate && endDate >= WAGE_2027_FROM

@@ -9,7 +9,8 @@ import { hashPin } from '@/lib/crypto'
 import { audit, platformCompanyId } from '@/lib/data'
 import { db, must } from '@/lib/db'
 import { DEFAULT_TEMPLATES } from '@/lib/default-templates'
-import { MIN_WAGE_2026 } from '@/lib/pay'
+import { minWageOn } from '@/lib/wage2027' // ✏️ 사용자 요청 2026-12-30: 새 회사 기본 시급을 만드는 날 기준으로 (2027년부터 10,700원) · 예전: import { MIN_WAGE_2026 } from '@/lib/pay'
+import { kstDate } from '@/lib/time' // ✏️ 사용자 요청 2026-12-30: 위 기준 날짜 (한국 날짜)
 import { adminCompanies, COMPANY_COOKIE, createSession, getUser, requireAdmin, requireSuper } from '@/lib/session'
 import { isBizNo, isPin, isUuid, line, normalizePhone, optLine, optStr, str, weakPin } from '@/lib/validate'
 import { bizNoFmt } from '@/lib/members'
@@ -195,7 +196,7 @@ export async function signupCompany(_: FormState, form: FormData): Promise<FormS
         business_no: bizNoFmt(bizNo),
         contact_name: contactName,
         contact_phone: contactPhone,
-        default_hourly_wage: MIN_WAGE_2026,
+        default_hourly_wage: minWageOn(kstDate()), // ✏️ 사용자 요청 2026-12-30 · 예전: MIN_WAGE_2026 (2026년엔 같은 10,320원)
         workplace_5plus: true,
         active: true,
         // 최고 관리자가 만든 회사는 바로 확인된 회사
@@ -233,7 +234,7 @@ export async function createCompany(_: FormState, form: FormData): Promise<FormS
       ceo_name: optLine(form, 'ceo_name', 30),
       business_no: optStr(form, 'business_no', 20),
       contact_phone: normalizePhone(str(form, 'contact_phone')) ?? optStr(form, 'contact_phone', 20),
-      default_hourly_wage: MIN_WAGE_2026,
+      default_hourly_wage: minWageOn(kstDate()), // ✏️ 사용자 요청 2026-12-30 · 예전: MIN_WAGE_2026 (2026년엔 같은 10,320원)
       workplace_5plus: true,
       active: true,
     })

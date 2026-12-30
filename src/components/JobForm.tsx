@@ -6,6 +6,7 @@ import type { OtherTpl } from '@/lib/otherTemplates'
 import { won } from '@/lib/format'
 import { estimateDay, MIN_WAGE_2026, type PayRule } from '@/lib/pay'
 import { MIN_WAGE_2027, reaches2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 안내 (새 파일 · 저장 막는 기준은 그대로)
+// ✏️ 사용자 요청 2026-12-30 ("그렇게 바꾸자"): 이제 서버도 2027년 근무일이 있으면 10,700원 기준으로 저장을 막아요 — 위 줄의 '저장 막는 기준은 그대로'는 예전 설명
 import { fmtDate, kstDate, minutesText } from '@/lib/time'
 import { headcountTbd, JOB_FIELDS, shows } from '@/lib/jobFields'
 import { mapLinks } from '@/lib/map'
@@ -289,6 +290,11 @@ function Wage27Line({ low, daily, onFix }: { low: { name: string; to: number; la
             최저 시급 <b className="font-bold">{MIN_WAGE_2027.toLocaleString()}원</b>
           </span>
           {daily > 0 && <span className="text-amber-700"> (이 시간이면 일급 {daily.toLocaleString()}원 이상)</span>}
+          {/* ✏️ 사용자 요청 2026-12-30: 이제 서버가 2027년 최저보다 낮으면 저장을 막아서 한 마디 더 (새로 추가 · 앞 글은 그대로) */}
+          {' '}
+          <span data-wage27-must className="whitespace-nowrap font-semibold text-amber-900">
+            · 맞춰야 저장돼요
+          </span>
         </span>
         <button
           type="button"
@@ -747,6 +753,7 @@ export default function JobForm({
   const minDaily = est && est.paidMin > 0 ? Math.ceil((est.paidMin / 60) * MIN_WAGE_2026) : 0
   const dailyLow = payType === 'daily' && minDaily > 0 && dailyNow > 0 && dailyNow < minDaily
   // ✏️ 정기 개선 2026-12-30 06:35 — 새로 추가: 근무일이 2027-01-01 이후로 걸치면 2027년 최저임금(10,700원)으로도 봄 (알려 주기만 · 저장 막는 기준·서버는 2026년 그대로)
+  //   ✏️ 사용자 요청 2026-12-30: 이제 서버도 같은 기준(low2027)으로 저장을 막아요 — 위 '알려 주기만 · 서버는 2026년 그대로'는 예전 설명
   //   시급: 시급 < 10,700 · 일급: 일급 < 근무시간 × 10,700 (위 minDaily와 같은 셈법) · 2026년 최저보다도 낮으면 위 빨간 안내가 먼저라 이 줄은 안 보임
   const in2027 = reaches2027(ed || sd)
   const minDaily27 = est && est.paidMin > 0 ? Math.ceil((est.paidMin / 60) * MIN_WAGE_2027) : 0

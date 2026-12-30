@@ -11,19 +11,23 @@ import { audit, ensureDocsWhenDue, getJob, releaseDocs } from '@/lib/data'
 import { db, must } from '@/lib/db'
 import { wageText } from '@/lib/docs'
 import { estimateDay, MIN_WAGE_2026 } from '@/lib/pay'
+import { low2027, MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 사용자 요청 2026-12-30: 2027년 최저임금(10,700원)도 확인 (새로 추가)
 import { sendAdminPush, sendPush } from '@/lib/push'
 import { requireAdmin, requireUser } from '@/lib/session'
 import { companyJob } from '@/lib/company'
 import { approvedClashes, clashText } from '@/lib/busy'
 import { buttonToken } from '@/lib/chatButtons'
-import { fmtDateRange, hhmm, kstDate } from '@/lib/time'
+import { fmtDate, fmtDateRange, hhmm, kstDate } from '@/lib/time' // ✏️ 사용자 요청 2026-12-30: fmtDate 더함 (2027년 일급 안내) · 예전: import { fmtDateRange, hhmm, kstDate } from '@/lib/time'
 import { int, isTime, isUuid, str } from '@/lib/validate'
 import { siblingJobs } from '@/lib/roleData'
 import { cleanRole, isSibling, OFFER_DAYS, OFFER_HEAD, openOffer, PASS_HEAD, roleOf, TAKE_HEAD, withRole } from '@/lib/roles'
 import type { Job } from '@/lib/types'
 
 function back(path: string, msg: string): never {
-  redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`)
+  // ✏️ 사용자 요청 2026-12-30 (2027년 최저임금 서버 확인): '…#add-role'로 돌아갈 때 ?m= 안내가 # 뒤에 붙어 화면에 안 보였음 → 안내는 # 앞, #add-role은 맨 뒤로
+  //    (예전: redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`) · #이 없는 주소는 예전과 똑같음)
+  const [base, hash] = path.split('#')
+  redirect(`${base}${base.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}${hash ? `#${hash}` : ''}`)
 }
 
 /** 제목 끝의 ' · 역할'을 떼어 낸 앞부분 (새 역할 제목을 '행사 제목 · 운영'처럼) */
@@ -61,6 +65,10 @@ export async function addRole(jobId: string, form: FormData) {
     const minDaily = Math.ceil((est.paidMin / 60) * MIN_WAGE_2026)
     if (wage < minDaily) back(`${path}#add-role`, `일급이 근무시간(${(est.paidMin / 60).toFixed(1)}시간) 기준 최저임금 ${minDaily.toLocaleString()}원보다 낮아요.`)
   }
+  // ✏️ 사용자 요청 2026-12-30 ("그렇게 바꾸자") — 새로 추가: 근무일이 2027-01-01 뒤로 걸치면 2027년 최저임금(10,700원)으로도 확인 (공고 저장과 같은 셈법)
+  const w27 = low2027({ ...job, ...pay, start_time, end_time })
+  if (w27?.kind === 'hourly') back(`${path}#add-role`, `2027년 근무일이 있어요. 시급이 2027년 최저임금(${MIN_WAGE_2027.toLocaleString()}원)보다 낮아요.`)
+  if (w27?.kind === 'daily') back(`${path}#add-role`, `2027년 근무일이 있어요. 일급이 ${w27.day ? `${fmtDate(w27.day)} ` : ''}근무시간 기준 2027년 최저임금 ${w27.min.toLocaleString()}원보다 낮아요.`)
   const event_name = job.event_name?.trim() || job.title.slice(0, 100)
   const sibs = await siblingJobs({ ...job, event_name, conditions: withRole(job.conditions, baseRole) })
   if (sibs.some((s) => roleOf(s) === role)) back(`${path}#add-role`, `‘${role}’ 역할 공고가 이미 있어요.`)

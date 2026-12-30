@@ -20,6 +20,7 @@ import { DEFAULT_TEMPLATES } from '@/lib/default-templates'
 import { scheduleSummary, wageText } from '@/lib/docs'
 import { HEADCOUNT_SHOWN, HEADCOUNT_TBD, hiddenFromForm } from '@/lib/jobFields'
 import { calcDay, estimateDay, MIN_WAGE_2026, OT_ASK_MIN, scheduledEnd, settle, shiftOf, workOver } from '@/lib/pay'
+import { low2027, minWageOn, MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 사용자 요청 2026-12-30: 2027년 최저임금(10,700원)도 저장할 때 확인 (새로 추가)
 import { dayStart, hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { changedDays, dayTimesList, parseDayTimes, spanText } from '@/lib/dayTimes' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간) (새로 추가)
 import { tellWorkers } from '@/lib/notify'
@@ -202,6 +203,15 @@ function parseJob(form: FormData): { row?: Omit<Job, 'id' | 'created_at' | 'comp
         return { error: `일급이 ${fmtDate(d.date)} 근무시간(${(dayEst.paidMin / 60).toFixed(1)}시간) 기준 최저임금 ${dayMin.toLocaleString()}원보다 낮습니다.` }
       }
     }
+  }
+  // ✏️ 사용자 요청 2026-12-30 ("그렇게 바꾸자") — 새로 추가: 근무일이 2027-01-01 뒤로 걸치면 2027년 최저임금(시급 10,700원)으로도 확인
+  //   공고 화면·관리자 홈의 '2027년 최저임금' 안내와 같은 셈법(low2027) · 일급은 2027년 날 중 가장 긴 날 기준 · 위 2026년 확인은 그대로
+  const w27 = low2027(row)
+  if (w27?.kind === 'hourly') {
+    return { error: `2027년 근무일이 있어요. 시급이 2027년 최저임금(${MIN_WAGE_2027.toLocaleString()}원)보다 낮습니다.` }
+  }
+  if (w27?.kind === 'daily') {
+    return { error: `2027년 근무일이 있어요. 일급이 ${w27.day ? `${fmtDate(w27.day)} ` : ''}근무시간 기준 2027년 최저임금 ${w27.min.toLocaleString()}원보다 낮습니다.` }
   }
   return { row }
 }
@@ -3336,7 +3346,9 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
     company_phone: optStr(form, 'company_phone', 30),
     contact_name: optLine(form, 'contact_name', 30),
     contact_phone: normalizePhone(str(form, 'contact_phone')) ?? optStr(form, 'contact_phone', 20),
-    default_hourly_wage: Math.max(MIN_WAGE_2026, int(form, 'default_hourly_wage', MIN_WAGE_2026)),
+    // ✏️ 사용자 요청 2026-12-30: 저장하는 날(한국 날짜)이 2027년이면 최저 10,700원으로 맞춤 (그 전엔 예전처럼 10,320원)
+    //   예전: default_hourly_wage: Math.max(MIN_WAGE_2026, int(form, 'default_hourly_wage', MIN_WAGE_2026)),
+    default_hourly_wage: Math.max(minWageOn(kstDate()), int(form, 'default_hourly_wage', minWageOn(kstDate()))),
     workplace_5plus: bool(form, 'workplace_5plus'),
   }
   // 화면에서 줄여 보낸 직인 (data URL). 예전 방식(파일 그대로)도 받음

@@ -213,6 +213,8 @@ const BIZ2 = biz('554000002'), BIZ3 = biz('554000003'), BIZ4 = biz('554000004'),
     await pj.fill('input[name=title]', T)
     await pj.click('[data-quick-date="tomorrow"]')
     await pj.click('[data-quick-span="3"]')
+    // ✏️ 사용자 요청 2026-12-30 (2027년 최저임금 서버 확인): 내일+2가 2027년이 될 수 있어 시급을 10,700원 이상으로 (예전: 회사 기본 시급 10,320원 그대로 저장)
+    await pj.fill('input[name=hourly_wage]', '10800')
     await pj.waitForTimeout(250)
     await pj.locator('button[type=submit]', { hasText: '공고 등록' }).first().click()
     let saved = null

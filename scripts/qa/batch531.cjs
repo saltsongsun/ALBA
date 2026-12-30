@@ -68,7 +68,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   await field('end_date').fill(kday(2)).catch(() => {})
   await field('location_name').fill('체육관')
   await field('meeting_point').fill('후문 B게이트')
-  await field('hourly_wage').fill('10500')
+  // ✏️ 사용자 요청 2026-12-30 (2027년 최저임금 서버 확인): 바꾸는 날(kday(2))이 2027년이 될 수 있어 10,700원 이상으로 (예전: fill('10500'))
+  await field('hourly_wage').fill('10800')
   await field('dress_code').fill('흰 셔츠')
   await field('supplies').fill('신분증, 보조배터리')
   await ad.waitForTimeout(200)
@@ -87,7 +88,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   ok('맨 위 칸: 날짜·장소·집결·급여 네 줄', JSON.stringify(rows.map((r) => r.split(' ')[0])) === JSON.stringify(['날짜', '장소', '집결', '급여']), JSON.stringify(rows))
   const more = box.locator('[data-change-more]')
   ok("다섯째부터: '+ 복장·준비물도 바뀌었어요' (예전엔 표시 없이 빠짐)", one(await more.textContent().catch(() => '')) === '+ 복장·준비물도 바뀌었어요' && (await more.getAttribute('data-change-more').catch(() => '')) === '2', one(await more.textContent().catch(() => '')))
-  ok("급여 줄은 '(실제 근로시간 × 시급)' 빼고 짧게: '급여 시급 10,320원 → 시급 10,500원' (잘리지 않음)", rows[3] === '급여 시급 10,320원 → 시급 10,500원' && (await box.locator('[data-change-row]').nth(3).evaluate((el) => el.scrollWidth <= el.clientWidth + 1).catch(() => false)), rows[3])
+  // ✏️ 사용자 요청 2026-12-30: 위 10,800원에 맞춰 기대 글만 바꿈 (예전: '… → 시급 10,500원')
+  ok("급여 줄은 '(실제 근로시간 × 시급)' 빼고 짧게: '급여 시급 10,320원 → 시급 10,800원' (잘리지 않음)", rows[3] === '급여 시급 10,320원 → 시급 10,800원' && (await box.locator('[data-change-row]').nth(3).evaluate((el) => el.scrollWidth <= el.clientWidth + 1).catch(() => false)), rows[3])
   ok('맨 위 칸 줄마다 한 줄 (360px)', await box.locator('a').first().evaluate((el) => [...el.children].every((c) => c.getBoundingClientRect().height < 24)).catch(() => false))
 
   // ── 3. 아래 칸 '바뀜' ──
