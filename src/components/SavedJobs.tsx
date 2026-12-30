@@ -4,8 +4,12 @@
 //   · SavedJobsFilter: 홈 공고 목록 위 '♥ 관심 공고 n' 칩 → 누르면 담은 공고 카드만 (화면에 이미 있는 카드만 거름 · 서버에서 새로 읽지 않음)
 //     + 담은 카드 오른쪽 위 작은 ♥ 표 + 지금 목록에 없는 관심 공고(마감·거르기·더 보기 아래) 바로가기 · 빼기
 //   저장하는 것: 공고 id · 제목 · 시작/끝 날짜 · 회사 id (모두 공개된 공고 정보 · 개인 정보 없음) · 최대 30개 · 끝난 공고는 저절로 빠짐
+// ✏️ 정기 개선 2026-12-30 16:35 (덧붙임): 지금 목록에 없는 관심 공고의 소식 — 줄마다 '모집 중 · 모집 마감 · 끝난 행사 · 취소됨 · 볼 수 없음' 칩 (0.2초 톡)
+//   + 칩을 안 눌렀을 때도 '· 마감 n개' 알림 + '마감·취소된 n개 빼기' + ✕·빼기 뒤 5초 '되돌리기' (줄이 0.2초 흐려지며 빠짐 · 움직임 줄이기면 바로)
+//   소식은 공고 화면에 공개된 상태·제목·날짜만 읽음(savedJobsInfo) · 10분 동안 이 탭에 기억 · 못 읽으면 칩 없이 예전 그대로
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { savedJobsInfo, type SavedJobInfo } from '@/app/actions/savedJobs' // ✏️ 정기 개선 2026-12-30 16:35 (새로 추가)
 
 type Saved = { id: string; t: string; d: string; e: string; c?: string; at: number }
 
@@ -13,6 +17,30 @@ const KEY = 'hw-saved-jobs'
 const EVT = 'hw-saved-jobs'
 const MAX = 30
 const ONLY = 'hw-saved-only:'
+// ✏️ 정기 개선 2026-12-30 16:35 (새로 추가): 관심 공고 소식 기억 칸(이 탭만 · 10분) · 되돌리기 5초
+const INFO = 'hw-saved-info'
+const INFO_MS = 10 * 60_000
+const UNDO_MS = 5000
+
+/** 관심 공고 소식 칩 (글 · 색) */
+const NEWS: Record<SavedJobInfo['s'], { label: string; cls: string; gone: boolean }> = {
+  open: { label: '모집 중', cls: 'bg-emerald-50 text-emerald-700', gone: false },
+  closed: { label: '모집 마감', cls: 'bg-bg text-sub', gone: true },
+  done: { label: '끝난 행사', cls: 'bg-bg text-mute', gone: true },
+  cancelled: { label: '취소됨', cls: 'bg-rose-50 text-rose-600', gone: true },
+  ended: { label: '끝남', cls: 'bg-bg text-mute', gone: true },
+  gone: { label: '볼 수 없음', cls: 'bg-bg text-mute', gone: true },
+}
+
+type InfoCache = Record<string, SavedJobInfo & { at: number }>
+function readInfo(): InfoCache {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(INFO) ?? '{}')
+    return v && typeof v === 'object' ? v : {}
+  } catch {
+    return {}
+  }
+}
 
 /** 오늘 날짜 (한국 시간 · YYYY-MM-DD) */
 function today() {
@@ -152,6 +180,13 @@ export function SavedJobsFilter({ sig, co }: { sig: string; co?: string | null }
   const [on, setOn] = useState(false)
   const [rendered, setRendered] = useState<string[] | null>(null)
   const [hit, setHit] = useState(0)
+  // ✏️ 정기 개선 2026-12-30 16:35 (새로 추가): 관심 공고 소식 · 빼기 되돌리기
+  const [info, setInfo] = useState<Record<string, SavedJobInfo>>({})
+  const [undo, setUndo] = useState<{ items: { x: Saved; i: number }[]; key: number } | null>(null)
+  const [leaving, setLeaving] = useState<string[]>([])
+  const pending = useRef<string[]>([])
+  const undoTimer = useRef<number | undefined>(undefined)
+  const leaveTimer = useRef<number | undefined>(undefined)
 
   // '관심만 보기'는 이 화면 주소마다 기억 (공고를 눌렀다가 '뒤로' 와도 그대로)
   const memKey = () => ONLY + location.pathname + location.search
@@ -212,14 +247,108 @@ export function SavedJobsFilter({ sig, co }: { sig: string; co?: string | null }
     [],
   )
 
+  // ✏️ 정기 개선 2026-12-30 16:35 (새로 추가): 지금 목록에 없는 관심 공고의 소식 읽기 — 공개된 상태·제목·날짜만 · 10분 동안 이 탭에 기억 · 못 읽으면 칩 없이 예전 그대로
+  const missKey = rendered ? mine.filter((x) => !rendered.includes(x.id)).map((x) => x.id).sort().join(',') : ''
+  useEffect(() => {
+    if (!missKey) return
+    const ids = missKey.split(',')
+    const cache = readInfo()
+    const fresh: Record<string, SavedJobInfo> = {}
+    for (const id of ids) {
+      const c = cache[id]
+      if (c && Date.now() - c.at < INFO_MS) fresh[id] = c
+    }
+    setInfo(fresh)
+    const need = ids.filter((id) => !fresh[id])
+    if (need.length === 0) return
+    let dead = false
+    savedJobsInfo(need)
+      .then((rows) => {
+        if (dead || !rows) return
+        const next = readInfo()
+        for (const r of rows) next[r.id] = { ...r, at: Date.now() }
+        try {
+          sessionStorage.setItem(INFO, JSON.stringify(next))
+        } catch {
+          /* 무시 */
+        }
+        setInfo((prev) => ({ ...prev, ...Object.fromEntries(rows.map((r) => [r.id, r])) }))
+        // 담당자가 제목·날짜를 고쳤으면 홈 바로가기 글도 새로 (날짜가 지난 공고는 writeAll이 저절로 뺌)
+        let changed = false
+        const upd = readAll().map((x) => {
+          const r = rows.find((y) => y.id === x.id)
+          if (!r?.t || (r.t === x.t && r.d === x.d && r.e === x.e)) return x
+          changed = true
+          return { ...x, t: r.t, d: r.d ?? x.d, e: r.e ?? x.e }
+        })
+        if (changed) writeAll(upd)
+      })
+      .catch(() => {
+        /* 못 읽으면 칩 없이 예전 그대로 */
+      })
+    return () => {
+      dead = true
+    }
+  }, [missKey])
+  useEffect(
+    () => () => {
+      window.clearTimeout(undoTimer.current)
+      window.clearTimeout(leaveTimer.current)
+    },
+    [],
+  )
+
   // 담은 공고가 없으면 자리만 (숨김 · 카드 표를 지우려고 상자는 남겨 둠)
-  if (mine.length === 0) return <div ref={box} hidden data-saved-filter="none" />
+  // ✏️ 정기 개선 2026-12-30 16:35: 방금 뺀 것을 되돌릴 수 있는 5초 동안은 되돌리기 줄만 보여 줌 (예전: if (mine.length === 0) return …)
+  if (mine.length === 0 && !undo) return <div ref={box} hidden data-saved-filter="none" />
   const inList = new Set(rendered ?? [])
   const missing = rendered ? mine.filter((x) => !inList.has(x.id)) : []
-  const remove = (id: string) => writeAll(readAll().filter((x) => x.id !== id))
+  // ✏️ 정기 개선 2026-12-30 16:35: 빼기 → 줄이 0.2초 흐려지며 빠지고 5초 '되돌리기' (움직임 줄이기면 바로) — 예전: const remove = (id) => writeAll(readAll().filter((x) => x.id !== id))
+  const removeMany = (ids: string[]) => {
+    if (ids.length === 0) return
+    pending.current = [...new Set([...pending.current, ...ids])]
+    const go = () => {
+      const drop = pending.current
+      pending.current = []
+      const all = readAll()
+      const items = all.map((x, i) => ({ x, i })).filter((o) => drop.includes(o.x.id))
+      writeAll(all.filter((x) => !drop.includes(x.id)))
+      setLeaving([])
+      if (items.length > 0) {
+        setUndo({ items, key: Date.now() })
+        window.clearTimeout(undoTimer.current)
+        undoTimer.current = window.setTimeout(() => setUndo(null), UNDO_MS)
+      }
+    }
+    window.clearTimeout(leaveTimer.current)
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) go()
+    else {
+      setLeaving(pending.current)
+      leaveTimer.current = window.setTimeout(go, 200)
+    }
+  }
+  const remove = (id: string) => removeMany([id])
+  const restore = () => {
+    if (!undo) return
+    const all = readAll().filter((x) => !undo.items.some((o) => o.x.id === x.id))
+    for (const o of [...undo.items].sort((a, b) => a.i - b.i)) all.splice(Math.min(o.i, all.length), 0, o.x)
+    writeAll(all)
+    window.clearTimeout(undoTimer.current)
+    setUndo(null)
+  }
+  // 마감·취소·끝남·볼 수 없음 (지금 목록에 없는 것만 · 소식을 읽은 것만)
+  const goneIds = missing.filter((x) => info[x.id] && NEWS[info[x.id].s].gone).map((x) => x.id)
+  const goneWord = [
+    goneIds.some((id) => info[id].s !== 'cancelled') && '마감',
+    goneIds.some((id) => info[id].s === 'cancelled') && '취소',
+  ]
+    .filter(Boolean)
+    .join('·')
 
   return (
     <div ref={box} className="-mt-1 mb-3" data-saved-filter>
+      {/* ✏️ 정기 개선 2026-12-30 16:35: 담은 공고가 다 빠졌어도 되돌리기 줄은 남기려고 칩 줄만 조건으로 감쌈 (칩 줄 내용은 그대로) */}
+      {mine.length > 0 && (
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <button
           type="button"
@@ -246,10 +375,20 @@ export function SavedJobsFilter({ sig, co }: { sig: string; co?: string | null }
         ) : (
           <span key="off" className="text-xs text-mute" data-saved-hint>
             눌러서 모아 보기
+            {/* ✏️ 정기 개선 2026-12-30 16:35 (새로 추가): 칩을 안 눌러도 마감·취소 소식 한 마디 (0.25초 톡) */}
+            {goneIds.length > 0 && (
+              <>
+                {' · '}
+                <b key={goneIds.length} className="inline-block animate-pop font-semibold text-amber-700 [animation-duration:250ms] motion-reduce:animate-none" data-saved-gone>
+                  {goneWord} {goneIds.length}개
+                </b>
+              </>
+            )}
           </span>
         )}
       </div>
-      {on && missing.length > 0 && (
+      )}
+      {on && mine.length > 0 && missing.length > 0 && (
         <div className="mt-2 animate-[slide-down_0.2s_ease-out_both] rounded-2xl bg-white px-3.5 py-2 ring-1 ring-line motion-reduce:animate-none" data-saved-missing>
           <p className="pt-0.5 text-xs font-semibold text-sub">
             지금 목록에 없는 관심 공고 <b className="tabular-nums">{missing.length}</b>개
@@ -257,11 +396,27 @@ export function SavedJobsFilter({ sig, co }: { sig: string; co?: string | null }
           </p>
           <ul className="divide-y divide-line">
             {missing.slice(0, 3).map((x) => (
-              <li key={x.id} className="flex items-center gap-1">
+              // ✏️ 정기 개선 2026-12-30 16:35: 빼는 줄은 0.2초 흐려지며 옆으로 (예전: <li className="flex items-center gap-1">)
+              <li
+                key={x.id}
+                className={`flex items-center gap-1 transition duration-200 motion-reduce:transition-none ${leaving.includes(x.id) ? '-translate-x-2 opacity-0' : ''}`}
+                data-saved-leaving={leaving.includes(x.id) ? '' : undefined}
+              >
                 <Link href={`/jobs/${x.id}`} className="tap flex min-w-0 flex-1 items-center gap-2 py-2 text-sm" data-saved-go>
                   <span className="shrink-0 text-xs text-mute tabular-nums">{md(x.d)}</span>
                   <span className="min-w-0 truncate font-semibold">{x.t}</span>
-                  <span aria-hidden className="ml-auto shrink-0 text-brand-600">
+                  {/* ✏️ 정기 개선 2026-12-30 16:35 (새로 추가): 소식 칩 — 모집 중 · 모집 마감 · 끝난 행사 · 취소됨 · 볼 수 없음 (0.2초 톡) */}
+                  {info[x.id] && (
+                    <span
+                      key={info[x.id].s}
+                      className={`ml-auto shrink-0 animate-pop rounded-full px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap [animation-duration:200ms] motion-reduce:animate-none ${NEWS[info[x.id].s].cls}`}
+                      data-saved-news={info[x.id].s}
+                    >
+                      {NEWS[info[x.id].s].label}
+                    </span>
+                  )}
+                  {/* ✏️ 정기 개선 2026-12-30 16:35: 소식 칩이 있으면 칩이 오른쪽으로 밀어 줌 (예전: className="ml-auto shrink-0 text-brand-600") */}
+                  <span aria-hidden className={`${info[x.id] ? '' : 'ml-auto '}shrink-0 text-brand-600`}>
                     ›
                   </span>
                 </Link>
@@ -272,6 +427,43 @@ export function SavedJobsFilter({ sig, co }: { sig: string; co?: string | null }
             ))}
           </ul>
           {missing.length > 3 && <p className="pb-1 text-xs text-mute">외 {missing.length - 3}개</p>}
+          {/* ✏️ 정기 개선 2026-12-30 16:35 (새로 추가): 마감·취소된 관심 공고 한 번에 빼기 (5초 안에 되돌리기) */}
+          {goneIds.length > 0 && (
+            <div className="border-t border-line pt-1.5 pb-1">
+              <button
+                type="button"
+                onClick={() => removeMany(goneIds)}
+                className="tap -ml-1 rounded-full px-1 py-1 text-xs font-semibold text-sub transition active:scale-95 motion-reduce:transition-none"
+                data-saved-clean
+              >
+                {goneWord}된 {goneIds.length}개 빼기
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {/* ✏️ 정기 개선 2026-12-30 16:35 (새로 추가): 방금 뺀 관심 공고 5초 되돌리기 (줄어드는 막대 · 움직임 줄이기면 막대 없음) — 경력·불러온 내용 '되돌리기'와 같은 모양 */}
+      {undo && (
+        <div
+          key={undo.key}
+          role="status"
+          className="relative mt-2 animate-pop overflow-hidden rounded-xl bg-ink py-2 pr-2 pl-3.5 text-sm text-white [animation-duration:200ms] motion-reduce:animate-none"
+          data-saved-undo
+        >
+          <div className="flex items-center justify-between gap-2">
+            {undo.items.length === 1 ? (
+              <span className="flex min-w-0">
+                <span className="truncate">‘{undo.items[0].x.t}</span>
+                <span className="shrink-0">’ 뺐어요</span>
+              </span>
+            ) : (
+              <span className="min-w-0 truncate">관심 공고 {undo.items.length}개를 뺐어요</span>
+            )}
+            <button type="button" onClick={restore} className="tap shrink-0 rounded-full px-2.5 py-1 font-bold text-amber-300 transition active:scale-95 motion-reduce:transition-none" data-saved-restore>
+              되돌리기
+            </button>
+          </div>
+          <span aria-hidden className="flash-timer absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/40 motion-reduce:hidden" style={{ animationDuration: `${UNDO_MS}ms` }} />
         </div>
       )}
     </div>
