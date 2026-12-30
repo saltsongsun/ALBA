@@ -6,6 +6,7 @@ import { lockRoster, unlockRoster } from '@/app/actions/roster'
 import { FormMessage, SubmitButton } from './ui'
 import Icon from './Icon'
 import PinDots from './PinDots'
+import CompanyMark, { companyParts } from './CompanyMark' // ✏️ 정기 개선 2026-12-31 04:35: 새로 추가 (내 다른 회사도 같이 열림 줄)
 
 /** 근무자 명단 잠금 화면: 관리자 본인 로그인 비밀번호를 한 번 더 (10분 동안 열림)
  * 신고 파일·정산표·이체 목록(주민번호·계좌번호)도 같은 잠금 — 제목·안내·버튼 글만 바꿔 씀 (보안 점검 2026-11-25) */
@@ -15,12 +16,16 @@ export default function RosterLock({
   title = '근무자 명단 잠금',
   desc = '근무자 개인정보가 있어 한 번 더 확인해요.',
   button = '명단 열기',
+  others = [], // ✏️ 정기 개선 2026-12-31 04:35: 새로 추가
 }: {
   next: string
   minutes: number
   title?: string
   desc?: string
   button?: string
+  /** ✏️ 정기 개선 2026-12-31 04:35 — 새로 추가: 내가 관리자인 다른 회사 이름 (지금 회사·최고 관리자로 둘러보는 회사 빼고)
+   * 잠금은 회사가 아니라 관리자 한 사람 기준이라, 한 번 열면 회사를 바꿔도 그 회사들 명단까지 같이 열림 — 미리 알려 줌 (잠금 규칙은 그대로) */
+  others?: string[]
 }) {
   const [state, action] = useActionState(unlockRoster.bind(null, next), null)
   const pin = useRef<HTMLInputElement>(null)
@@ -108,6 +113,22 @@ export default function RosterLock({
           <span className="block">한 번 열면 {minutes}분 동안 다시 묻지 않아요.</span>
           <span className="block">누가 언제 열었는지 기록돼요.</span>
         </p>
+        {/* ✏️ 정기 개선 2026-12-31 04:35 (새로 추가): 여러 회사를 맡은 관리자 — '내 다른 회사 ○○(외 n곳)도 같이 열려요'
+            · 첫 글자 동그라미 + 부르는 이름 (주식회사 같은 법인 표시는 뺌 · 길게 누르면 전체 이름) · 0.25초 톡 (움직임 줄이기면 없음)
+            · 회사를 바꾼 뒤 비밀번호를 안 물어 '왜 열려 있지?' 하지 않게 · 다른 회사 관리자에게는 안 보임 (내가 관리자인 회사 이름만) */}
+        {others.length > 0 && (
+          <p
+            className="mx-auto flex max-w-full animate-[pop_0.25s_var(--ease-spring)_both] items-center justify-center gap-1.5 rounded-full bg-brand-50/60 px-3 py-1 text-xs text-sub motion-reduce:animate-none"
+            data-roster-others={others.length}
+            title={others.join(', ')}
+          >
+            <CompanyMark name={others[0]} className="size-4 rounded-full bg-white text-[9px] ring-1 ring-brand-100" />
+            <span className="min-w-0 truncate">
+              내 다른 회사 <b className="font-bold text-ink">{companyParts(others[0]).core.trim() || others[0]}</b>
+              {others.length > 1 && <span className="tabular-nums"> 외 {others.length - 1}곳</span>}도 같이 열려요
+            </span>
+          </p>
+        )}
       </div>
     </div>
   )

@@ -760,7 +760,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
       {/* 정산표 엑셀·이체 목록(계좌번호)은 명단 잠금을 푼 10분 안에만 · 잠긴 채 누르면 ?unlock → 이 탭 자리에 잠금 화면 (풀면 다시 정산 탭 · 보안 점검 2026-11-25) */}
       {tab === 'pay' &&
         (sp.unlock && !payFilesOpen ? (
-          <RosterLock next={`/admin/jobs/${job.id}?tab=pay`} minutes={ROSTER_MINUTES} title="정산 파일 잠금" desc="계좌번호가 있어 한 번 더 확인해요." button="잠금 풀기" />
+          <RosterLock next={`/admin/jobs/${job.id}?tab=pay`} minutes={ROSTER_MINUTES} /* ✏️ 정기 개선 2026-12-31 04:35: others — 내가 관리자인 다른 회사도 같이 열린다는 줄 (예전: others 없음) */ others={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => c.name)} title="정산 파일 잠금" desc="계좌번호가 있어 한 번 더 확인해요." button="잠금 풀기" />
         ) : (
           // ✏️ 정기 개선 2026-12-04 22:36: ?acc=근무자 → 그 사람 '새 계좌' 칩을 저절로 한 번 (예전: peekUser 없음)
           // ✏️ 정기 개선 2026-12-28 02:35: ?unpay=근무자&date=날 → 그 사람 '지급완료' 칸으로 데려감 (출석 체크 탭 '🔒 지급 완료 · 정산 탭 ›') · 예전: unpay 없음

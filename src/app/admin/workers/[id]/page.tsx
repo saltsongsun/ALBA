@@ -235,7 +235,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
   outAskMsgsP.catch(() => {}) // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가
   // 보안: 명단은 관리자 본인 비밀번호를 한 번 더 넣어야 열림 (10분)
   const rosterLeft = await rosterUnlockedFor(admin.id)
-  if (!rosterLeft) return <RosterLock next={`/admin/workers/${id}`} minutes={ROSTER_MINUTES} />
+  if (!rosterLeft) return <RosterLock next={`/admin/workers/${id}`} minutes={ROSTER_MINUTES} /* ✏️ 정기 개선 2026-12-31 04:35: others — 내가 관리자인 다른 회사도 같이 열린다는 줄 (예전: others 없음) */ others={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => c.name)} />
   if (!(await rosterViewAllowed(admin, 'detail'))) return <RosterTooMany />
   const [related, [{ data }, apps, atts, docs, ratings, relMap, openJobs, { data: note }, { data: member }]] = await Promise.all([relatedP, batchP])
   const found = data as UserRow | null

@@ -99,7 +99,7 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
   const rosterLeft = await rosterUnlockedFor(admin.id)
   if (!rosterLeft) {
     const qs = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === 'string' && k !== 'unlock' ? [[k, v]] : []))).toString()
-    return <RosterLock next={`/admin/workers${qs ? `?${qs}` : ''}`} minutes={ROSTER_MINUTES} />
+    return <RosterLock next={`/admin/workers${qs ? `?${qs}` : ''}`} minutes={ROSTER_MINUTES} /* ✏️ 정기 개선 2026-12-31 04:35: others — 내가 관리자인 다른 회사도 같이 열린다는 줄 (예전: others 없음) */ others={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => c.name)} />
   }
   if (!(await rosterViewAllowed(admin, 'list'))) return <RosterTooMany />
   const members = await membersP

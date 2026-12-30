@@ -63,7 +63,7 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
   const filesLeft = await rosterUnlockedFor(admin.id)
   const filesOpen = filesLeft > 0
   if (sp.unlock && !filesOpen)
-    return <RosterLock next={`/admin/reports?month=${month}`} minutes={ROSTER_MINUTES} title="신고 파일 잠금" desc="파일에 주민등록번호가 있어 한 번 더 확인해요." button="잠금 풀기" />
+    return <RosterLock next={`/admin/reports?month=${month}`} minutes={ROSTER_MINUTES} /* ✏️ 정기 개선 2026-12-31 04:35: others — 내가 관리자인 다른 회사도 같이 열린다는 줄 (예전: others 없음) */ others={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => c.name)} title="신고 파일 잠금" desc="파일에 주민등록번호가 있어 한 번 더 확인해요." button="잠금 풀기" />
   const [rows, logs, ledgerOn] = await Promise.all([
     monthlyRows(month, admin.companyId),
     db()
