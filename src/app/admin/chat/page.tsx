@@ -17,13 +17,14 @@ import SearchInput from '@/components/SearchInput'
 import { ConfirmSubmit, ShareButton, SubmitButton } from '@/components/ui'
 import { markAllInquiriesRead } from '@/app/actions/chat'
 import { switchCompany } from '@/app/actions/company'
-import { otherCompaniesUnread, soleUnreadThread } from '@/lib/data'
+import { oldestUnreadAt, otherCompaniesUnread, soleUnreadThread } from '@/lib/data' // ✏️ 정기 개선 2026-12-30 19:35: oldestUnreadAt 더함 (예전: otherCompaniesUnread, soleUnreadThread)
 import { ASK_INVOICE, askTag, isQuietNotice, needsReply, paidAfterAsk, SIGNAL } from '@/lib/signals'
 // ✏️ 정기 개선 2026-12-12 11:35: 문의 줄마다 '오늘 근무' 한 줄 (대화 머리와 같은 기준) · '오늘 근무' 거르기
 import { todayCrew } from '@/lib/todayCrew'
 import { todayWorkLine, type WorkLine, type WorkMsg } from '@/lib/todayWork'
 // ✏️ 정기 개선 2026-12-28 11:35: 찾기 아래 '내 다른 회사 대화에서도 찾았어요' 카드 (맡은 다른 회사 · 이름·번호로만)
 import SearchOtherCo, { otherCoThreads } from './SearchOtherCo'
+import { companyInitial, companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-30 19:35: '다른 회사 새 문의' 칩에 회사 첫 글자 · 짧은 이름
 
 export const metadata: Metadata = { title: '문의' }
 
@@ -68,6 +69,14 @@ function nearHit(text: string, low: string) {
   }
   return `…${text.slice(s)}`
 }
+
+// ✏️ 정기 개선 2026-12-30 19:35 — 새로 추가: '다른 회사 새 문의' 칩의 기다린 시간 (가장 오래된 새 문의 기준 · 분) · 시각이 없거나 미래면 0
+function waitedMin(oldest: string | null | undefined): number {
+  const t = oldest ? Date.parse(oldest) : NaN
+  return Number.isFinite(t) ? Math.max(0, Math.floor((Date.now() - t) / 60_000)) : 0
+}
+// 60분 이상만 씀: '1시간째' … '23시간째' · 하루가 넘으면 '1일째'
+const waitedText = (min: number) => (min >= 1440 ? `${Math.floor(min / 1440)}일째` : `${Math.floor(min / 60)}시간째`)
 
 export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   const admin = await requireAdmin()
@@ -122,10 +131,18 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
     // 그 회사에 새 문의가 한 사람뿐이면 회사를 바꾸며 그 대화를 바로 엶 (정기 개선 2026-11-22 12:35)
     admin.companies.length > 1
       ? otherCompaniesUnread(admin.companies, admin.companyId).then(
-          (list) => Promise.all(list.map(async (c) => ({ ...c, open: await soleUnreadThread(c.id).catch(() => null) }))),
-          () => [] as { id: string; name: string; n: number; open: string | null }[],
+          // ✏️ 정기 개선 2026-12-30 19:35: 그 회사에서 가장 오래 기다린 새 문의 시각도 같이 (oldestUnreadAt: 그 회사 글의 시각만 · 내용은 안 읽음)
+          //   예전: ({ ...c, open: await soleUnreadThread(c.id).catch(() => null) })
+          (list) =>
+            Promise.all(
+              list.map(async (c) => {
+                const [open, oldest] = await Promise.all([soleUnreadThread(c.id).catch(() => null), oldestUnreadAt(c.id).catch(() => null)])
+                return { ...c, open, oldest }
+              }),
+            ),
+          () => [] as { id: string; name: string; n: number; open: string | null; oldest: string | null }[],
         )
-      : ([] as { id: string; name: string; n: number; open: string | null }[]),
+      : ([] as { id: string; name: string; n: number; open: string | null; oldest: string | null }[]),
   ])
   // 대화마다: 사람이 직접 쓴 마지막 글(근무자 글 · 담당자가 직접 쓴 답장) · 자동 안내 수
   // 목록은 직접 쓴 마지막 글로 줄 세우고 미리보기도 그 글로 (자동 안내가 나중에 와도 위로 올라오지 않게)
@@ -267,19 +284,58 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
           <span className="shrink-0 text-xs font-semibold whitespace-nowrap text-sub">
             <Icon name="building" className="text-mute" /> 다른 회사 새 문의
           </span>
-          {otherCos.map((c) => (
+          {/* ✏️ 정기 개선 2026-12-30 19:35: 1시간 넘게 기다린 새 문의가 있는 회사를 앞으로 (오래 기다린 순 · 나머지는 예전 순서 그대로) · 예전: otherCos.map 순서 그대로 */}
+          {otherCos
+            .map((c, i) => ({ c, i, waited: waitedMin(c.oldest) }))
+            .sort((a, b) => (b.waited >= 60 ? b.waited : -1) - (a.waited >= 60 ? a.waited : -1) || a.i - b.i)
+            .map(({ c, waited }) => (
             <form key={c.id} action={switchCompany} className="shrink-0 animate-pop" data-inbox-other={c.id}>
               <input type="hidden" name="company" value={c.id} />
               <input type="hidden" name="back" value="/admin/chat" />
               {c.open && <input type="hidden" name="open" value={`/admin/chat/${c.open}`} />}
               <SubmitButton className="chip h-8 gap-1.5 px-3 text-xs transition active:scale-95" pendingText="바꾸는 중…" track="다른 회사 문의함으로 바꾸기">
-                <span className="max-w-[9rem] truncate">{c.name}</span>
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white tabular-nums" data-inbox-other-n>
+                {/* ✏️ 정기 개선 2026-12-30 19:35: 회사 첫 글자 표시(0.25초 톡 · 글자는 ::before라 화면 글에는 안 섞임) + 짧은 이름 — '주식회사' 같은 앞뒤 말은 1px로 남겨 두고(읽기 프로그램은 그대로 읽음) 굵게, 길면 이름만 줄임 · 전체 이름은 title
+                    예전: <span className="max-w-[9rem] truncate">{c.name}</span> — '주식회사 테스…'처럼 앞말 때문에 정작 회사 이름이 잘렸음 */}
+                {(() => {
+                  const p = companyParts(c.name)
+                  const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+                  return (
+                    <span className="flex min-w-0 items-center gap-1" title={c.name} data-inbox-other-name={p.core.trim()}>
+                      <span
+                        aria-hidden
+                        data-company-mark
+                        data-initial={companyInitial(c.name)}
+                        className="grid size-5 shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] place-items-center rounded-md bg-brand-50 text-[10px] font-extrabold text-brand-700 before:content-[attr(data-initial)] motion-reduce:animate-none"
+                      />
+                      <span className="max-w-[8rem] truncate font-bold text-ink">
+                        {p.pre && <span className={legal}>{p.pre}</span>}
+                        {p.core}
+                        {p.post && <span className={legal}>{p.post}</span>}
+                      </span>
+                    </span>
+                  )
+                })()}
+                {/* ✏️ 정기 개선 2026-12-30 19:35: 수가 바뀌면 0.25초 톡 (key=수 · 움직임 줄이기면 없음) · 예전: 수만 그대로 (톡 없음) */}
+                <span
+                  key={c.n}
+                  className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white tabular-nums animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none"
+                  data-inbox-other-n
+                >
                   {c.n}
                 </span>
+                {/* ✏️ 정기 개선 2026-12-30 19:35: 가장 오래된 새 문의가 1시간 넘게 기다렸으면 '2시간째'/'1일째' (amber · 0.25초 톡 · 움직임 줄이기면 없음) — 1시간 안이면 예전처럼 안 보임
+                    글자는 ::after(data-wait-text)로 보여 줘서 칩의 원래 글('회사 이름 수')은 그대로 둠 */}
+                {waited >= 60 && (
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] font-bold whitespace-nowrap text-amber-700 after:content-[attr(data-wait-text)] motion-reduce:animate-none"
+                    title={`가장 오래된 새 문의가 ${waitedText(waited)} 기다리고 있어요`}
+                    data-inbox-other-wait={waited}
+                    data-wait-text={waitedText(waited)}
+                  />
+                )}
               </SubmitButton>
             </form>
-          ))}
+            ))}
         </div>
       )}
       {/* 같은 근무 단체방: 공고마다 확정자 + 참여한 담당자 · 참여 안 한 방·끝난 방은 아래에 접어 둠 */}

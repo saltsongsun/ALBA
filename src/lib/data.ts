@@ -296,6 +296,22 @@ export const unreadForAdmins = cache(async (companyId: string): Promise<number> 
 })
 
 /**
+ * ✏️ 정기 개선 2026-12-30 19:35 — 새로 추가: 그 회사에 온 안 읽은 근무자 문의 중 가장 오래된 글의 시각 (없으면 null)
+ * 문의함 '다른 회사 새 문의' 칩의 'n시간째' 용 · 그 회사 company_id 글만 · 시각만 읽고 내용은 안 읽음
+ */
+export async function oldestUnreadAt(companyId: string): Promise<string | null> {
+  const { data } = await db()
+    .from('messages')
+    .select('created_at')
+    .eq('company_id', companyId)
+    .eq('from_admin', false)
+    .is('read_at', null)
+    .order('created_at', { ascending: true })
+    .limit(1)
+  return ((data ?? []) as { created_at: string }[])[0]?.created_at ?? null
+}
+
+/**
  * 여러 회사를 맡은 관리자: 지금 보는 회사 말고 다른 회사에 온 새(안 읽은) 문의 수.
  * 맡은 회사 목록(adminCompanies) 안에서만, 12곳까지. 새 문의가 있는 회사만 돌려줌
  */
