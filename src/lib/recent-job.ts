@@ -28,6 +28,10 @@ export type RecentJobValues = {
   timesOther?: boolean
   /** ✏️ 정기 개선 2026-12-31 06:35 (새로 추가): 이 회사에 장소가 적힌 지난 공고가 없어 내 다른 회사 공고에서 가져온 장소면 true (칩 이름만 '내 다른 회사') */
   placesOther?: boolean
+  /** ✏️ 정기 개선 2026-12-31 07:35 (새로 추가): 이 회사 지난 공고에 지급일 안내·복장·준비물이 없어 내 다른 회사 공고에서 가져온 값이면 true (칩 이름만 '내 다른 회사' · 칸마다 따로) */
+  payDaysOther?: boolean
+  dressesOther?: boolean
+  supplyOther?: boolean
 }
 
 /** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): '최근 시간' 칩 하나 (HH:MM · open이면 종료는 '예정 종료') */

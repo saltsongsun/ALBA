@@ -52,7 +52,8 @@ const TRAIT = (j) => (j.conditions ?? []).find((c) => c.label === '일 특징')?
   const mkJob = async (jid, co, o) => {
     await rest('jobs', 'POST', {
       ...jb, id: jid, company_id: co, company: { company_name: coName[co], verified: true }, title: TITLE[jid], created_by: co === C3 ? O : N,
-      status: 'open', start_date: kday(3), end_date: kday(3), start_time: '10:00:00', end_time: '18:00:00', pay_type: 'hourly', hourly_wage: 10320, headcount: 8,
+      // ✏️ 정기 개선 2026-12-31 07:35: 시험 공고 날짜(3일 뒤)가 2027년으로 넘어가 2027 최저임금 서버 확인에 걸림 → 시험용 시급만 10,700원 (예전: hourly_wage: 10320)
+      status: 'open', start_date: kday(3), end_date: kday(3), start_time: '10:00:00', end_time: '18:00:00', pay_type: 'hourly', hourly_wage: 10700, headcount: 8,
       hidden_fields: [], required_docs: [], applications: [], attendance: [], created_at: at, audience: 'worker', location_name: `${TITLE[jid]} 행사장`, ...o,
     })
     jobs.push(jid)

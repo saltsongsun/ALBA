@@ -937,7 +937,9 @@ export default function JobForm({
       }}
       // 접힌 칸에 빠진 필수 입력이 있으면 그 칸을 펼쳐서 바로 보이게
       onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}
-      className="space-y-3"
+      // ✏️ 정기 개선 2026-12-31 07:35: 접힌 칸 요약이 휴대폰(360px)에서 '…'로 잘리지 않게 두 줄까지 (낱말 단위로 줄바꿈 · 글자는 그대로 · 펼친 칸은 예전처럼 숨김 · 띄어쓰기 없는 긴 낱말은 칸 안에서 끊음)
+      //   예전: className="space-y-3" (요약은 한 줄, 넘치면 '…')
+      className="space-y-3 [&_details:not([open])>summary_[data-fold-summary]]:line-clamp-2 [&_details:not([open])>summary_[data-fold-summary]]:whitespace-normal [&_details:not([open])>summary_[data-fold-summary]]:break-keep [&_details:not([open])>summary_[data-fold-summary]]:wrap-anywhere"
       data-mode={audience === 'expert' ? 'pro' : undefined}
     >
       {/* 고친 채로 다른 화면을 누르면 한 번 멈춤 (저장 버튼은 아래에 늘 보여서 바는 없이) */}
@@ -1379,7 +1381,8 @@ export default function JobForm({
           </Field>
           <Field label="지급일 안내" className="col-span-2">
             <input name="pay_day" className="input" defaultValue={job?.pay_day ?? ''} placeholder="행사 종료 후 7일 이내 계좌 입금" />
-            {recent && <RecentChips name="pay_day" label="최근" items={recent.payDays.map((s) => ({ key: s, text: s }))} onPick={(i) => put({ pay_day: recent.payDays[i] })} className="mt-1.5" />}
+            {/* ✏️ 정기 개선 2026-12-31 07:35: 이 회사 지난 공고에 지급일 안내가 없어 내 다른 회사 값이면 칩 이름만 '내 다른 회사' (예전: label="최근") */}
+            {recent && <RecentChips name="pay_day" label={recent.payDaysOther ? '내 다른 회사' : '최근'} items={recent.payDays.map((s) => ({ key: s, text: s }))} onPick={(i) => put({ pay_day: recent.payDays[i] })} className="mt-1.5" />}
           </Field>
         </div>
         <Check
@@ -1476,23 +1479,25 @@ export default function JobForm({
         )}
       </Fold>
 
+      {/* ✏️ 정기 개선 2026-12-31 07:35: 다 비어 있고 내 다른 회사 복장·준비물 칩이 있으면 접힌 요약 끝에 '· 내 다른 회사 값 있음' (펼치기 전에 보이게 · 예전: 늘 '복장·준비물·현장 담당자') */}
       <Fold
         title="근무 안내"
         summary={brief(
           [v('dress_code') && `복장 ${v('dress_code')}`, v('supplies') && `준비물 ${v('supplies')}`, v('manager_name') && `담당 ${v('manager_name')}`]
             .filter(Boolean)
-            .join(' · ') || '복장·준비물·현장 담당자',
+            .join(' · ') || (recent?.dressesOther || recent?.supplyOther ? '복장·준비물·현장 담당자 · 내 다른 회사 값 있음' : '복장·준비물·현장 담당자'),
         )}
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="복장">
             <input name="dress_code" className="input" defaultValue={job?.dress_code ?? ''} placeholder="검정 바지, 운동화 (상의 스태프 티 지급)" />
             {/* ✏️ 정기 개선 2026-12-02 13:36: 새 공고 — 지난 공고의 복장 · 준비물 '최근' 칩 */}
-            {recent && <RecentChips name="dress_code" label="최근" items={(recent.dresses ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ dress_code: recent.dresses![i] })} className="mt-1.5" />}
+            {/* ✏️ 정기 개선 2026-12-31 07:35: 복장·준비물도 내 다른 회사 값이면 칩 이름만 '내 다른 회사' (예전: label="최근") */}
+            {recent && <RecentChips name="dress_code" label={recent.dressesOther ? '내 다른 회사' : '최근'} items={(recent.dresses ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ dress_code: recent.dresses![i] })} className="mt-1.5" />}
           </Field>
           <Field label="준비물">
             <input name="supplies" className="input" defaultValue={job?.supplies ?? ''} placeholder="신분증, 보조배터리" />
-            {recent && <RecentChips name="supplies" label="최근" items={(recent.supplyList ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ supplies: recent.supplyList![i] })} className="mt-1.5" />}
+            {recent && <RecentChips name="supplies" label={recent.supplyOther ? '내 다른 회사' : '최근'} items={(recent.supplyList ?? []).map((s) => ({ key: s, text: s }))} onPick={(i) => put({ supplies: recent.supplyList![i] })} className="mt-1.5" />}
           </Field>
           <Field label="현장 담당자">
             {/* ✏️ 정기 개선 2026-12-04 07:36: 칸에 '담당'을 그대로 적는 일이 있어 이름을 적는 칸인 걸 보이게 (예전: placeholder 없음) */}

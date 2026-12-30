@@ -31,7 +31,8 @@ export default function Fold({
             {title}
             {badge}
           </span>
-          {summary && <span className="mt-0.5 block truncate text-sm text-mute group-open:hidden">{summary}</span>}
+          {/* ✏️ 정기 개선 2026-12-31 07:35: data-fold-summary 표시만 더함 (공고 쓰기 화면에서 접힌 요약을 두 줄까지 보이려고 · 보이는 모양은 그대로) */}
+          {summary && <span className="mt-0.5 block truncate text-sm text-mute group-open:hidden" data-fold-summary>{summary}</span>}
         </span>
         <svg
           viewBox="0 0 24 24"

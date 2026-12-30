@@ -75,11 +75,16 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   //   예전: !recent0.times?.length 일 때만 읽고 select('start_time, end_time, conditions, company_id, status, created_at') · times만 채움
   const needTimes = !recent0.times?.length
   const needPlaces = !recent0.places.length
+  // ✏️ 정기 개선 2026-12-31 07:35 (새로 추가): 지급일 안내·복장·준비물도 이 회사 지난 공고에 없으면 같은 내 다른 회사 공고에서 2개씩 (칸마다 따로 · 글자만 넘김 · 현장 담당자처럼 사람 정보는 안 가져옴)
+  const needPay = !recent0.payDays.length
+  const needDress = !recent0.dresses?.length
+  const needSupply = !recent0.supplyList?.length
   const recent =
-    (needTimes || needPlaces) && mine.length
+    // ✏️ 정기 개선 2026-12-31 07:35: 지급일·복장·준비물이 없을 때도 읽음 · select에 pay_day, dress_code, supplies 더함 (예전: (needTimes || needPlaces) 일 때만 · select('start_time, end_time, conditions, location_name, address, lat, lng, gps_radius_m, company_id, status, created_at'))
+    (needTimes || needPlaces || needPay || needDress || needSupply) && mine.length
       ? await db()
           .from('jobs')
-          .select('start_time, end_time, conditions, location_name, address, lat, lng, gps_radius_m, company_id, status, created_at')
+          .select('start_time, end_time, conditions, location_name, address, lat, lng, gps_radius_m, pay_day, dress_code, supplies, company_id, status, created_at')
           .in('company_id', mine.map((c) => c.id))
           .neq('status', 'cancelled')
           .order('created_at', { ascending: false })
@@ -88,11 +93,20 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
             (r) => {
               const rows = ((r.data ?? []) as (Parameters<typeof recentTimes>[0][number] & Parameters<typeof recentJobValues>[0][number] & { company_id: string; status: string })[]).filter((j) => j.status !== 'cancelled' && mine.some((c) => c.id === j.company_id))
               const times = needTimes ? recentTimes(rows, 2) : []
-              const places = needPlaces ? recentJobValues(rows).places.slice(0, 2) : []
+              // ✏️ 정기 개선 2026-12-31 07:35: 같은 줄들에서 한 번만 계산 (예전: needPlaces일 때 recentJobValues(rows).places만)
+              const sib = recentJobValues(rows)
+              const places = needPlaces ? sib.places.slice(0, 2) : []
+              const payDays = needPay ? sib.payDays.slice(0, 2) : []
+              const dresses = needDress ? (sib.dresses ?? []).slice(0, 2) : []
+              const supplyList = needSupply ? (sib.supplyList ?? []).slice(0, 2) : []
               return {
                 ...recent0,
                 ...(times.length ? { times, timesOther: true } : {}),
                 ...(places.length ? { places, placesOther: true } : {}),
+                // ✏️ 정기 개선 2026-12-31 07:35 (새로 추가): 지급일 안내·복장·준비물 (이 회사 값이 있으면 그 값 그대로)
+                ...(payDays.length ? { payDays, payDaysOther: true } : {}),
+                ...(dresses.length ? { dresses, dressesOther: true } : {}),
+                ...(supplyList.length ? { supplyList, supplyOther: true } : {}),
               }
             },
             () => recent0,
