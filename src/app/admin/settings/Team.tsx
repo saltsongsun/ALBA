@@ -8,6 +8,8 @@ import { fmtJoinCode, joinCodeOf } from '@/lib/joinCode'
 import type { AdminUser } from '@/lib/session'
 import { fmtDate, kstDate, kstTime, waitedText } from '@/lib/time'
 import SibInvite, { type SibAdmin } from './SibInvite' // ✏️ 정기 개선 2026-12-25 10:35: 새로 추가
+import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-30 12:35: 가입 신청 줄 '다른 회사 ○○ n일' (새로 추가)
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-30 12:35: 가입 신청 줄 짧은 회사 이름 (새로 추가)
 
 type Person = { id: string; name: string; phone: string }
 
@@ -68,6 +70,58 @@ export default async function Team({ admin }: { admin: AdminUser }) {
   )
   const now = Date.now()
   const today = kstDate(now)
+  // ✏️ 정기 개선 2026-12-30 12:35 (새로 추가): 가입 신청한 사람이 '아는 사람'인지 보여 주는 기록 — 승인 전에 확인하기 쉽게
+  //   ① 이 회사에서 출근한 날 (이 회사 기록만) ② 내가 함께 맡은 다른 회사의 관리자인지 ③ 그 회사에서 출근한 날
+  //   다른 회사는 내가 소속된 곳만 (최고 관리자로 둘러보는 회사·지금 회사는 뺌 · 위 '내 다른 회사 관리자'와 같은 기준) · 못 읽으면 표시 없음 (승인·거절은 그대로)
+  const reqKnown = new Map<string, { here: number; admin: string[]; sib: SibWork[] }>()
+  if (owner && reqs.length) {
+    const reqIds = reqs.map((r) => r.user_id)
+    const sibOf = admin.isSuper ? [] : admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+    const coIds = [admin.companyId, ...sibOf.map((c) => c.id)]
+    const [att, mem] = await Promise.all([
+      db()
+        .from('attendance')
+        .select('user_id, company_id, work_date, clock_in')
+        .in('company_id', coIds)
+        .in('user_id', reqIds)
+        .lte('work_date', today)
+        .range(0, 4999)
+        .then(
+          (r) => (r.error ? [] : ((r.data ?? []) as { user_id: string; company_id: string; work_date: string; clock_in: string | null }[])),
+          () => [],
+        ),
+      sibOf.length
+        ? db()
+            .from('company_members')
+            .select('user_id, company_id')
+            .in(
+              'company_id',
+              sibOf.map((c) => c.id),
+            )
+            .in('user_id', reqIds)
+            .then(
+              (r) => (r.error ? [] : ((r.data ?? []) as { user_id: string; company_id: string }[])),
+              () => [],
+            )
+        : ([] as { user_id: string; company_id: string }[]),
+    ])
+    for (const uid of reqIds) {
+      // 한 번 더 확인: 이 회사·내가 맡은 다른 회사 기록만 · 출근한 날 · 오늘까지
+      const days = new Map<string, Set<string>>()
+      for (const a of att) {
+        if (a.user_id !== uid || !a.clock_in || a.work_date > today || !coIds.includes(a.company_id)) continue
+        days.set(a.company_id, (days.get(a.company_id) ?? new Set<string>()).add(a.work_date))
+      }
+      reqKnown.set(uid, {
+        here: days.get(admin.companyId)?.size ?? 0,
+        admin: sibOf.filter((c) => mem.some((m) => m.user_id === uid && m.company_id === c.id)).map((c) => c.name),
+        sib: sibOf
+          .filter((c) => days.has(c.id))
+          .map((c) => ({ name: c.name, days: days.get(c.id)!.size }))
+          .sort((x, y) => y.days - x.days),
+      })
+    }
+  }
   const ownerNames = members.filter((m) => m.role === 'owner').map((m) => people.get(m.user_id)?.name).filter(Boolean)
   // 대표 관리자 먼저
   const sorted = [...members].sort((a, b) => (a.role === b.role ? 0 : a.role === 'owner' ? -1 : 1))
@@ -139,8 +193,12 @@ export default async function Team({ admin }: { admin: AdminUser }) {
           <p className="font-bold text-amber-900">가입 신청 {reqs.length}명</p>
           {reqs.map((r) => {
             const p = people.get(r.user_id)
+            // ✏️ 정기 개선 2026-12-30 12:35: 함께한 기록 (이 회사 출근 · 내 다른 회사 관리자 · 내 다른 회사 출근) — 하나도 없으면 승인 두 번째 누름 글자를 '그래도 승인?'으로
+            const known = reqKnown.get(r.user_id)
+            const knownAny = !!known && (known.here > 0 || known.admin.length > 0 || known.sib.length > 0)
             return (
-              <div key={r.user_id} className="flex items-center gap-2 rounded-xl bg-white p-3" data-join-req={r.user_id}>
+              // ✏️ 정기 개선 2026-12-30 12:35: flex-wrap 추가 — 맨 아래 '함께한 기록' 줄이 버튼 아래 한 줄을 다 쓰게 (예전: "flex items-center gap-2 rounded-xl bg-white p-3")
+              <div key={r.user_id} className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-3" data-join-req={r.user_id}>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold">{p?.name ?? '회원'}</span>
                   {/* 아는 사람인지 바로 전화로 확인 (번호를 누르면 전화) */}
@@ -164,10 +222,47 @@ export default async function Team({ admin }: { admin: AdminUser }) {
                   </ConfirmSubmit>
                 </form>
                 <form action={decideJoin.bind(null, r.user_id, true)} className="shrink-0">
-                  <ConfirmSubmit className="btn-primary btn-sm" confirmText="승인?">
+                  {/* ✏️ 정기 개선 2026-12-30 12:35: 함께한 기록이 없으면 '그래도 승인?' (예전: 늘 confirmText="승인?") */}
+                  <ConfirmSubmit className="btn-primary btn-sm" confirmText={known && !knownAny ? '그래도 승인?' : '승인?'}>
                     승인
                   </ConfirmSubmit>
                 </form>
+                {/* ✏️ 정기 개선 2026-12-30 12:35 (새로 추가): 함께한 기록 칩 — 버튼 아래 한 줄 (360px에서 넘치면 다음 줄로) · 0.2초 톡 · 움직임 줄이기면 없음
+                    이 회사 출근(초록) · 내 다른 회사 관리자(파랑) · 내 다른 회사 출근(파랑, 지원자 탭과 같은 배지) · 없으면 회색 '함께한 기록 없음' */}
+                {known && (
+                  <span className="flex w-full flex-wrap items-center gap-1" data-join-known={knownAny ? 'yes' : 'none'}>
+                    {known.here > 0 && (
+                      <span
+                        className="badge animate-pop bg-emerald-50 text-emerald-700 [animation-duration:200ms] motion-reduce:animate-none"
+                        data-join-known-here={known.here}
+                      >
+                        이 회사 근무 {known.here}일
+                      </span>
+                    )}
+                    {known.admin.length > 0 && (
+                      <span
+                        className="badge max-w-full animate-pop gap-1 bg-brand-50 text-brand-700 [animation-duration:200ms] motion-reduce:animate-none"
+                        title={`내가 함께 맡은 회사의 관리자 · ${known.admin.join(' · ')}`}
+                        data-join-known-admin={known.admin.length}
+                      >
+                        {known.admin.length === 1 ? (
+                          <>
+                            <span className="shrink-0">다른 회사</span> <b className="min-w-0 truncate font-bold">{companyParts(known.admin[0]).core}</b>{' '}
+                            <span className="shrink-0">관리자</span>
+                          </>
+                        ) : (
+                          <span className="whitespace-nowrap">내 다른 회사 {known.admin.length}곳 관리자</span>
+                        )}
+                      </span>
+                    )}
+                    <SibWorkBadge rows={known.sib} />
+                    {!knownAny && (
+                      <span className="badge bg-gray-100 text-sub" data-join-known-none>
+                        앱에서 함께한 기록 없음
+                      </span>
+                    )}
+                  </span>
+                )}
               </div>
             )
           })}
@@ -266,16 +361,30 @@ export default async function Team({ admin }: { admin: AdminUser }) {
           // 관리자(대표 아님)는 언제 합류했는지 · 사흘 안이면 '새로' (누가 우리 회사 자료를 보는지 한눈에)
           const joined = m.role === 'admin' && m.created_at ? kstDate(m.created_at) : null
           const fresh = !!joined && now - Date.parse(m.created_at) < JOINED_DAYS * 864e5
+          // ✏️ 정기 개선 2026-12-30 12:35 (새로 추가): 방금(10분 안) 합류한 관리자 — 위 가입 신청에서 '승인'을 누르고 돌아왔을 때 어느 줄이 새로 생겼는지 보이게
+          //   '새로' 대신 '✓ 방금 합류' 톡 (0.25초) + 줄 테두리가 한 번 퍼짐 (0.3초 · 움직임 줄이기면 둘 다 없음)
+          const just = fresh && now - Date.parse(m.created_at) < 10 * 60_000
           return (
-            <li key={m.user_id} className="flex items-center gap-2 py-2.5" data-admin-row={m.role}>
+            // ✏️ 정기 개선 2026-12-30 12:35: 방금 합류면 둥근 모서리 + data-ring-once (옆 여백은 그대로라 이름 줄이 다른 줄과 맞음 · 예전: 늘 className="flex items-center gap-2 py-2.5")
+            <li
+              key={m.user_id}
+              className={just ? 'flex items-center gap-2 rounded-xl py-2.5' : 'flex items-center gap-2 py-2.5'}
+              data-admin-row={m.role}
+              data-ring-once={just ? '' : undefined}
+              data-admin-just={just ? '' : undefined}
+            >
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <b className="truncate">{p?.name ?? '관리자'}</b>
                   {me && <span className="shrink-0 text-sm text-mute">(나)</span>}
                   <span className={`badge shrink-0 ${m.role === 'owner' ? 'bg-brand-50 text-brand-700' : 'bg-gray-100 text-sub'}`}>{m.role === 'owner' ? '대표' : '관리자'}</span>
+                  {/* ✏️ 정기 개선 2026-12-30 12:35: 10분 안이면 '✓ 방금 합류' (예전: 사흘 동안 늘 '새로') · 움직임 줄이기면 톡 없음 */}
                   {fresh && (
-                    <span className="badge shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] bg-emerald-50 text-emerald-700" data-admin-new>
-                      새로
+                    <span
+                      className="badge shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] bg-emerald-50 text-emerald-700 motion-reduce:animate-none"
+                      data-admin-new={just ? 'just' : ''}
+                    >
+                      {just ? '✓ 방금 합류' : '새로'}
                     </span>
                   )}
                 </span>
