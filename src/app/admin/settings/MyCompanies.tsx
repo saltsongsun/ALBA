@@ -9,6 +9,7 @@ import { MIN_WAGE_2026 } from '@/lib/pay'
 import { MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 칩 (새 파일)
 import MyCompanySwitch from './MyCompanySwitch'
 import MyCoFix, { MyCoLand, type FixKey } from './MyCoFix' // ✏️ 정기 개선 2026-12-30 17:35: 주황 칩을 누르면 그 회사 설정의 그 칸으로 (새 파일)
+import MyCoBack from './MyCoBack' // ✏️ 정기 개선 2026-12-30 18:35: 다른 회사 설정으로 넘어온 뒤 '‹ 돌아가기' 줄 (새 파일)
 
 /** '설정 보기' 버튼이 회사 id를 실어 보내는 빈 폼 */
 const MY_COS_FORM = 'my-cos-switch'
@@ -39,6 +40,9 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
   const needCos = list.filter((c) => needOf(c) > 0).length
   const cur = list.find((c) => c.current)
   return (
+    // ✏️ 정기 개선 2026-12-30 18:35: 바깥을 묶음(<>)으로 — 위에 '‘○○’에서 넘어왔어요 · ‹ 돌아가기' 줄 (넘어온 뒤에만 · 없으면 아무것도 안 그림)
+    <>
+    <MyCoBack current={cur?.id} list={list.map((c) => ({ id: c.id, name: c.name, short: companyParts(c.name).core.trim() }))} form={MY_COS_FORM} />
     <details className="group card overflow-hidden p-0" data-my-cos={list.length} data-my-cos-need={needCos}>
       <summary className="tap flex min-w-0 cursor-pointer list-none items-center gap-2 px-4 py-3 before:hidden [&::-webkit-details-marker]:hidden">
         {/* 회사 첫 글자 동그라미 3개까지 겹쳐서 */}
@@ -82,7 +86,8 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
             ].filter(Boolean) as [string, FixKey][]
           )
           // ✏️ 정기 개선 2026-12-30 17:35: 칩 버튼에 같이 넘기는 것 (그 회사 · 지금 회사인지 · 회사 바꾸기 폼)
-          const fix = { id: c.id, short: companyParts(c.name).core.trim(), current: c.current, form: MY_COS_FORM }
+          // ✏️ 정기 개선 2026-12-30 18:35: from(지금 회사 id) 추가 — 넘어간 뒤 '‹ 돌아가기' 줄에 씀 (예전: from 없음)
+          const fix = { id: c.id, short: companyParts(c.name).core.trim(), current: c.current, form: MY_COS_FORM, from: cur?.id }
           // 막대 4칸: 채움(다 채우면 초록) · 번호 숫자 다름(주황) · 빈 칸(회색)
           const seg = [c.biz === 'bad' ? 'bad' : c.biz === 'ok' ? 'on' : 'off', c.address ? 'on' : 'off', c.seal ? 'on' : 'off', c.contact ? 'on' : 'off']
           const allOk = need === 0
@@ -102,7 +107,8 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
                     지금 보는 중
                   </span>
                 ) : (
-                  <MyCompanySwitch id={c.id} name={c.name} form={MY_COS_FORM} />
+                  // ✏️ 정기 개선 2026-12-30 18:35: from(지금 회사 id) 추가 — 넘어간 뒤 '‹ 돌아가기' 줄에 씀 (예전: from 없음)
+                  <MyCompanySwitch id={c.id} name={c.name} form={MY_COS_FORM} from={cur?.id} />
                 )}
               </div>
               <div className="flex min-w-0 items-center gap-2" title="사업자등록번호 · 회사 주소 · 직인 · 문의 연락처">
@@ -177,5 +183,6 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
         설정은 회사마다 따로예요 · 여기서 고치면 <b className="font-semibold text-sub">‘{cur ? companyParts(cur.name).core.trim() : ''}’</b>만 바뀌어요
       </p>
     </details>
+    </>
   )
 }

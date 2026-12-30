@@ -7,6 +7,7 @@
 // · 저장하지 않은 내용이 있으면 '설정 보기'처럼 한 번 멈추고 알림 → 4초 안에 다시 누르면 바꿈
 // · 누를 때 0.15초 살짝 눌림 · 칩 글자는 그대로, 끝에 '›'만 (::after — 그래서 넓은 누르는 곳 'tap'은 안 씀) (움직임 줄이기면 움직임 없음)
 import { useEffect, useRef, type ReactNode } from 'react'
+import { markFrom } from './MyCoBack' // ✏️ 정기 개선 2026-12-30 18:35: 넘어간 뒤 '‹ 돌아가기' 줄 (새 파일)
 
 export type FixKey = 'business_no' | 'company_address' | 'seal' | 'contact_phone' | 'default_hourly_wage'
 const KEYS: FixKey[] = ['business_no', 'company_address', 'seal', 'contact_phone', 'default_hourly_wage']
@@ -58,6 +59,7 @@ export default function MyCoFix({
   short,
   current,
   form,
+  from, // ✏️ 정기 개선 2026-12-30 18:35: 지금 회사 id (새로 추가 — '‹ 돌아가기' 줄에 씀)
   field,
   label,
   className,
@@ -68,6 +70,7 @@ export default function MyCoFix({
   short: string
   current: boolean
   form: string
+  from?: string // ✏️ 정기 개선 2026-12-30 18:35: 새로 추가
   field: FixKey
   label: string
   className: string
@@ -101,6 +104,7 @@ export default function MyCoFix({
         } catch {
           /* 못 남겨도 회사는 바뀜 */
         }
+        markFrom(from, id) // ✏️ 정기 개선 2026-12-30 18:35: '어디서 → 어디로' 남김 (새로 추가)
       }}
       className={cls}
       data-my-co-fix={field}

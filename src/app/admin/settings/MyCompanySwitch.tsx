@@ -5,9 +5,11 @@
 // 누를 때 0.15초 살짝 눌림 (움직임 줄이기면 없음)
 import { useRef } from 'react'
 import { companyParts } from '@/components/CompanyMark'
+import { markFrom } from './MyCoBack' // ✏️ 정기 개선 2026-12-30 18:35: 넘어간 뒤 '‹ 돌아가기' 줄 (새 파일)
 
 /** form: 회사 id를 실어 보내는 빈 폼의 id (MyCompanies 안에 한 번만 둠) */
-export default function MyCompanySwitch({ id, name, form }: { id: string; name: string; form: string }) {
+// ✏️ 정기 개선 2026-12-30 18:35: from(지금 회사 id) 추가 — 누르면 이 창에 '어디서 → 어디로'만 남겨 넘어간 화면에서 '‹ 돌아가기' 줄 (예전: { id, name, form })
+export default function MyCompanySwitch({ id, name, form, from }: { id: string; name: string; form: string; from?: string }) {
   const armedUntil = useRef(0)
   return (
     <button
@@ -21,7 +23,9 @@ export default function MyCompanySwitch({ id, name, form }: { id: string; name: 
           e.preventDefault()
           armedUntil.current = Date.now() + 4000
           window.dispatchEvent(new Event('unsaved:switch'))
+          return // ✏️ 정기 개선 2026-12-30 18:35: 멈출 때는 아래 기록 안 함 (새로 추가)
         }
+        markFrom(from, id) // ✏️ 정기 개선 2026-12-30 18:35: 바꿀 때만 '어디서 → 어디로' 남김 (새로 추가)
       }}
       className="tap shrink-0 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-brand-700 transition duration-150 hover:border-brand-500 active:scale-95 motion-reduce:transition-none"
       data-my-co-switch={id}
