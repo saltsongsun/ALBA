@@ -85,11 +85,14 @@ export default function OtherCompanyWork({ rows }: { rows: OtherWork[] }) {
  * - 저장하지 않은 내용이 있으면 회사 고르기처럼 한 번 멈추고 알림 → 4초 안에 다시 누르면 바꿈
  * - 누를 때 0.15초 옅은 파란 바탕 · 바꾸는 중엔 '›' 대신 도는 표시 (움직임 줄이기면 색만 바로 · 돌지 않음)
  */
-function RowGo({ name }: { name: string }) {
+// ✏️ 정기 개선 2026-12-31 01:35: export 더함 + 글자·기록 이름을 바꿀 수 있게 what·track (주면 '○○로 바꿔서 {what}' · 안 주면 예전 그대로 '이 사람 보기')
+//   '앞으로 14일 근무' 줄(OtherCompanyNext)에서도 같은 버튼을 씀 · 예전: function RowGo({ name }: { name: string }) · label = `${short}${roJosa(short)} 바꿔서 이 사람 보기` · data-track="다른 회사에서 근무자 보기"
+//   next: '앞으로 14일 근무' 줄이면 data-worker-other-next-go (예전 줄의 data-worker-other-go는 그대로)
+export function RowGo({ name, what = '이 사람 보기', track = '다른 회사에서 근무자 보기', next = false }: { name: string; what?: string; track?: string; next?: boolean }) {
   const { pending } = useFormStatus()
   const armedUntil = useRef(0)
   const short = companyParts(name).core
-  const label = `${short}${roJosa(short)} 바꿔서 이 사람 보기`
+  const label = `${short}${roJosa(short)} 바꿔서 ${what}`
   return (
     <button
       type="submit"
@@ -97,7 +100,7 @@ function RowGo({ name }: { name: string }) {
       aria-busy={pending}
       aria-label={label}
       title={label}
-      data-track="다른 회사에서 근무자 보기"
+      data-track={track}
       onClick={(e) => {
         if (document.documentElement.dataset.unsavedForm === '1' && Date.now() > armedUntil.current) {
           e.preventDefault()
@@ -106,7 +109,8 @@ function RowGo({ name }: { name: string }) {
         }
       }}
       className="absolute -inset-x-1.5 -top-0.5 bottom-0 flex items-center justify-end rounded-md pr-1 text-mute transition-colors duration-150 hover:bg-brand-500/5 hover:text-brand-600 active:bg-brand-500/10 disabled:bg-brand-500/10 disabled:text-brand-600 motion-reduce:transition-none"
-      data-worker-other-go
+      data-worker-other-go={next ? undefined : ''} // ✏️ 정기 개선 2026-12-31 01:35: next면 아래 이름으로 (예전: data-worker-other-go)
+      data-worker-other-next-go={next ? '' : undefined}
     >
       {pending ? (
         <svg aria-hidden viewBox="0 0 20 20" className="size-3.5 animate-spin motion-reduce:animate-none" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round">

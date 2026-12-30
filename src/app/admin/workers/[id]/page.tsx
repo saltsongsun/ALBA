@@ -192,12 +192,14 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
   //   위 '내 다른 회사'와 같은 회사만 (내가 소속된 곳 · 최고 관리자로 둘러보는 회사·지금 보는 회사는 빼고) · 공고 제목·다른 사람 정보는 안 가져옴
   //   고른 날(available_dates)·날짜별 시간(day_times)·밤샘 근무 반영 · 확정만 (대기·취소·미선발 빼고) · 모집 중/마감 공고만
   const nextUntil = new Date(Date.parse(`${today}T00:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10)
-  type NextRaw = { company_id: string; date: string; start: string; end: string; open: boolean; a: number; b: number }
+  // ✏️ 정기 개선 2026-12-31 01:35: job 더함 (그 회사 공고 id — 줄을 누르면 그 회사로 바꾸고 그 공고로 · 예전: job 없음)
+  type NextRaw = { company_id: string; job: string; date: string; start: string; end: string; open: boolean; a: number; b: number }
   const otherNextP: Promise<NextRaw[]> = otherMine.length
     ? Promise.resolve(
         db()
           .from('applications')
-          .select('company_id, status, available_dates, job:jobs(company_id, status, start_date, end_date, start_time, end_time, day_times, conditions)')
+          // ✏️ 정기 개선 2026-12-31 01:35: job_id 더함 (예전: 'company_id, status, available_dates, job:jobs(…)' · 나머지 그대로)
+          .select('company_id, job_id, status, available_dates, job:jobs(company_id, status, start_date, end_date, start_time, end_time, day_times, conditions)')
           .eq('user_id', id)
           .eq('status', 'approved')
           .in('company_id', otherMine.map((c) => c.id))
@@ -205,7 +207,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           .then((r) => {
             const now = Date.now()
             const out: NextRaw[] = []
-            for (const a of must(r) as unknown as { company_id: string; status: string; available_dates: string[] | null; job: (Pick<Job, 'company_id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times' | 'conditions'>) | null }[]) {
+            for (const a of must(r) as unknown as { company_id: string; job_id: string; status: string; available_dates: string[] | null; job: (Pick<Job, 'company_id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times' | 'conditions'>) | null }[]) {
               const j = a.job
               // 한 번 더 확인: 확정 · 내가 맡은 다른 회사 · 공고도 같은 회사 · 모집 중/마감 · 14일 안
               if (a.status !== 'approved' || !j || j.company_id !== a.company_id || !otherMine.some((c) => c.id === a.company_id)) continue
@@ -217,7 +219,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
                 let e = kstAt(d, t.end_time).getTime()
                 if (e <= s) e += 86_400_000
                 if (e <= now) continue // 오늘 이미 끝난 근무는 뺌
-                out.push({ company_id: a.company_id, date: d, start: hhmm(t.start_time), end: hhmm(t.end_time), open: isEndOpen(j), a: s, b: e })
+                out.push({ company_id: a.company_id, job: a.job_id, date: d, start: hhmm(t.start_time), end: hhmm(t.end_time), open: isEndOpen(j), a: s, b: e }) // ✏️ 정기 개선 2026-12-31 01:35: job 더함
               }
             }
             return out.sort((x, y) => x.a - y.a).slice(0, 60)
@@ -285,6 +287,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
     end: n.end,
     open: n.open,
     clash: myWins.some((w) => w.s < n.b && n.a < w.e) ? 'time' : myWins.some((w) => w.d === n.date) ? 'day' : null,
+    job: n.job, // ✏️ 정기 개선 2026-12-31 01:35 — 새로 추가
   }))
   // ✏️ 사용자 요청 2026-12-12 "일정변경이 된거면 종료를 안누름이 아니라 변경동의" — 새로 추가: 오늘 근무 중인 기록이 있을 때만 이 사람의 답 기다림 근무시간 변경 요청 (이 회사 요청만)
   const waitAsks = atts.some((a) => a.work_date === today && !!a.clock_in && !a.clock_out)
@@ -448,7 +451,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           {/* ✏️ 정기 개선 2026-12-31 00:35: workerId 더함 — 줄을 누르면 그 회사로 바꾸고 이 사람 화면으로 (예전: rows만) */}
           <OtherCompanyWorkList rows={otherWork} workerId={u.id} />
           {/* ✏️ 정기 개선 2026-12-30 01:35: 내 다른 회사에서 확정된 앞으로 14일 근무 (회사 · 날짜 · 시간 · 이 회사 근무와 겹침/같은 날) — 예전: 없음 */}
-          <OtherCompanyNext rows={otherNext} today={today} />
+          {/* ✏️ 정기 개선 2026-12-31 01:35: workerId 더함 (줄을 누르면 그 회사로 바꾸고 그 공고 화면 · 예전: rows·today만) */}
+          <OtherCompanyNext rows={otherNext} today={today} workerId={u.id} />
           {/* ✏️ 오늘 근무 한 줄: 전화 받고 '지금 어디예요?' 할 때 바로 · 누르면 그 공고 출퇴근 탭 — 정기 개선 2026-11-26 17:35 */}
           {workLine && <TodayWorkLine line={workLine} className="animate-rise rounded-xl bg-bg px-3 py-2 [animation-duration:250ms]" data-worker-today />}
           {/* 경력 (본인이 적은 행사 경험) */}
@@ -481,7 +485,9 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
             {related && (
               <>
             <dt className="text-mute">주민등록번호</dt>
-            <dd>
+            {/* ✏️ 정기 개선 2026-12-31 01:35: 360px에서 '전체 보기' 버튼이 혼자 다음 줄로 떨어지던 것 — 가린 번호 글자 사이를 살짝 좁히고(tracking-tight) 버튼과의 간격 8→6px로 한 줄에 (글자·버튼·기록 그대로 · 더 좁으면 예전처럼 줄바꿈)
+                예전: <dd> */}
+            <dd className="min-w-0 [&_.font-mono]:tracking-tight [&_form]:gap-x-1.5" data-worker-rrn>
               <RevealRrn userId={u.id} masked={u.rrn_masked} />
             </dd>
             <dt className="text-mute">주소</dt>
