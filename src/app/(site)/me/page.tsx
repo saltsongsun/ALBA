@@ -73,6 +73,7 @@ import { accountAskers, askersText } from '@/lib/accountAsk'
 import { VIEW_COOKIE } from '@/lib/view'
 // ✏️ 정기 개선 2026-12-01 20:36: 이번 주 칸의 회사 첫 글자 (문의함·공고 모음과 같은 규칙)
 import { companyInitial } from '@/components/CompanyMark'
+import { WeekCoPick } from '@/components/WeekCoPick' // ✏️ 정기 개선 2026-12-30 23:35: 이번 주 회사 칩
 // ✏️ 정기 개선 2026-12-06 02:36: 서명한 서류를 달별로 묶을 때 '2026년 11월' (관리자 서류 메뉴·지난 공고와 같은 글자)
 import { monthLabel } from '@/lib/docList'
 import { overlapAll } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 20:35: 확정된 내 근무끼리 겹치는지
@@ -741,6 +742,17 @@ export default async function MePage(props: PageProps<'/me'>) {
   // ✏️ 정기 개선 2026-12-01 20:36: 이번 주에 두 회사 이상 일하면 칸마다 점 대신 그날 회사 첫 글자 (어느 날이 어느 회사 일인지 한눈에 · 한 회사만이면 예전처럼 점)
   const weekCos = new Set(weekWork.flat().map((a) => a.job.company_id))
   const weekInitials = (w: AppWithJob[]) => [...new Map(w.map((a) => [a.job.company_id, companyInitial(a.job.company?.company_name ?? '회사')])).values()].slice(0, 2)
+  // ✏️ 정기 개선 2026-12-30 23:35 — 새로 추가: 이번 주 확정 근무가 두 회사 이상이면 회사별 근무 날 수 (칸의 첫 글자가 어느 회사인지 + 누르면 그 회사 날만 진하게) · 많은 날 → 이름 순
+  const weekCoList =
+    weekCos.size > 1
+      ? [...weekCos]
+          .map((cid) => ({
+            id: cid,
+            name: weekWork.flat().find((a) => a.job.company_id === cid)?.job.company?.company_name ?? '회사',
+            days: weekWork.filter((w) => w.some((a) => a.job.company_id === cid)).length,
+          }))
+          .sort((x, y) => y.days - x.days || x.name.localeCompare(y.name, 'ko'))
+      : []
   // 서류는 근무가 확정된 동안만 열 수 있음 (지원 취소·확정 되돌림이면 관리자 문의)
   const appStatus = new Map(apps.map((a) => [a.job_id, a.status]))
   const docOpen = (jobId: string) => canOpenJobDocs(appStatus.get(jobId))
@@ -1402,7 +1414,21 @@ export default async function MePage(props: PageProps<'/me'>) {
                 </>
               )
               return (
-                <li key={d}>
+                // ✏️ 정기 개선 2026-12-30 23:35: 칸에 날짜·회사 표시 + 회사 칩으로 흐리게(0.2초) + 달 바뀌는 날 '1월' 표시 자리(relative) — 예전: <li key={d}>
+                <li
+                  key={d}
+                  className="relative transition-opacity duration-200 motion-reduce:transition-none data-[week-dim]:opacity-30"
+                  data-week-day={d}
+                  data-week-cos={[...new Set(w.map((a) => a.job.company_id))].join(' ') || undefined}
+                >
+                  {/* ✏️ 정기 개선 2026-12-30 23:35 — 새로 추가: 이번 주 안에서 달이 바뀌는 날(1일) 칸 위에 작은 '1월' (칸 크기 그대로 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+                  {i > 0 && d.endsWith('-01') && (
+                    <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-1.5 z-[1] flex justify-center">
+                      <span className="animate-[pop_0.25s_var(--ease-spring)_both] rounded-full bg-ink px-1 text-[9px] leading-[13px] font-bold text-white motion-reduce:animate-none" style={{ animationDelay: `${i * 30 + 150}ms` }} data-week-month={Number(d.slice(5, 7))}>
+                        {Number(d.slice(5, 7))}월
+                      </span>
+                    </span>
+                  )}
                   {w.length ? (
                     <a
                       // ✏️ 정기 개선 2026-12-07 20:35: 겹치는 날은 겹침 칸으로 · 읽어 주기에 '시간 겹침' (예전: 늘 그날 근무 카드로)
@@ -1455,6 +1481,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               <span aria-hidden className="inline-block h-3 w-4 rounded border border-dashed border-brand-400 bg-brand-50/60" /> 점선은 확정 대기
             </p>
           )}
+          {/* ✏️ 정기 개선 2026-12-30 23:35 — 새로 추가: 이번 주 확정 근무가 두 회사 이상일 때만 회사 칩 (회사 표시 + 짧은 이름 + n일 · 누르면 그 회사 날만 진하게) */}
+          {weekCoList.length > 1 && <WeekCoPick cos={weekCoList} />}
         </section>
       )}
 
