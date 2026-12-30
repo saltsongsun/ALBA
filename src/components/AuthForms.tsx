@@ -971,6 +971,8 @@ function ManagerName({ ceo }: { ceo: string }) {
               if (!ref.current) return
               ref.current.value = c
               setVal(c)
+              // ✏️ 정기 개선 2026-12-30 10:35: 채운 칸 테두리가 한 번 퍼져 어디에 들어갔는지 보이게 (0.3초 · 움직임 줄이기면 없음 · 새로 추가)
+              ringFilled(ref.current)
               // 다음 칸(휴대폰 번호)으로 바로
               document.getElementById('phone')?.focus()
             }}
@@ -984,6 +986,81 @@ function ManagerName({ ceo }: { ceo: string }) {
   )
 }
 
+/**
+ * ✏️ 정기 개선 2026-12-30 10:35 새 부품: 칩으로 채운 입력칸 테두리가 한 번 퍼짐 ([data-filled] 0.3초 · 움직임 줄이기면 없음 · FormDraft와 같은 표시)
+ */
+function ringFilled(el: HTMLElement) {
+  el.removeAttribute('data-filled')
+  void el.offsetWidth
+  el.setAttribute('data-filled', '')
+  window.setTimeout(() => el.removeAttribute('data-filled'), 400)
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-30 10:35: 이름 뒤 '와/과' (받침 있으면 '과' · 한글이 아니면 '와') — 테스트와 · 해피인력과 · 외 1곳과
+ * 끝이 숫자면 읽는 소리로 (0 영·1 일·3 삼·6 육·7 칠·8 팔 → '과' · 2 이·4 사·5 오·9 구 → '와') — 둘째691과 · 셋째692와
+ */
+const withWa = (s: string) => {
+  const last = s.slice(-1)
+  if (/[0-9]/.test(last)) return `${s}${'013678'.includes(last) ? '과' : '와'}`
+  const c = s.charCodeAt(s.length - 1) - 0xac00
+  return `${s}${c >= 0 && c < 11172 && c % 28 !== 0 ? '과' : '와'}`
+}
+
+/**
+ * ✏️ 정기 개선 2026-12-30 10:35 새 부품: 이미 관리자로 회사를 맡고 있으면 새 회사의 대표자 이름 칸 아래에 '내 다른 회사와 같은 대표' 칩
+ * · own: 서버가 준 내 소속 회사만 (최고 관리자 권한으로 들어가는 남의 회사는 없음) · 대표자 이름이 적힌 회사만
+ * · 칸이 비어 있을 때만 칩 (같은 이름은 한 칩 · 2개까지) · 누르면 칸만 채움 (서버 규칙·저장은 예전 그대로)
+ * · 칩으로 넣었거나 같게 쓰면 '✓ ○○와 같은 대표예요' (0.25초 톡 · 움직임 줄이기면 바로)
+ */
+function CeoFromOwn({ own, ceo }: { own: { name: string; ceo?: string }[]; ceo: string }) {
+  const picks: { ceo: string; co: string; more: number }[] = []
+  for (const c of own) {
+    const n = (c.ceo ?? '').trim()
+    if (!n) continue
+    const hit = picks.find((p) => p.ceo === n)
+    if (hit) hit.more += 1
+    else picks.push({ ceo: n, co: companyParts(c.name).core || c.name, more: 0 })
+  }
+  if (!picks.length) return null
+  const typed = ceo.trim()
+  const same = typed ? picks.find((p) => p.ceo === typed) : undefined
+  if (same)
+    return (
+      <p className="mt-1.5 animate-pop text-[13px] font-semibold text-emerald-600 [animation-duration:250ms] motion-reduce:animate-none" data-ceo-own="same">
+        ✓ {withWa(`${same.co}${same.more > 0 ? ` 외 ${same.more}곳` : ''}`)} 같은 대표예요
+      </p>
+    )
+  if (typed) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-ceo-own="chips">
+      <span className="shrink-0 text-xs font-semibold text-mute">내 다른 회사와 같은 대표면</span>
+      {picks.slice(0, 2).map((p) => (
+        <button
+          key={p.ceo}
+          type="button"
+          className="inline-flex max-w-full animate-pop items-center gap-1 rounded-full border border-line px-3 py-1.5 text-[13px] font-semibold text-sub transition [animation-duration:200ms] hover:border-brand-500 hover:text-brand-700 active:scale-95 motion-reduce:animate-none motion-reduce:transition-none"
+          data-ceo-pick={p.ceo}
+          onClick={() => {
+            const el = document.getElementById('ceo_name')
+            if (!(el instanceof HTMLInputElement)) return
+            el.value = p.ceo
+            // 위 칸의 onInput(setCeo)이 바로 따라오게 · 칸 테두리 한 번 퍼짐
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+            ringFilled(el)
+          }}
+        >
+          <span className="shrink-0">{p.ceo}</span>
+          <span className="min-w-0 truncate font-medium text-mute">
+            · {p.co}
+            {p.more > 0 ? ` 외 ${p.more}곳` : ''}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** ✏️ 정기 개선 2026-12-13 07:35: 회사 이름 비교용 — 법인 표시('주식회사'·㈜ 등)·띄어쓰기·영문 대소문자는 빼고 부르는 이름만 (새로 추가) */
 const nameKey = (s: string) => companyParts(s).core.replace(/\s+/g, '').toLowerCase()
 
@@ -991,7 +1068,8 @@ const nameKey = (s: string) => companyParts(s).core.replace(/\s+/g, '').toLowerC
  * own: ✏️ 정기 개선 2026-12-13 07:35 — 로그인한 관리자가 대표·관리자로 있는 회사 (서버가 소속 회사만 줌 · 최고 관리자 권한으로 들어가는 남의 회사는 없음)
  * 같은 이름을 쓰면 회사 이름 칸 아래 · 같은 사업자등록번호면 번호 칸 아래에 '그 회사로 가기' (막지는 않음 · 서버 규칙은 예전 그대로)
  */
-export function CompanySignupForm({ signedIn, own = [] }: { signedIn: boolean; own?: { id: string; name: string; biz: string }[] }) {
+// ✏️ 정기 개선 2026-12-30 10:35: own에 대표자 이름(ceo)도 받음 (예전: { id; name; biz }만)
+export function CompanySignupForm({ signedIn, own = [] }: { signedIn: boolean; own?: { id: string; name: string; biz: string; ceo?: string }[] }) {
   const [state, action] = useActionState(signupCompany, null)
   const [ceo, setCeo] = useState('')
   // ✏️ 정기 개선 2026-12-13 07:35: 지금 쓴 회사 이름과 부르는 이름이 같은 내 회사 (2글자 이상일 때만 · 새로 추가)
@@ -1044,6 +1122,8 @@ export function CompanySignupForm({ signedIn, own = [] }: { signedIn: boolean; o
             대표자 이름
           </label>
           <input id="ceo_name" name="ceo_name" className="input" placeholder="홍길동" required onInput={(e) => setCeo(e.currentTarget.value)} />
+          {/* ✏️ 정기 개선 2026-12-30 10:35: 이미 맡은 회사가 있으면 '내 다른 회사와 같은 대표' 칩 (칸만 채움 · 새로 추가) */}
+          {signedIn && own.length > 0 && <CeoFromOwn own={own} ceo={ceo} />}
         </div>
       </section>
 

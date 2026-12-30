@@ -18,18 +18,22 @@ export const metadata: Metadata = { title: '회사로 시작하기' }
  * 소속(company_members)된 운영 중인 회사만 — 최고 관리자 권한으로 들어갈 수 있는 남의 회사는 넣지 않음 (adminCompanies의 isSuper=false)
  * 사업자등록번호는 숫자만 (내 회사 것만 · 같은 번호를 또 쓰면 '이미 맡고 있는 회사예요'로 알려 주려고)
  */
-async function ownCompanies(userId: string): Promise<{ id: string; name: string; biz: string }[]> {
+// ✏️ 정기 개선 2026-12-30 10:35: 대표자 이름(ceo)도 같이 — 새 회사 칸의 '내 다른 회사와 같은 대표' 칩에 씀 (내 소속 회사 것만 · 예전: id·name·biz만)
+async function ownCompanies(userId: string): Promise<{ id: string; name: string; biz: string; ceo: string }[]> {
   const mine = (await adminCompanies(userId, false)).filter((c) => c.role !== 'super')
   if (!mine.length) return []
   const { data } = await db()
     .from('companies')
-    .select('id, business_no')
+    .select('id, business_no, ceo_name' /* ✏️ 정기 개선 2026-12-30 10:35: ceo_name 더함 (예전: 'id, business_no') */)
     .in(
       'id',
       mine.map((c) => c.id),
     )
-  const biz = new Map(((data ?? []) as { id: string; business_no: string | null }[]).map((r) => [r.id, (r.business_no ?? '').replace(/\D/g, '')]))
-  return mine.map((c) => ({ id: c.id, name: c.name, biz: biz.get(c.id) ?? '' }))
+  const rows = (data ?? []) as { id: string; business_no: string | null; ceo_name?: string | null }[]
+  const biz = new Map(rows.map((r) => [r.id, (r.business_no ?? '').replace(/\D/g, '')]))
+  // ✏️ 정기 개선 2026-12-30 10:35: 회사별 대표자 이름 (앞뒤 빈칸 빼고 · 20자까지)
+  const ceo = new Map(rows.map((r) => [r.id, (r.ceo_name ?? '').trim().slice(0, 20)]))
+  return mine.map((c) => ({ id: c.id, name: c.name, biz: biz.get(c.id) ?? '', ceo: ceo.get(c.id) ?? '' }))
 }
 
 const POINTS: [IconName, string][] = [
