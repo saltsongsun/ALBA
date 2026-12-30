@@ -20,6 +20,7 @@ import BizNoField from './BizNoField'
 import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-06 23:35: 회사 설정 체크 목록 '숫자 확인'
 import { MIN_WAGE_2026 } from '@/lib/pay'
 import { MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 기본 시급 칸 2027년 최저임금 한 줄 (새 파일)
+import AddrHint from './AddrHint' // ✏️ 정기 개선 2026-12-30 13:35: 주소에 번지가 없으면 한 줄 (새 파일)
 
 export function RevealRrn({ userId, masked }: { userId: string; masked: string | null }) {
   const [state, action] = useActionState(revealRrn.bind(null, userId), null)
@@ -722,6 +723,8 @@ export function SettingsForm({
             <span className="label">회사 주소</span>
             <input name="company_address" className="input" defaultValue={s.company_address ?? ''} />
           </label>
+          {/* ✏️ 정기 개선 2026-12-30 13:35 — 새로 추가: 회사 주소에 번지·건물 번호(숫자)가 없으면 바로 아래 한 줄 (막지는 않음, 저장 그대로) · 예전: 주소 칸만 */}
+          <AddrHint name="company_address" kind="company" className="col-span-2 -mt-1.5" />
         </div>
       </section>
       <section id="seal" className="card scroll-mt-24 space-y-4">

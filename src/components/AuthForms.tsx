@@ -3,6 +3,7 @@
 import AccountDigits from './AccountDigits'
 import BankGuess from './BankGuess' // ✏️ 정기 개선 2026-12-12 01:35
 import HolderHint from './HolderHint'
+import AddrHint from './AddrHint' // ✏️ 정기 개선 2026-12-30 13:35: 주소에 번지가 없으면 한 줄 (새 파일)
 import BizNoField from './BizNoField'
 import PinDots from './PinDots'
 import Link from 'next/link'
@@ -866,6 +867,8 @@ export function SignupForm({ next, type }: { next: string; type: MemberType }) {
               주소 <span className="font-normal text-mute">(선택)</span>
             </label>
             <input id="address" name="address" className="input" placeholder="예) 진주시 남강로 123" autoComplete="street-address" />
+            {/* ✏️ 정기 개선 2026-12-30 13:35 — 새로 추가: 주소를 적었는데 동·번지(숫자)가 없으면 바로 아래 한 줄 (선택 칸이라 막지 않음) · 예전: 주소 칸만 */}
+            <AddrHint name="address" kind="worker" className="mt-1.5" />
           </div>
         )}
       </section>

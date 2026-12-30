@@ -1,6 +1,7 @@
 'use client'
 
 import HolderHint from './HolderHint'
+import AddrHint from './AddrHint' // ✏️ 정기 개선 2026-12-30 13:35: 주소에 번지가 없으면 한 줄 (새 파일)
 import UnsavedBar from '@/components/UnsavedBar'
 import { useActionState, useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { createPortal } from 'react-dom'
@@ -2193,6 +2194,8 @@ export function ProfileForm({
           주소
         </label>
         <input id="address" name="address" className="input" placeholder="예) 진주시 남강로 123" defaultValue={initial.address} data-missing={missing('address', initial.address)} />
+        {/* ✏️ 정기 개선 2026-12-30 13:35 — 새로 추가: 주소에 동·번지(숫자)가 없으면 바로 아래 한 줄 (막지는 않음, 저장 그대로) · 예전: 주소 칸만 */}
+        <AddrHint name="address" kind="worker" className="mt-1.5" />
       </div>
       <FormMessage state={state} />
       <SubmitButton>저장</SubmitButton>

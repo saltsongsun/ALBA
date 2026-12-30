@@ -20,6 +20,8 @@ export type CoState = {
   /** 사업자등록번호: 숫자가 맞음 · 채웠지만 숫자가 다름 · 없음 */
   biz: 'ok' | 'bad' | 'none'
   address: boolean
+  /** ✏️ 정기 개선 2026-12-30 13:35 — 새로 추가: 주소는 있는데 번지·건물 번호(숫자)가 없음 (주소 글자는 안 보냄, 예/아니오만) */
+  addrNoNum?: boolean
   seal: boolean
   contact: boolean
   /** 기본 시급 (없으면 null) */
@@ -119,6 +121,13 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
                 {c.biz === 'bad' && (
                   <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700" data-my-co-miss="번호 숫자">
                     번호 숫자 확인
+                  </span>
+                )}
+                {/* ✏️ 정기 개선 2026-12-30 13:35 — 새로 추가: 주소는 채웠지만 번지·건물 번호가 없으면 주황 칩 (pop 0.25초 · 움직임 줄이기면 없음)
+                    '확인할 곳' 수(needOf)·막대 칸은 그대로 — 알려 주기만 */}
+                {c.address && c.addrNoNum && (
+                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-my-co-addr-nonum>
+                    주소 번지 없음
                   </span>
                 )}
                 {c.wage != null ? (

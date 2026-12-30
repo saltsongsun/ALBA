@@ -16,6 +16,7 @@ import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-13 10:3
 import MyCompanies, { needOf, type CoState } from './MyCompanies' // ✏️ 정기 개선 2026-12-13 10:35: 새로 추가
 import WorkerView, { type CoView } from './WorkerView' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가 (근무자에게 이렇게 보여요)
 import { payDays, replyMinutes } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가
+import { addrLacksNumber } from '@/lib/addrNum' // ✏️ 정기 개선 2026-12-30 13:35: 새로 추가 (번지 없는 주소 칩)
 
 export const metadata: Metadata = { title: '회사 설정' }
 
@@ -83,6 +84,7 @@ async function myCompanyStates(cos: { id: string; name: string }[]): Promise<CoS
         current: false,
         biz: !b ? 'none' : isBizNo(b) ? 'ok' : 'bad',
         address: !!r.company_address?.trim(),
+        addrNoNum: addrLacksNumber(r.company_address), // ✏️ 정기 개선 2026-12-30 13:35: 번지 없는 주소 칩 (예/아니오만)
         seal: sealed.has(c.id),
         contact: !!r.contact_phone,
         wage: r.default_hourly_wage && r.default_hourly_wage > 0 ? r.default_hourly_wage : null,
@@ -175,6 +177,7 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
           current: true,
           biz: !s.business_no?.trim() ? 'none' : isBizNo(s.business_no) ? 'ok' : 'bad',
           address: !!s.company_address?.trim(),
+          addrNoNum: addrLacksNumber(s.company_address), // ✏️ 정기 개선 2026-12-30 13:35: 번지 없는 주소 칩 (예/아니오만)
           seal: !!s.seal_image,
           contact: !!s.contact_phone,
           wage: s.default_hourly_wage && s.default_hourly_wage > 0 ? s.default_hourly_wage : null,
