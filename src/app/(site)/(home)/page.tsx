@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import Icon from '@/components/Icon'
 import JobFind from '@/components/JobFind' // ✏️ 정기 개선 2026-12-28 08:35: 홈 '공고 찾기' 칸 (새 부품)
+import { SavedJobsFilter } from '@/components/SavedJobs' // ✏️ 정기 개선 2026-12-30 15:35 (새로 추가): 관심 공고 ♥ 모아 보기
 import Empty from '@/components/Empty'
 import Flash from '@/components/Flash'
 import JobCard from '@/components/JobCard'
@@ -1144,6 +1145,8 @@ export default async function HomePage(props: PageProps<'/'>) {
           {live.length + done.length >= 6 && (
             <JobFind sig={`${live.length}.${done.length}.${sort ?? 'date'}.${when ?? ''}.${avail}.${good}.${known}.${area ?? ''}.${trait ?? ''}`} more={hasMore} co={!!company} />
           )}
+          {/* ✏️ 정기 개선 2026-12-30 15:35 — 새로 추가: '♥ 관심 공고 n' 칩 (공고 화면에서 ♥로 담은 공고가 있을 때만 · 누르면 담은 카드만 · 화면에 있는 카드만 거름) */}
+          <SavedJobsFilter sig={`${live.length}.${done.length}.${sort ?? 'date'}.${when ?? ''}.${avail}.${good}.${known}.${area ?? ''}.${trait ?? ''}`} co={company?.id ?? null} />
           {/* 지난번에 본 뒤로 새로 올라온 모집 중 공고 (이 휴대폰 기준) */}
           <NewJobsChip createdAts={jobs.filter((j) => j.status === 'open').map((j) => j.created_at)} />
           {/* 지원할 수 있는 공고가 없고 끝난 공고만 남음 (회사 공고 모음은 위 카드가 이미 '모집 중인 공고가 없어요'라고 말함) */}

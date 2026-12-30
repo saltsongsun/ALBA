@@ -1,0 +1,279 @@
+'use client'
+// ✏️ 정기 개선 2026-12-30 15:35 — 새 파일: 근무자 '관심 공고 ♥' (이 휴대폰에만 저장 · 서버·DB·로그인과 상관없음)
+//   · SaveJobButton: 공고 화면 제목 오른쪽 ♡ → 누르면 ♥ (0.25초 톡 + '담았어요 · 홈에서 모아 봐요' 말풍선 0.2초 (아래 링크 누름을 막지 않음) · 움직임 줄이기 설정이면 안 움직임)
+//   · SavedJobsFilter: 홈 공고 목록 위 '♥ 관심 공고 n' 칩 → 누르면 담은 공고 카드만 (화면에 이미 있는 카드만 거름 · 서버에서 새로 읽지 않음)
+//     + 담은 카드 오른쪽 위 작은 ♥ 표 + 지금 목록에 없는 관심 공고(마감·거르기·더 보기 아래) 바로가기 · 빼기
+//   저장하는 것: 공고 id · 제목 · 시작/끝 날짜 · 회사 id (모두 공개된 공고 정보 · 개인 정보 없음) · 최대 30개 · 끝난 공고는 저절로 빠짐
+import Link from 'next/link'
+import { useEffect, useRef, useState } from 'react'
+
+type Saved = { id: string; t: string; d: string; e: string; c?: string; at: number }
+
+const KEY = 'hw-saved-jobs'
+const EVT = 'hw-saved-jobs'
+const MAX = 30
+const ONLY = 'hw-saved-only:'
+
+/** 오늘 날짜 (한국 시간 · YYYY-MM-DD) */
+function today() {
+  return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
+}
+
+function readAll(): Saved[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is Saved => !!x && typeof x.id === 'string' && typeof x.t === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** 끝난 공고는 빼고 저장 (가장 최근에 담은 것부터 30개) */
+function writeAll(list: Saved[]) {
+  const t = today()
+  const keep = list.filter((x) => !x.e || x.e >= t).slice(0, MAX)
+  try {
+    localStorage.setItem(KEY, JSON.stringify(keep))
+  } catch {
+    /* 저장 못 하는 브라우저(사생활 보호 창 등)는 그냥 지나감 */
+  }
+  window.dispatchEvent(new Event(EVT))
+}
+
+/** 담은 공고 목록 (끝난 공고 제외) · 화면을 그리기 전에는 null · 다른 화면·탭에서 바꿔도 따라감 */
+function useSaved(): Saved[] | null {
+  const [list, setList] = useState<Saved[] | null>(null)
+  useEffect(() => {
+    const load = () => {
+      const t = today()
+      setList(readAll().filter((x) => !x.e || x.e >= t))
+    }
+    load()
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === KEY || e.key === null) load()
+    }
+    window.addEventListener(EVT, load)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(EVT, load)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+  return list
+}
+
+function HeartIcon({ on, className = '' }: { on: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden className={className} fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={2} strokeLinejoin="round">
+      <path d="M12 20.3s-7.6-4.6-9.2-9.3C1.7 7.6 3.9 4.5 7.2 4.5c2 0 3.5 1.1 4.8 2.8 1.3-1.7 2.8-2.8 4.8-2.8 3.3 0 5.5 3.1 4.4 6.5-1.6 4.7-9.2 9.3-9.2 9.3z" />
+    </svg>
+  )
+}
+
+/** 공고 화면 제목 오른쪽 ♡ 버튼 */
+export function SaveJobButton({ id, title, start, end, companyId }: { id: string; title: string; start: string; end: string; companyId: string }) {
+  const list = useSaved()
+  const on = !!list?.some((x) => x.id === id)
+  const [pop, setPop] = useState(0)
+  const [toast, setToast] = useState<'add' | 'del' | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+
+  // 담아 둔 공고를 다시 열면 제목·날짜를 새로 맞춰 둠 (담당자가 고쳤을 때 홈 바로가기 글이 옛것으로 남지 않게)
+  useEffect(() => {
+    const cur = list?.find((x) => x.id === id)
+    if (cur && (cur.t !== title || cur.d !== start || cur.e !== end || cur.c !== companyId)) {
+      writeAll(readAll().map((x) => (x.id === id ? { ...x, t: title, d: start, e: end, c: companyId } : x)))
+    }
+  }, [list, id, title, start, end, companyId])
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const toggle = () => {
+    const all = readAll()
+    if (all.some((x) => x.id === id)) {
+      writeAll(all.filter((x) => x.id !== id))
+      setToast('del')
+    } else {
+      writeAll([{ id, t: title, d: start, e: end, c: companyId, at: Date.now() }, ...all])
+      setPop((n) => n + 1)
+      setToast('add')
+    }
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setToast(null), 2400)
+  }
+
+  return (
+    <span className="relative -mt-0.5 shrink-0" data-save-job-wrap>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-pressed={on}
+        aria-label={on ? '관심 공고에서 빼기' : '관심 공고에 담기'}
+        title={on ? '관심 공고에서 빼기' : '관심 공고에 담기 · 홈에서 모아 봐요'}
+        className={`tap grid size-10 place-items-center rounded-full ring-1 transition-colors duration-200 active:scale-90 motion-reduce:transition-none ${
+          on ? 'bg-rose-50 text-rose-500 ring-rose-200' : 'bg-white text-mute ring-line'
+        }`}
+        data-save-job={on ? 'on' : 'off'}
+      >
+        <HeartIcon key={pop} on={on} className={pop ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''} />
+      </button>
+      <span role="status" className="contents">
+        {toast && (
+          <span
+            key={`${toast}${pop}`}
+            className="pointer-events-none absolute top-full right-0 z-10 mt-1.5 animate-[rise_0.2s_ease-out_both] rounded-full bg-ink px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white shadow-lift motion-reduce:animate-none"
+            data-save-toast={toast}
+          >
+            {toast === 'add' ? '♥ 담았어요 · 홈에서 모아 봐요' : '관심 공고에서 뺐어요'}
+          </span>
+        )}
+      </span>
+    </span>
+  )
+}
+
+/** 카드 묶음 안의 카드 → 공고 id (카드가 링크이거나 안에 공고 링크가 있음) */
+function idOf(el: Element): string | null {
+  const href = el.getAttribute('href') ?? el.querySelector('a[href^="/jobs/"]')?.getAttribute('href') ?? ''
+  const m = /^\/jobs\/([0-9a-f-]{36})(?:[/?#]|$)/i.exec(href)
+  return m ? m[1] : null
+}
+
+function md(d: string) {
+  const [, m, day] = d.split('-')
+  return m && day ? `${Number(m)}/${Number(day)}` : ''
+}
+
+/** 홈 공고 목록 위 '♥ 관심 공고 n' 칩 (담은 공고가 있을 때만) */
+export function SavedJobsFilter({ sig, co }: { sig: string; co?: string | null }) {
+  const list = useSaved()
+  const box = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLElement | null>(null)
+  const [on, setOn] = useState(false)
+  const [rendered, setRendered] = useState<string[] | null>(null)
+  const [hit, setHit] = useState(0)
+
+  // '관심만 보기'는 이 화면 주소마다 기억 (공고를 눌렀다가 '뒤로' 와도 그대로)
+  const memKey = () => ONLY + location.pathname + location.search
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(memKey()) === '1') setOn(true)
+    } catch {
+      /* 무시 */
+    }
+  }, [])
+  const set = (v: boolean) => {
+    setOn(v)
+    try {
+      if (v) sessionStorage.setItem(memKey(), '1')
+      else sessionStorage.removeItem(memKey())
+    } catch {
+      /* 무시 */
+    }
+  }
+
+  // 회사 공고 모음(?co=)에서는 그 회사 공고만 셈 (회사를 모르는 저장은 셈에 넣음)
+  const mine = !list ? [] : co ? list.filter((x) => !x.c || x.c === co) : list
+  const active = on && mine.length > 0
+  const ids = mine.map((x) => x.id).join(',')
+  useEffect(() => {
+    const root = box.current?.parentElement
+    if (!root || list === null) return
+    rootRef.current = root
+    const saved = new Set(ids ? ids.split(',') : [])
+    const cards = [...root.querySelectorAll<HTMLElement>('[data-job-list] > *')]
+    const seen: string[] = []
+    let n = 0
+    for (const el of cards) {
+      const id = idOf(el)
+      if (id) seen.push(id)
+      const s = !!id && saved.has(id)
+      if (s) n++
+      el.toggleAttribute('data-saved', s)
+      el.toggleAttribute('data-saved-hide', active && !s)
+    }
+    // '오늘 근무가 끝난 공고' 묶음은 관심 카드가 없으면 제목까지 숨김
+    root.querySelectorAll<HTMLElement>('[data-done-today]').forEach((sec) => {
+      const any = [...sec.querySelectorAll<HTMLElement>('[data-job-list] > *')].some((el) => el.hasAttribute('data-saved'))
+      sec.toggleAttribute('data-saved-hide', active && !any)
+    })
+    setRendered(seen)
+    setHit(n)
+  }, [ids, active, sig, list])
+
+  // 화면을 떠날 때 표·숨김을 되돌림
+  useEffect(
+    () => () => {
+      rootRef.current?.querySelectorAll('[data-saved], [data-saved-hide]').forEach((el) => {
+        el.removeAttribute('data-saved')
+        el.removeAttribute('data-saved-hide')
+      })
+    },
+    [],
+  )
+
+  // 담은 공고가 없으면 자리만 (숨김 · 카드 표를 지우려고 상자는 남겨 둠)
+  if (mine.length === 0) return <div ref={box} hidden data-saved-filter="none" />
+  const inList = new Set(rendered ?? [])
+  const missing = rendered ? mine.filter((x) => !inList.has(x.id)) : []
+  const remove = (id: string) => writeAll(readAll().filter((x) => x.id !== id))
+
+  return (
+    <div ref={box} className="-mt-1 mb-3" data-saved-filter>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <button
+          type="button"
+          onClick={() => set(!on)}
+          aria-pressed={on}
+          className={`tap inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap ring-1 transition duration-200 select-none active:scale-95 motion-reduce:transition-none ${
+            on ? 'bg-rose-500 text-white ring-rose-500' : 'bg-white text-rose-600 ring-rose-200'
+          }`}
+          data-saved-chip={on ? 'on' : 'off'}
+        >
+          <HeartIcon on className="size-4" />
+          관심 공고
+          <b key={mine.length} className="animate-pop tabular-nums [animation-duration:250ms] motion-reduce:animate-none" data-saved-count>
+            {mine.length}
+          </b>
+        </button>
+        {on ? (
+          <span key="on" className="animate-[pt-fade_0.2s_ease-out_both] text-xs text-sub motion-reduce:animate-none" data-saved-note>
+            관심 공고 <b className="tabular-nums">{hit}</b>개만 보여요 ·{' '}
+            <button type="button" onClick={() => set(false)} className="tap font-semibold text-brand-600">
+              전체 보기
+            </button>
+          </span>
+        ) : (
+          <span key="off" className="text-xs text-mute" data-saved-hint>
+            눌러서 모아 보기
+          </span>
+        )}
+      </div>
+      {on && missing.length > 0 && (
+        <div className="mt-2 animate-[slide-down_0.2s_ease-out_both] rounded-2xl bg-white px-3.5 py-2 ring-1 ring-line motion-reduce:animate-none" data-saved-missing>
+          <p className="pt-0.5 text-xs font-semibold text-sub">
+            지금 목록에 없는 관심 공고 <b className="tabular-nums">{missing.length}</b>개
+            <span className="font-normal text-mute"> · 마감·거르기·더 보기 아래</span>
+          </p>
+          <ul className="divide-y divide-line">
+            {missing.slice(0, 3).map((x) => (
+              <li key={x.id} className="flex items-center gap-1">
+                <Link href={`/jobs/${x.id}`} className="tap flex min-w-0 flex-1 items-center gap-2 py-2 text-sm" data-saved-go>
+                  <span className="shrink-0 text-xs text-mute tabular-nums">{md(x.d)}</span>
+                  <span className="min-w-0 truncate font-semibold">{x.t}</span>
+                  <span aria-hidden className="ml-auto shrink-0 text-brand-600">
+                    ›
+                  </span>
+                </Link>
+                <button type="button" onClick={() => remove(x.id)} aria-label={`${x.t} 관심 공고에서 빼기`} className="tap -mr-1.5 grid size-8 shrink-0 place-items-center rounded-full text-mute" data-saved-del>
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+          {missing.length > 3 && <p className="pb-1 text-xs text-mute">외 {missing.length - 3}개</p>}
+        </div>
+      )}
+    </div>
+  )
+}

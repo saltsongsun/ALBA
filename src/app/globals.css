@@ -1066,6 +1066,35 @@ html[data-text='lg'] [data-lg-wrap-row] {
     animation: none;
   }
 }
+/* ✏️ 정기 개선 2026-12-30 15:35 (새로 추가): 관심 공고 ♥ (components/SavedJobs.tsx)
+   · 담아 둔 공고 카드 오른쪽 위 테두리에 작은 ♥ 표 (처음 붙을 때 0.25초 톡 · 움직임 줄이기면 없음)
+   · '관심 공고'만 볼 때 나머지 카드·빈 묶음은 숨김 ('공고 찾기'가 쓰는 display와 따로 — 둘 다 켜도 서로 지우지 않게) */
+[data-job-list] > [data-saved] {
+  position: relative;
+}
+[data-job-list] > [data-saved]::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  right: 14px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--color-rose-500)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 20.3s-7.6-4.6-9.2-9.3C1.7 7.6 3.9 4.5 7.2 4.5c2 0 3.5 1.1 4.8 2.8 1.3-1.7 2.8-2.8 4.8-2.8 3.3 0 5.5 3.1 4.4 6.5-1.6 4.7-9.2 9.3-9.2 9.3z'/%3E%3C/svg%3E")
+    center / 12px 12px no-repeat;
+  box-shadow: 0 0 0 2px var(--color-bg);
+  pointer-events: none;
+  animation: pop 0.25s var(--ease-spring) both;
+}
+[data-saved-hide] {
+  display: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-job-list] > [data-saved]::after {
+    animation: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   [data-target-flash]:target {
     animation: none;

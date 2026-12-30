@@ -19,6 +19,7 @@ import StickyApply from '@/components/StickyApply'
 import PhotoDoneNote from '@/components/PhotoDoneNote'
 import { PHOTO_DONE_KEY } from '@/lib/photoDone'
 import { ConfirmSubmit, ShareButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-12 05:35: SubmitButton은 DateChange로 옮겨 뺌 (예전: ConfirmSubmit, ShareButton, SubmitButton)
+import { SaveJobButton } from '@/components/SavedJobs' // ✏️ 정기 개선 2026-12-30 15:35 (새로 추가): 관심 공고 ♥
 import VenueMap from '@/components/VenueMap'
 import { approvedCounts, countApps, docsAutoAt, docsDue, getJob, getSettings, JOB_WITH_APP_STATUS, replyMinutes, replySpan, type JobWithAppStatus } from '@/lib/data'
 import { payDays } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 17:35: 급여 자세히에 '보통 입금' 줄 (새로 추가)
@@ -699,7 +700,17 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           )}
           {job.event_name && <span className="text-xs font-semibold text-mute">{job.event_name}</span>}
         </div>
-        <h1 className="text-[22px] leading-snug font-extrabold">{job.title}</h1>
+        {/* ✏️ 정기 개선 2026-12-30 15:35: 제목 오른쪽에 '관심 공고 ♥' 버튼 (이 휴대폰에만 담음 · 홈에서 모아 봄 · 의뢰·끝난 공고·취소된 공고는 버튼 없음)
+            제목은 그대로 · 버튼이 있을 때만 제목과 한 줄로 묶음 (min-w-0 flex-1 · 긴 제목은 버튼 왼쪽에서 줄바꿈)
+            예전: <h1 className="text-[22px] leading-snug font-extrabold">{job.title}</h1> */}
+        {!expert && job.status !== 'cancelled' && job.end_date >= kstDate() ? (
+          <div className="flex items-start gap-2" data-job-title-row>
+            <h1 className="min-w-0 flex-1 text-[22px] leading-snug font-extrabold">{job.title}</h1>
+            <SaveJobButton id={job.id} title={job.title} start={job.start_date} end={job.end_date} companyId={job.company_id} />
+          </div>
+        ) : (
+          <h1 className="text-[22px] leading-snug font-extrabold">{job.title}</h1>
+        )}
         {/* ✏️ 사용자 요청 2026-12-22 (#187 · 새로 추가): 이 행사 역할 고르기 (역할이 2개 이상일 때만 · 다른 역할을 누르면 그 공고로) */}
         <RolePicker job={job} roles={eventRoleJobs} />
         {/* ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 '🏢 주식회사 테스트' → 첫 글자 표시 + 부르는 이름 (공고 목록 카드와 같게 · 법인 표시는 1px 안쪽 · 길게 누르면 전체 이름)
