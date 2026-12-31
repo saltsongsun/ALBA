@@ -31,6 +31,8 @@ export type PastWorker = {
    * all: 이 공고의 남은 날이 모두 겹침 · when: '1/2(토) 09:00~18:00' · title: 이 회사 공고 제목 (다른 회사는 null) · co: 다른 회사 짧은 이름 (이 회사면 null)
    */
   busy?: { all: boolean; when: string; title: string | null; co: string | null } | null
+  /** ✏️ 정기 개선 2027-01-01 07:35 (새로 추가): 마지막 알림 뒤 근무자가 '🙅 이번엔 어려워요'로 답한 날 '오늘' / 'M/D' (이 회사·이 공고 · 없으면 답 없음) */
+  declined?: string | null
 }
 
 /** 예전에 일한 근무자를 골라 새 공고 모집을 앱 알림·단체 문자로 (노쇼 없는 사람을 기본으로 고름) */
@@ -39,7 +41,8 @@ export default function InvitePast({ jobId, jobTitle, company = '', link, worker
   const [onlyReliable, setOnlyReliable] = useState(true)
   // ✏️ 정기 개선 2027-01-01 04:35: 이 공고를 이미 알린 사람은 처음 고를 때 뺌 (두 번 알리지 않게 · 직접 체크하면 다시 보낼 수 있음) — 예전: workers.filter((w) => w.noShow === 0 && !w.dismissed)
   // ✏️ 정기 개선 2027-01-01 06:35: 같은 시간에 이미 확정돼 남은 날이 모두 겹치는 사람도 처음엔 뺌 (올 수 없으니까 · 직접 체크하면 보낼 수 있음) — 예전: … && !w.invited).map((w) => w.id)))
-  const [picked, setPicked] = useState(() => new Set(workers.filter((w) => w.noShow === 0 && !w.dismissed && !w.invited && !w.busy?.all).map((w) => w.id)))
+  // ✏️ 정기 개선 2027-01-01 07:35: '이번엔 어려워요'로 답한 사람도 처음엔 뺌 (직접 체크하면 다시 보낼 수 있음) — 예전: … && !w.invited && !w.busy?.all).map((w) => w.id)))
+  const [picked, setPicked] = useState(() => new Set(workers.filter((w) => w.noShow === 0 && !w.dismissed && !w.invited && !w.busy?.all && !w.declined).map((w) => w.id)))
   // ✏️ 정기 개선 2027-01-01 04:35 — 새로 추가: 앱으로 알리기가 끝나면 보낸 사람 줄에 '✓ 방금 알림' (톡 0.25초) + 체크 풀기
   const sending = useRef<string[]>([])
   const [sentNow, setSentNow] = useState<Set<string>>(() => new Set())
@@ -52,7 +55,10 @@ export default function InvitePast({ jobId, jobTitle, company = '', link, worker
     setPicked((s) => new Set([...s].filter((id) => !ids.includes(id))))
   }, [state])
   // 방금 보낸 사람은 '이미 알린' 수에 넣지 않음 (그 줄은 '✓ 방금 알림'으로 보임)
-  const skipped = workers.filter((w) => w.invited && w.noShow === 0 && !w.dismissed && !sentNow.has(w.id)).length
+  // ✏️ 정기 개선 2027-01-01 07:35: '이번엔 어려워요'로 답한 사람은 아래 따로 셈 (겹쳐 세지 않음) — 예전: … w.invited && w.noShow === 0 && !w.dismissed && !sentNow.has(w.id)).length
+  const skipped = workers.filter((w) => w.invited && !w.declined && w.noShow === 0 && !w.dismissed && !sentNow.has(w.id)).length
+  // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: '이번엔 어려워요'라고 답해서 뺀 사람 수
+  const declinedSkipped = workers.filter((w) => w.declined && w.noShow === 0 && !w.dismissed && !sentNow.has(w.id)).length
   // ✏️ 정기 개선 2027-01-01 06:35 — 새로 추가: 같은 시간 확정이라 뺀 사람 수 (이미 알린 사람은 위 줄에서 셈 · 겹쳐 세지 않음)
   const busySkipped = workers.filter((w) => w.busy?.all && !w.invited && w.noShow === 0 && !w.dismissed && !sentNow.has(w.id)).length
   const reliable = workers.filter((w) => w.noShow === 0 && !w.dismissed).length
@@ -94,6 +100,12 @@ export default function InvitePast({ jobId, jobTitle, company = '', link, worker
           ⛔ 같은 시간에 이미 확정된 {busySkipped}명도 뺐어요
         </p>
       )}
+      {/* ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 근무자가 '이번엔 어려워요'로 답해서 뺐다는 한 줄 */}
+      {declinedSkipped > 0 && (
+        <p className="text-xs text-mute" data-declined-note>
+          🙅 이번엔 어렵다고 답한 {declinedSkipped}명도 뺐어요
+        </p>
+      )}
       <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-xl ring-1 ring-line">
         {shown.map((w) => (
           // ✏️ 정기 개선 2027-01-01 06:35: 고른 줄은 옅은 파란 바탕 (0.15초 · 움직임 줄이기면 바로) — 예전: <li key={w.id}>
@@ -111,6 +123,11 @@ export default function InvitePast({ jobId, jobTitle, company = '', link, worker
                 {sentNow.has(w.id) ? (
                   <span className="self-start rounded-full bg-emerald-50 px-1.5 text-[11px] font-semibold leading-4 whitespace-nowrap text-emerald-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-invited="now">
                     ✓ 방금 알림
+                  </span>
+                ) : w.declined ? (
+                  // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 알림에 '이번엔 어려워요'로 답함 (회색 · 톡 0.25초 · 움직임 줄이기면 없음)
+                  <span className="self-start rounded-full bg-bg px-1.5 text-[11px] font-semibold leading-4 whitespace-nowrap text-sub ring-1 ring-line animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-declined={w.declined} title={`이 공고 모집 알림에 ${w.declined === '오늘' ? '오늘' : w.declined + '에'} '이번엔 어려워요'라고 답했어요`}>
+                    🙅 {w.declined} 어려움
                   </span>
                 ) : w.invited ? (
                   <span className="self-start rounded-full bg-bg px-1.5 text-[11px] font-semibold leading-4 whitespace-nowrap text-mute ring-1 ring-line" data-invited={w.invited} title={`이 공고 모집을 ${w.invited === '오늘' ? '오늘' : w.invited + '에'} 앱으로 알렸어요`}>

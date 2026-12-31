@@ -33,6 +33,7 @@ import { freeDays, overlapAll, overlapDay } from '@/lib/overlap' // ✏️ 정�
 import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가 (짧은 회사 이름)
 import { firstClash, type Clash as BusyClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정 근무가 있으면 확정 막기 (서버와 같은 규칙)
+import { isInviteNo } from '@/lib/signals' // ✏️ 정기 개선 2027-01-01 07:35: 모집 알림에 '이번엔 어려워요' 답 (새로 추가)
 import { reliabilityFor, type Reliability } from '@/lib/reliability'
 import { estimateDay, startedTodayOnly, workOver } from '@/lib/pay'
 import { staffByDay, fullDays } from '@/lib/staffing'
@@ -145,7 +146,8 @@ async function pastWorkers(job: Job, apps: AppRow[], sibMine: { id: string; name
   if (!ids.length) return []
   // ✏️ 정기 개선 2027-01-01 04:35: 이 공고를 이미 앱으로 알린 사람(📣 새 모집 · 이 회사 · 이 공고) 함께 받음 — 예전: const [users, rel, ratings] = await Promise.all([
   // ✏️ 정기 개선 2027-01-01 06:35: 같은 시간에 이미 확정된 근무(busy)도 함께 받음 — 예전: const [users, rel, ratings, invites] = await Promise.all([
-  const [users, rel, ratings, invites, busy] = await Promise.all([
+  // ✏️ 정기 개선 2027-01-01 07:35: 근무자의 '🙅 이번엔 어려워요' 답(noReplies)도 함께 받음 — 예전: const [users, rel, ratings, invites, busy] = await Promise.all([
+  const [users, rel, ratings, invites, busy, noReplies] = await Promise.all([
     // 사람이 많아도 빠지지 않게 100명씩 나눠 물음
     byIds<{ id: string; name: string; phone: string; active: boolean; role: string; member_type: string | null } & LevelUser>(ids, (part) =>
       db()
@@ -189,6 +191,19 @@ async function pastWorkers(job: Job, apps: AppRow[], sibMine: { id: string; name
         .order('id')
         .range(a, b),
     ).catch(() => []),
+    // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 이 공고 모집 알림에 근무자가 '이번엔 어려워요'로 답한 글 (이 회사·이 공고·근무자가 쓴 글만 · 못 읽으면 없는 셈)
+    byIds<{ thread_user_id: string; created_at: string; body: string | null }>(ids, (part) =>
+      db()
+        .from('messages')
+        .select('thread_user_id, created_at, body')
+        .eq('company_id', job.company_id)
+        .eq('job_id', job.id)
+        .eq('from_admin', false)
+        .in('thread_user_id', part),
+    ).then(
+      (r) => (r.error ? [] : r.data),
+      () => [],
+    ),
   ])
   const scores = scoresByUser(ratings)
   // ✏️ 정기 개선 2027-01-01 06:35 — 새로 추가: 사람마다 같은 시간 확정 (이 회사 것을 먼저 · 없으면 내 다른 회사) + 남은 날이 모두 겹치는지(all)
@@ -237,6 +252,18 @@ async function pastWorkers(job: Job, apps: AppRow[], sibMine: { id: string; name
     const d = kstDate(at)
     return d === today ? '오늘' : `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
   }
+  // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 마지막 알림 뒤에 '이번엔 어려워요'로 답한 때 (다시 알렸으면 답은 지난 것이라 안 셈)
+  const declinedAt = new Map<string, string>()
+  for (const m of noReplies) {
+    if (!isInviteNo(m.body ?? '')) continue
+    const was = declinedAt.get(m.thread_user_id)
+    if (!was || m.created_at > was) declinedAt.set(m.thread_user_id, m.created_at)
+  }
+  const declinedLabel = (uid: string) => {
+    const at = declinedAt.get(uid)
+    const inv = invitedAt.get(uid)
+    return at && (!inv || at >= inv) ? invitedLabel(at) : null
+  }
   const active = users.filter((u) => u.active && u.role === 'worker')
   // 병아리 레벨: 명단·지원자 카드와 같게 이 회사 기록만 (전문가는 없음)
   const levels = await companyLevels(
@@ -258,6 +285,7 @@ async function pastWorkers(job: Job, apps: AppRow[], sibMine: { id: string; name
         lv: x ? { level: x.level, stage: { name: x.stage.name }, score: x.score } : null,
         invited: invitedLabel(invitedAt.get(u.id)), // ✏️ 정기 개선 2027-01-01 04:35 (새로 추가): 이 공고를 이미 알린 때
         busy: busyOf.get(u.id) ?? null, // ✏️ 정기 개선 2027-01-01 06:35 (새로 추가): 같은 시간에 이미 확정된 근무
+        declined: declinedLabel(u.id), // ✏️ 정기 개선 2027-01-01 07:35 (새로 추가): 알림에 '이번엔 어려워요'로 답한 때
       }
     })
     .sort((a, b) => a.noShow + a.dismissed - (b.noShow + b.dismissed) || (b.avg ?? 0) - (a.avg ?? 0) || b.days - a.days)

@@ -24,6 +24,7 @@ import { workerInCompany } from '@/lib/company'
 // ✏️ 정기 개선 2026-12-28 02:35: isPayAsk 더함 (아래 사과 답장 제안) · 더는 안 쓰는 ASK_PAYLATE는 뺌 (예전: …ASK_PAYDUE, ASK_PAYLATE, invoiceTag…)
 import { ASK_CONFIRM, ASK_INVOICE, ASK_MISSED, ASK_PAYDUE, invoiceTag, isDocsAsk, isNoEndAsk, isPayAsk, isRequestAnswer, parsePayday, SIGNAL } from '@/lib/signals'
 import { isPaidAck } from '@/lib/signals' // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '💸 급여 받음' (새로 추가)
+import { isInviteNo } from '@/lib/signals' // ✏️ 정기 개선 2027-01-01 07:35: 근무자 '🙅 이번엔 어려워요' (새로 추가)
 import { markInvoice, markVendorPaid } from '@/app/actions/vendor'
 import { agreedShiftFor } from '@/lib/shift'
 import { won } from '@/lib/format'
@@ -57,6 +58,8 @@ function repliesFor(last: ChatMessage | undefined): string[] {
   if (head.startsWith('🕒 근무 종료 늦게 입력')) return ['확인했어요. 다음엔 근무 종료를 꼭 눌러 주세요.']
   // ✏️ 정기 개선 2026-12-28 04:35 (새로 추가): 근무자가 '지난 근무'에서 '✓ 받았어요'를 누름 → 고맙다는 답장만 제안 (돈 이야기로 보지 않음)
   if (isPaidAck(head)) return ['확인해 줘서 고마워요. 다음에도 함께해요!']
+  // ✏️ 정기 개선 2027-01-01 07:35 (새로 추가): 근무자가 '📣 새 모집'에 '이번엔 어려워요'로 답함 → 짧은 고마움 답장만 제안
+  if (isInviteNo(head)) return ['알려 줘서 고마워요. 다음 모집 때 또 알려 드릴게요!']
   if (head.startsWith(ASK_MISSED.slice(0, 20))) return ['출근 기록을 넣었어요. 확인해 주세요.', '몇 시에 도착했는지 알려 주세요.']
   // 명세서·확인서에서 '근무 종료 기록이 빠진 날이 있어요' (정기 개선 2026-11-22 23:35)
   if (isNoEndAsk(head)) return ['종료 기록을 넣었어요. 명세서를 다시 확인해 주세요.', '그날 몇 시에 끝났는지 알려 주세요.']

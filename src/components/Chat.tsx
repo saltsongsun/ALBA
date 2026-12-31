@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { deleteMessage } from '@/app/actions/chat'
 import { approveArrival, decideFix } from '@/app/actions/admin'
+import { declineInvite } from '@/app/actions/worker' // ✏️ 정기 개선 2027-01-01 07:35: '📣 새 모집'에 '이번엔 어려워요' 답 (새로 추가)
 import { deletedText, isDeleted } from '@/lib/deleted'
 import { ARRIVE_OK, fixDateOf, isAutoNotice, isFullTimeAsk, parseFix, pendingFix, SIGNAL, signalOf } from '@/lib/signals'
 import { plainBody, stickerOf } from '@/lib/stickers'
@@ -278,7 +279,8 @@ export function ChatMessages({
 }
 
 /** ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: '📣 새 모집' 공고의 지금 상태 (근무자 기준) */
-export type InviteState = 'apply' | 'applied' | 'approved' | 'rejected' | 'closed'
+// ✏️ 정기 개선 2027-01-01 07:35: 'declined'(이번엔 어렵다고 답함) 추가 — 예전: export type InviteState = 'apply' | 'applied' | 'approved' | 'rejected' | 'closed'
+export type InviteState = 'apply' | 'applied' | 'approved' | 'rejected' | 'closed' | 'declined'
 
 /**
  * ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 근무자 대화방 '📣 새 모집' 말풍선 아래 버튼 하나.
@@ -287,11 +289,39 @@ export type InviteState = 'apply' | 'applied' | 'approved' | 'rejected' | 'close
  */
 function InviteAction({ jobId, state, coHref }: { jobId: string; state: InviteState; coHref: string }) {
   const pop = 'animate-pop [animation-duration:250ms] motion-reduce:animate-none'
+  // ✏️ 정기 개선 2027-01-01 07:35: 지원 전이면 '지원하러 가기 ›' 옆에 '이번엔 어려워요' (한 번 누르면 그 회사 담당자에게 알림 · 담당자는 다음 알림 때 이 사람을 처음부터 뺌)
+  //   예전: if (state === 'apply') return (<Link … data-invite-act="apply">지원하러 가기 ›</Link>) — 파란 버튼은 그대로, 오른쪽에 회색 버튼만 더함
   if (state === 'apply')
     return (
-      <Link href={`/jobs/${jobId}#apply`} className={`chip-primary mt-1.5 h-9 px-3.5 text-[13px] transition duration-150 active:scale-95 ${pop}`} data-invite-act="apply">
-        지원하러 가기 ›
-      </Link>
+      <div className="mt-1.5 flex max-w-[78vw] flex-wrap items-center gap-1.5 sm:max-w-md" data-invite-row>
+        <Link href={`/jobs/${jobId}#apply`} className={`chip-primary h-9 px-3.5 text-[13px] transition duration-150 active:scale-95 ${pop}`} data-invite-act="apply">
+          지원하러 가기 ›
+        </Link>
+        <form action={declineInvite.bind(null, jobId)}>
+          <SubmitButton
+            className={`chip h-9 px-3.5 text-[13px] text-sub transition duration-150 active:scale-95 ${pop} [animation-delay:60ms]`}
+            pendingText="알리는 중…"
+            track="모집 알림 · 이번엔 어려워요"
+          >
+            <span data-invite-no>이번엔 어려워요</span>
+          </SubmitButton>
+        </form>
+      </div>
+    )
+  // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 이번엔 어렵다고 알린 뒤 — 회색 칸 + 체크 그려짐 · 마음이 바뀌면 '그래도 지원 ›'
+  if (state === 'declined')
+    return (
+      <div className={`mt-1.5 flex max-w-[78vw] items-center gap-2 rounded-2xl bg-white py-1.5 pr-1.5 pl-1.5 text-[13px] shadow-sm ring-1 ring-line sm:max-w-md ${pop}`} data-invite-act="declined">
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-mute/15 text-sub">
+          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} className="check-draw motion-reduce:animate-none motion-reduce:[stroke-dashoffset:0]" />
+          </svg>
+        </span>
+        <span className="min-w-0 truncate font-semibold text-sub">이번엔 어렵다고 알렸어요</span>
+        <Link href={`/jobs/${jobId}#apply`} className="shrink-0 rounded-full px-2.5 py-1 text-[12px] font-bold text-brand transition duration-150 active:scale-95" data-invite-undo>
+          그래도 지원 ›
+        </Link>
+      </div>
     )
   if (state === 'applied' || state === 'approved')
     return (

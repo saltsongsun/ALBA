@@ -15,6 +15,7 @@ import { redirect } from 'next/navigation'
 import { isPro } from '@/lib/members'
 import { hhmm, kstAt, kstDate, kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-13 01:35: hhmm 추가 (예전: kstAt, kstDate) · ✏️ 정기 개선 2026-12-26 04:35: kstTime 추가 (서명 요청 시각)
 import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 담당자 서명 요청 글 첫머리
+import { isInviteNo } from '@/lib/signals' // ✏️ 정기 개선 2027-01-01 07:35: 모집 알림에 '이번엔 어려워요' 답 (새로 추가)
 import { waitingAsk } from '@/lib/shiftLink' // ✏️ 정기 개선 2026-12-13 01:35: 오늘 근무시간 변경 답 기다림
 import type { ShiftChange } from '@/lib/types' // ✏️ 정기 개선 2026-12-13 01:35
 import { estimateDay, scheduledEnd, shiftOf, workOver } from '@/lib/pay' // ✏️ 정기 개선 2026-12-21 01:35: estimateDay 추가 (예전: scheduledEnd, shiftOf, workOver)
@@ -139,6 +140,15 @@ export default async function HomePage(props: PageProps<'/'>) {
         () => [],
       )
     : Promise.resolve([] as { job_id: string | null; company_id: string | null; created_at: string; body: string | null }[])
+  // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 같은 공고에 내가 '🙅 이번엔 어려워요'로 답한 글 (내 대화방 · 내가 쓴 글 · 못 읽으면 없는 셈) → 그 알림은 칩·줄에서 뺌
+  const invNoP = inviteIds.length
+    ? byIds<{ job_id: string | null; company_id: string | null; created_at: string; body: string | null }>(inviteIds, (part) =>
+        db().from('messages').select('job_id, company_id, created_at, body').eq('thread_user_id', user!.id).eq('from_admin', false).in('job_id', part),
+      ).then(
+        (r) => (r.error ? [] : r.data),
+        () => [],
+      )
+    : Promise.resolve([] as { job_id: string | null; company_id: string | null; created_at: string; body: string | null }[])
   // 회사별 근무자 후기 별점 (가입한 회원에게만, 카드에 ★4.5)
   const [ratings, palCounts] = user
     ? await Promise.all([reviewsOn ? companyRatings(jobs.map((j) => j.company_id)) : Promise.resolve({} as Awaited<ReturnType<typeof companyRatings>>), coworkerCounts(user.id, jobs.map((j) => j.id))])
@@ -160,6 +170,12 @@ export default async function HomePage(props: PageProps<'/'>) {
     const j = m.job_id ? jobs.find((x) => x.id === m.job_id) : undefined
     if (!j || m.company_id !== j.company_id || !(m.body ?? '').startsWith('📣 새 모집')) continue
     if (!invitedAt[j.id] || m.created_at > invitedAt[j.id]) invitedAt[j.id] = m.created_at
+  }
+  // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 마지막 알림 뒤에 '이번엔 어려워요'로 답했으면 그 공고는 '나에게 온 모집'에서 뺌 (공고 회사 = 글 회사일 때만)
+  for (const m of await invNoP) {
+    const j = m.job_id ? jobs.find((x) => x.id === m.job_id) : undefined
+    if (!j || m.company_id !== j.company_id || !invitedAt[j.id] || !isInviteNo(m.body ?? '')) continue
+    if (m.created_at >= invitedAt[j.id]) delete invitedAt[j.id]
   }
   // 카드 칩에 쓸 짧은 때: 오늘 · 어제 · M/D (360px 한 줄)
   const invitedLabel = (id: string) => {

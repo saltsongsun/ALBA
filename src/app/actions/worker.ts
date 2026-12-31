@@ -38,6 +38,7 @@ import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-
 import { cleanRole, joinApplyMessage, roleOf } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 지원할 때 다른 역할·제안
 import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { isPaidAck, PAID_ACK } from '@/lib/signals' // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '급여 받았어요' (새로 추가)
+import { INVITE_NO, isInviteNo } from '@/lib/signals' // ✏️ 정기 개선 2027-01-01 07:35: 모집 알림에 '이번엔 어려워요' (새로 추가)
 
 function back(path: string, msg: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}m=${encodeURIComponent(msg)}`)
@@ -1504,4 +1505,37 @@ export async function ackPaid(jobId: string) {
   revalidatePath('/me/history')
   // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가): 문의 대화방의 '받았어요' 카드에서 눌러도 그 화면이 바로 바뀌게 (예전: 지난 근무 화면만 새로 고침)
   revalidatePath('/me/chat')
+}
+
+/**
+ * ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 담당자가 보낸 '📣 새 모집' 알림에 '이번엔 어려워요'로 한 번에 답하기 (대화방 말풍선 아래 버튼)
+ * 한 번 더 확인: 내 대화방에 그 회사(공고의 회사)가 그 공고로 보낸 '📣 새 모집'이 있어야 · 이미 지원했으면 안 남김 · 마지막 알림 뒤에 이미 답했으면 다시 안 남김
+ * 남기는 것: 그 회사 문의함에 내 글 하나 (답장 필요 없는 알림 · 관리자 '예전에 일한 사람 알리기'가 읽어 그 사람을 처음부터 뺌) · DB 구조 그대로
+ */
+export async function declineInvite(jobId: string) {
+  const user = await requireUser('/me/chat')
+  if (!isUuid(jobId)) return
+  const { data: job } = await db().from('jobs').select('id, title, company_id').eq('id', jobId).maybeSingle()
+  const j = job as { id: string; title: string; company_id: string | null } | null
+  if (!j || j.id !== jobId || !j.company_id) return
+  const [{ data: msgs }, { data: apps }] = await Promise.all([
+    db().from('messages').select('job_id, company_id, from_admin, body, created_at').eq('thread_user_id', user.id).eq('job_id', jobId).order('created_at', { ascending: false }).limit(200),
+    db().from('applications').select('job_id, user_id, status').eq('job_id', jobId).eq('user_id', user.id).limit(5),
+  ])
+  // 이미 지원(대기·확정)했으면 답할 필요 없음 (취소·미선발은 다시 모집 알림을 받을 수 있으니 괜찮음)
+  if (((apps ?? []) as { job_id: string; user_id: string; status: string }[]).some((a) => a.job_id === jobId && a.user_id === user.id && (a.status === 'applied' || a.status === 'approved'))) return
+  const mine = ((msgs ?? []) as { job_id: string | null; company_id: string | null; from_admin: boolean; body: string; created_at: string }[]).filter(
+    (m) => m.job_id === jobId && m.company_id === j.company_id,
+  )
+  const invite = mine.filter((m) => m.from_admin && m.body.startsWith('📣 새 모집')).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  if (!invite) return
+  if (!mine.some((m) => !m.from_admin && isInviteNo(m.body) && m.created_at >= invite.created_at)) {
+    must(
+      await db()
+        .from('messages')
+        .insert({ thread_user_id: user.id, sender_id: user.id, from_admin: false, company_id: j.company_id, job_id: jobId, body: `${INVITE_NO}\n${j.title} 이번에는 일하기 어려워요. 다음에 또 알려 주세요.` }),
+    )
+  }
+  revalidatePath('/me/chat')
+  revalidatePath('/')
 }

@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ASK_CONFIRM, ASK_DOCS, ASK_INVOICE, ASK_MISSED, ASK_NOEND, ASK_PAYDUE, ASK_PAYLATE, invoiceTag } from '@/lib/signals'
 import { ASK_PAYWAIT } from '@/lib/signals' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가 ('평소보다 늦어요 · 물어보기')
+import { isInviteNo } from '@/lib/signals' // ✏️ 정기 개선 2027-01-01 07:35: 모집 알림에 '이번엔 어려워요' 답했는지 (새로 추가)
 import { partnerCompanyIds, partnerPayments } from '@/lib/partners' // ✏️ 정기 개선 2026-12-11 12:35: partnerCompanyIds (회사 번호로 견줌) · 예전: import { partnerCompanies, partnerPayments } from '@/lib/partners'
 import { won } from '@/lib/format'
 import { sendInquiry } from '@/app/actions/chat'
@@ -412,6 +413,11 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
     const st = apps.find((a) => a.job_id === j.id)?.status
     inviteStates[j.id] =
       st === 'approved' ? 'approved' : st === 'applied' ? 'applied' : st === 'rejected' ? 'rejected' : j.status !== 'open' || j.end_date < kstDate() ? 'closed' : 'apply'
+    // ✏️ 정기 개선 2027-01-01 07:35 — 새로 추가: 지원 전인데 마지막 '📣 새 모집' 뒤에 내가 '이번엔 어려워요'로 답했으면 → 'declined' (이 대화방 = 이 회사 글만)
+    if (inviteStates[j.id] === 'apply') {
+      const lastInvite = messages.filter((m) => m.from_admin && m.job?.id === j.id && m.body.startsWith('📣 새 모집')).reduce((a, m) => (m.created_at > a ? m.created_at : a), '')
+      if (messages.some((m) => !m.from_admin && m.sender_id === user.id && m.job?.id === j.id && isInviteNo(m.body) && m.created_at >= lastInvite)) inviteStates[j.id] = 'declined'
+    }
   }
   const paidAsk = await paidAskP // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
 
