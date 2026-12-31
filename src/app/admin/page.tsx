@@ -1085,7 +1085,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       // ✏️ 정기 개선 2026-12-20 00:35: vpay: 0, vpaySum: 0 추가 (예전: … ot: 0, arrive: 0, joined: true)
       // ✏️ 정기 개선 2026-12-26 08:35: meet: 0, meetToday: 0 추가 (예전: … vpay: 0, vpaySum: 0, joined: true)
       // ✏️ 정기 개선 2026-12-30 07:35: w27: 0 추가 (예전: … meet: 0, meetToday: 0, joined: true)
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, meet: 0, meetToday: 0, w27: 0, joined: true })),
+      // ✏️ 정기 개선 2026-12-31 12:35: hol: 0, holDate·holName: null 추가 (예전: … meetToday: 0, w27: 0, joined: true)
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, meet: 0, meetToday: 0, w27: 0, hol: 0, holDate: null as string | null, holName: null as string | null, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -2008,7 +2009,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             {/* ✏️ 정기 개선 2026-12-20 00:35: '|| c.vpay > 0' 추가 (외주 대금 지급일 지남도 확인할 일 · 예전: … || c.nodoc > 0) */}
             {/* ✏️ 정기 개선 2026-12-26 08:35: '|| c.meet > 0' 추가 (집결 장소 없음도 확인할 일 · 예전: … || c.vpay > 0) */}
             {/* ✏️ 정기 개선 2026-12-30 07:35: '|| c.w27 > 0' 추가 (새해 최저 시급보다 낮은 공고도 확인할 일 · 예전: … || c.meet > 0) */}
-            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.vpay > 0 || c.meet > 0 || c.w27 > 0)
+            {/* ✏️ 정기 개선 2026-12-31 12:35: '|| c.hol > 0' 추가 (공휴일 근무도 확인할 일 · 예전: … || c.w27 > 0) */}
+            {otherUnread.some((c) => c.absent > 0 || c.overEnd > 0 || c.change > 0 || c.sick > 0 || c.ot > 0 || c.arrive > 0 || c.waiting > 0 || c.lapsed > 0 || c.unsigned > 0 || c.payLate > 0 || c.join > 0 || c.worked > 0 || c.nodoc > 0 || c.vpay > 0 || c.meet > 0 || c.w27 > 0 || c.hol > 0)
               ? '다른 회사에 확인할 일'
               : otherUnread.some((c) => c.n > 0)
                 ? '다른 회사에 새 문의'
@@ -2204,6 +2206,23 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                       내일 행사 <b className="text-brand-600">{c.tomorrow}</b>
                     </span>
                   )
+                )}
+                {/* ✏️ 정기 개선 2026-12-31 12:35 — 새로 추가: 그 회사(5인 이상 사업장) 7일 안 공휴일에 근무하는 확정자 수 (회사를 바꾸면 '공휴일 근무' 할 일과 같은 기준)
+                    휴일 가산(50%)을 직접 넣어야 하는 회사를 회사를 바꾸지 않고 알게 · 급하지 않으니 주황 · 알려 주기만 (급여 계산·서버 그대로)
+                    다른 칩과 같은 꼴로 짧게 '🎌 1/1 n' (날짜는 공휴일 날 · 요일 빼서) · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻
+                    가장 덜 급한 칩이라 맨 끝 · 360px에서 자리가 모자라면 이 칩이 먼저 비켜서 회사 이름·다른 칩은 예전 그대로 (바깥 칸이 먼저 줄고, 칩이 다 안 들어가면 보이지 않는 둘째 줄로 넘어감)
+                    -ml-1/pl-1: 칩 사이 간격(gap-1)을 안쪽으로 옮겨 비켜섰을 때 빈 간격도 남지 않게 */}
+                {c.hol > 0 && c.holDate && (
+                  <span className="-ml-1 flex h-9 min-w-0 shrink-[100000] flex-wrap overflow-hidden" data-other-hol-fit>
+                    <span aria-hidden className="h-9 w-0" />
+                    <span
+                      className="h-9 shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] pl-1 leading-9 whitespace-nowrap motion-reduce:animate-none"
+                      title={`${fmtDate(c.holDate)} ${c.holName ?? '공휴일'}에 근무하는 확정자 ${c.hol}명 · 5인 이상은 휴일 가산 50%를 직접 넣어요`}
+                      data-other-hol={c.hol}
+                    >
+                      🎌 {Number(c.holDate.slice(5, 7))}/{Number(c.holDate.slice(8, 10))} <b className="text-amber-600">{c.hol}</b>
+                    </span>
+                  </span>
                 )}
               </SubmitButton>
             </form>

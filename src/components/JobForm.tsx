@@ -25,6 +25,7 @@ import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: �
 import DateQuick from './DateQuick' // ✏️ 정기 개선 2026-12-13 07:35: 새 공고 — 날짜 빠른 고르기 칩 (새 부품)
 import SameDayJobs, { type DayJob } from './SameDayJobs' // ✏️ 정기 개선 2026-12-18 21:35: 같은 날 다른 행사 (새 부품)
 import { ChangePill, ChangePreview, changesOf, sendState } from './JobChangePreview' // ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 바뀐 내용·알림 받을 사람 미리 보기 (새 부품)
+import HolidayInRange from './HolidayInRange' // ✏️ 정기 개선 2026-12-31 12:35: 고른 날짜 안 공휴일 한 줄 (새 부품)
 import DayTimesField from './DayTimesField' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 다른 시간 (새 부품)
 
 // ✏️ 정기 개선 2026-12-09 14:35: gaps — 서식에 빠진 꼭 넣을 칸 이름 (근로·용역계약서만 · 서버가 계산) · 예전: gaps 없음
@@ -1023,6 +1024,13 @@ export default function JobForm({
             <div className="col-span-2 sm:order-last sm:col-span-5">
               {/* ✏️ 정기 개선 2026-12-18 21:35: busy 추가 — 이미 행사가 있는 날 칸에 작은 점 (예전: sd·ed·onPick만) */}
               <DateQuick sd={sd} ed={ed} onPick={put} busy={sameDay} />
+            </div>
+          )}
+          {/* ✏️ 정기 개선 2026-12-31 12:35 — 새로 추가: 고른 날짜 안에 공휴일이 있으면 '🎌 1/1(금) 신정 포함' 한 줄 (한 줄 전체 · 넓은 화면은 맨 아래 줄 · 없으면 칸도 없음)
+              새 공고·공고 수정 모두 · 회사 설정이 5인 이상이면 '휴일 가산 50%는 근무 뒤 직접 넣어요' · 알려 주기만 (저장·급여 계산 그대로) */}
+          {!endBefore && (
+            <div className="col-span-2 -mt-1.5 empty:hidden sm:order-last sm:col-span-5">
+              <HolidayInRange sd={sd} ed={ed} fivePlus={!!defaults.premium} />
             </div>
           )}
           <Field label="시작 시각 *">

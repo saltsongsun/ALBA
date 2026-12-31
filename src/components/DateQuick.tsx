@@ -6,6 +6,8 @@
 import { kstDate } from '@/lib/time'
 // ✏️ 정기 개선 2026-12-18 21:35: busy — 이미 행사(이 회사 공고·내 다른 회사 행사)가 있는 날 칸 오른쪽 위에 작은 점 (새로 추가 · 고르는 건 그대로)
 import type { DayJob } from './SameDayJobs'
+// ✏️ 정기 개선 2026-12-31 12:35: 공휴일인 날 칸은 날짜 글자를 일요일처럼 빨갛게 + 길게 누르면 '1/1 신정' · 읽어 주는 글 '· 신정' (새로 추가 · 고르는 건 그대로)
+import { holidayName } from '@/lib/holidays'
 
 const addDays = (d: string, n: number) => {
   const t = new Date(d + 'T00:00:00Z')
@@ -61,6 +63,8 @@ export default function DateQuick({ sd, ed, onPick, busy = [] }: { sd: string; e
           const on = sd === d.date
           // ✏️ 정기 개선 2026-12-18 21:35: 그날 행사 수 (새로 추가)
           const n = busy.filter((j) => j.sd <= d.date && j.ed >= d.date).length
+          // ✏️ 정기 개선 2026-12-31 12:35: 그날 공휴일 이름 (없으면 null · 새로 추가)
+          const hol = holidayName(d.date)
           return (
             <button
               key={d.key}
@@ -69,13 +73,17 @@ export default function DateQuick({ sd, ed, onPick, busy = [] }: { sd: string; e
               aria-pressed={on}
               data-quick-date={d.key}
               data-quick-busy={n || undefined}
-              title={n ? `이날 행사 ${n}개` : undefined}
+              // ✏️ 정기 개선 2026-12-31 12:35: 행사가 없는 공휴일이면 '1/1 신정 (공휴일)' (예전: 행사 없으면 undefined · 행사 있는 날은 그대로)
+              title={n ? `이날 행사 ${n}개` : hol ? `${md(d.date)} ${hol} (공휴일)` : undefined}
+              data-quick-holiday={hol ?? undefined}
               onClick={() => onPick(span > 1 ? { start_date: d.date, end_date: addDays(d.date, span - 1) } : { start_date: d.date })}
             >
               <span className="whitespace-nowrap">
                 {on && <Check />} {d.label}
               </span>
-              <span className={`text-xs font-medium ${d.tone === 'sat' ? 'text-sky-600' : d.tone === 'sun' ? 'text-rose-500' : on ? 'text-brand-600' : 'text-mute'}`}>{md(d.date)}</span>
+              {/* ✏️ 정기 개선 2026-12-31 12:35: 공휴일이면 일요일처럼 빨강 (예전: 토 하늘·일 빨강·고름 브랜드·나머지 흐림만) · 글자는 그대로 */}
+              <span className={`text-xs font-medium ${hol || d.tone === 'sun' ? 'text-rose-500' : d.tone === 'sat' ? 'text-sky-600' : on ? 'text-brand-600' : 'text-mute'}`}>{md(d.date)}</span>
+              {hol && <span className="sr-only"> · {hol}</span>}
               {/* ✏️ 정기 개선 2026-12-18 21:35: 이미 행사가 있는 날 — 오른쪽 위 점 (칸 크기 그대로 · 읽어 주는 글은 '· 행사 n개') */}
               {n > 0 && (
                 <>
