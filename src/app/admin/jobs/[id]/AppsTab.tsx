@@ -28,7 +28,8 @@ const adminLabel = (status: keyof typeof APP_STATUS) => (status === 'applied' ? 
 import { scoresByUser, StarAvg } from '@/components/Stars'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { allByIds, byIds, db, must } from '@/lib/db'
-import { overlapAll, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-30 02:35: overlapAll 더함 (내 다른 회사 확정과 겹침 · 예전: overlapDay만)
+import { freeDays, overlapAll, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2027-01-01 06:35: freeDays 더함 (이전 근무자 중 모든 날이 확정과 겹치는 사람 · 예전: { overlapAll, overlapDay })
+// 예전 줄: import { overlapAll, overlapDay } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-30 02:35: overlapAll 더함 (내 다른 회사 확정과 겹침 · 예전: overlapDay만)
 import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가
 import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-30 02:35 — 새로 추가 (짧은 회사 이름)
 import { firstClash, type Clash as BusyClash } from '@/lib/busy' // ✏️ 사용자 요청 2026-12-12: 같은 시간 확정 근무가 있으면 확정 막기 (서버와 같은 규칙)
@@ -134,7 +135,8 @@ type OtherApp = {
 }
 
 /** 예전에 다른 행사에서 일한 근무자 (이 공고에 아직 지원하지 않은 사람, 최근 근무 순 200명까지) */
-async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
+// ✏️ 정기 개선 2027-01-01 06:35: sibMine 추가 (내가 함께 맡은 다른 회사 — 같은 시간 확정 찾기) — 예전: async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
+async function pastWorkers(job: Job, apps: AppRow[], sibMine: { id: string; name: string }[] = []): Promise<PastWorker[]> {
   const rows = must(
     await db().from('attendance').select('user_id').eq('company_id', job.company_id).neq('job_id', job.id).order('work_date', { ascending: false }).limit(3000),
   ) as { user_id: string }[]
@@ -142,7 +144,8 @@ async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
   const ids = [...new Set(rows.map((r) => r.user_id))].filter((u) => !applied.has(u)).slice(0, 200)
   if (!ids.length) return []
   // ✏️ 정기 개선 2027-01-01 04:35: 이 공고를 이미 앱으로 알린 사람(📣 새 모집 · 이 회사 · 이 공고) 함께 받음 — 예전: const [users, rel, ratings] = await Promise.all([
-  const [users, rel, ratings, invites] = await Promise.all([
+  // ✏️ 정기 개선 2027-01-01 06:35: 같은 시간에 이미 확정된 근무(busy)도 함께 받음 — 예전: const [users, rel, ratings, invites] = await Promise.all([
+  const [users, rel, ratings, invites, busy] = await Promise.all([
     // 사람이 많아도 빠지지 않게 100명씩 나눠 물음
     byIds<{ id: string; name: string; phone: string; active: boolean; role: string; member_type: string | null } & LevelUser>(ids, (part) =>
       db()
@@ -168,8 +171,59 @@ async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
       (r) => (r.error ? [] : r.data),
       () => [],
     ),
+    // ✏️ 정기 개선 2027-01-01 06:35 — 새로 추가: 같은 시간에 이미 '확정'된 근무 (이 회사 + 내가 함께 맡은 다른 회사만 · 이 공고는 뺌 · 못 읽으면 없는 셈)
+    //   이 회사 확정은 서버 decideApplication이 막는 것과 같은 규칙(firstClash) · 다른 회사 공고 제목은 화면에 넘기지 않고 짧은 회사 이름·날짜·시간만
+    allByIds<{
+      user_id: string
+      company_id: string
+      available_dates: string[] | null
+      job: (Pick<Job, 'id' | 'title' | 'company_id' | 'status' | 'start_date' | 'end_date' | 'start_time' | 'end_time' | 'day_times' | 'conditions'>) | null
+    }>(ids, (part, a, b) =>
+      db()
+        .from('applications')
+        .select('id, user_id, company_id, available_dates, job:jobs(id, title, company_id, status, start_date, end_date, start_time, end_time, day_times, conditions)')
+        .in('company_id', [job.company_id, ...sibMine.map((c) => c.id)])
+        .in('user_id', part)
+        .eq('status', 'approved')
+        .neq('job_id', job.id)
+        .order('id')
+        .range(a, b),
+    ).catch(() => []),
   ])
   const scores = scoresByUser(ratings)
+  // ✏️ 정기 개선 2027-01-01 06:35 — 새로 추가: 사람마다 같은 시간 확정 (이 회사 것을 먼저 · 없으면 내 다른 회사) + 남은 날이 모두 겹치는지(all)
+  const busyNow = Date.now()
+  const busyDay = kstDate()
+  const busyTomorrow = new Date(Date.parse(`${busyDay}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const busyOf = new Map<string, NonNullable<PastWorker['busy']>>()
+  for (const uid of ids) {
+    // 한 번 더 확인: 이 사람 · 공고도 같은 회사 · 이 회사나 내가 맡은 다른 회사 · 모집 중/마감 · 안 끝남
+    const mine = busy.filter(
+      (r) =>
+        r.user_id === uid &&
+        !!r.job &&
+        r.job.company_id === r.company_id &&
+        (r.company_id === job.company_id || sibMine.some((c) => c.id === r.company_id)) &&
+        ['open', 'closed'].includes(r.job.status) &&
+        r.job.end_date >= busyDay,
+    )
+    if (!mine.length) continue
+    const self = { ...job, dates: null }
+    const here = mine.filter((r) => r.company_id === job.company_id)
+    const c = firstClash(self, here, busyNow) ?? firstClash(self, mine.filter((r) => r.company_id !== job.company_id), busyNow)
+    if (!c) continue
+    const hit = mine.find((r) => r.job!.id === c.jobId)!
+    const co = hit.company_id === job.company_id ? null : (sibMine.find((x) => x.id === hit.company_id)?.name ?? null)
+    const d = kstDate(new Date(c.start))
+    const day = d === busyDay ? '오늘' : d === busyTomorrow ? '내일' : fmtDate(d)
+    const time = isEndOpen(hit.job!) ? `${kstTime(new Date(c.start))}부터` : `${kstTime(new Date(c.start))}~${kstTime(new Date(c.end))}`
+    busyOf.set(uid, {
+      all: freeDays(self, mine.map((r) => ({ ...r.job!, dates: r.available_dates })), busyNow) === 0,
+      when: `${day} ${time}`,
+      title: co ? null : hit.job!.title,
+      co: co ? companyParts(co).core : null,
+    })
+  }
   // ✏️ 정기 개선 2027-01-01 04:35 — 새로 추가: 사람마다 마지막으로 알린 때 → '오늘' / 'M/D' (360px 한 줄에 들어가게 짧게)
   const invitedAt = new Map<string, string>()
   for (const m of invites) {
@@ -203,6 +257,7 @@ async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
         // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수도 함께 (예전: lv: x ? { level: x.level, stage: { name: x.stage.name } } : null)
         lv: x ? { level: x.level, stage: { name: x.stage.name }, score: x.score } : null,
         invited: invitedLabel(invitedAt.get(u.id)), // ✏️ 정기 개선 2027-01-01 04:35 (새로 추가): 이 공고를 이미 알린 때
+        busy: busyOf.get(u.id) ?? null, // ✏️ 정기 개선 2027-01-01 06:35 (새로 추가): 같은 시간에 이미 확정된 근무
       }
     })
     .sort((a, b) => a.noShow + a.dismissed - (b.noShow + b.dismissed) || (b.avg ?? 0) - (a.avg ?? 0) || b.days - a.days)
@@ -410,7 +465,8 @@ export default async function AppsTab({
     : Promise.resolve(noMove)
   // 모집 중인 공고면 예전 근무자에게 모집을 알릴 수 있게
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전에는 하나씩 차례로 기다려 지원자 탭이 늦게 떴음)
-  const pastP = job.status === 'open' && job.end_date >= kstDate() ? pastWorkers(job, apps) : Promise.resolve([] as PastWorker[])
+  // ✏️ 정기 개선 2027-01-01 06:35: sibMine 넘김 (내 다른 회사 확정과 겹침도 보려고) — 예전: … ? pastWorkers(job, apps) : …
+  const pastP = job.status === 'open' && job.end_date >= kstDate() ? pastWorkers(job, apps, sibMine) : Promise.resolve([] as PastWorker[])
   // 다른 행사에서의 근무·지각·노쇼, 관리자 평가 평균 (근무자에게는 보이지 않음)
   // 지원자의 병아리 레벨 (명단과 같게 이 회사 기록만 · 아르바이트만)
   const levelsP = companyLevels(
