@@ -37,6 +37,8 @@ import KeepChipInView from '@/components/KeepChipInView'
 import EarlyFix from '@/components/EarlyFix'
 import TellPreview from '@/components/TellPreview' // ✏️ 정기 개선 2026-11-27 07:35
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-10 00:35: 만 18세 미만 이름 칩 → 그 사람 줄로
+import HolidayFill from '@/components/HolidayFill' // ✏️ 정기 개선 2026-12-31 09:35: 공휴일 근무 '휴일 가산 50% ≈ n원 · 추가지급에 넣기' (새로 추가)
+import { holidayExtra, holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 09:35: 정해진 날 공휴일 (새로 추가)
 import { wasUndone } from '@/lib/undoOut'
 import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-14 18:35: 연장 확인 다시 알리기 (새로 추가)
 import { raiseOvertime } from '@/app/actions/admin' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 확인된 연장 다시 늘려 인정 (새로 추가)
@@ -84,6 +86,7 @@ export default async function AttTab({
   company = '',
   reopened = null,
   sibCos = [], // ✏️ 정기 개선 2026-12-23 20:35: 내가 함께 맡은 다른 회사 (예전: 없음)
+  fivePlus = false, // ✏️ 정기 개선 2026-12-31 09:35: 이 회사 설정 '5인 이상 사업장' (공휴일 근무 안내 · 예전: 없음)
 }: {
   job: Job
   apps: AppRow[]
@@ -117,6 +120,8 @@ export default async function AttTab({
   reopened?: string | null
   /** ✏️ 정기 개선 2026-12-23 20:35 (새로 추가): 내가 소속된 다른 회사 (최고 관리자로 둘러보는 회사·지금 회사 빼고) — 오늘 미출근자가 거기서 근무 중인지 */
   sibCos?: { id: string; name: string }[]
+  /** ✏️ 정기 개선 2026-12-31 09:35: 이 회사가 5인 이상 사업장이면 공휴일 근무에 휴일 가산 안내 (예전: 없음) */
+  fivePlus?: boolean
 }) {
   // 근무시간 변경 요청 · 그날 주고받은 메시지(현장 알림·기록 정정)를 한 번에 읽음 (예전: 세 번을 차례로)
   const [changeRows, dayMsgs, unsignedRows] = await Promise.all([
@@ -510,6 +515,25 @@ export default async function AttTab({
           </p>
         )
       })()}
+
+      {/* ✏️ 정기 개선 2026-12-31 09:35 (새로 추가): 고른 날이 정해진 날 공휴일(신정·삼일절·어린이날·현충일·광복절·개천절·한글날·성탄절)이고
+          이 회사가 '5인 이상 사업장'이면 한 줄 — 휴일 가산 50%는 앱이 자동으로 더하지 않으니 기록마다 '추가지급에 넣기'로 (급여 계산 규칙은 그대로)
+          관리자 홈 '공휴일 근무' 할 일에서 #holiday-note로 옴 (HashFocus 테두리 · 새로 고침·주소로 오면 data-target-land 한 번 퍼짐 · 움직임 줄이기면 없음) · 5인 미만·평일은 안 보임 */}
+      {fivePlus && holidayName(date) && (
+        <>
+          <HashFocus key={`hn|${date}`} prefix="holiday-note" />
+          <p
+            id="holiday-note"
+            data-target-land
+            className="-mt-2 flex scroll-mt-24 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 animate-[pop_0.25s_ease-out_both] data-[hash-focus]:ring-2 data-[hash-focus]:ring-amber-300 motion-reduce:animate-none"
+          >
+            <b className="whitespace-nowrap font-bold">🎌 {fmtDate(date)} {holidayName(date)}</b>
+            <span className="whitespace-nowrap">· 5인 이상은 휴일 가산 50%</span>
+            <span className="whitespace-nowrap text-amber-800/80">· 앱이 자동으로 더하지 않아요</span>
+            <span className="whitespace-nowrap text-amber-800/80">· 기록 고치기에서 ‘추가지급에 넣기’</span>
+          </p>
+        </>
+      )}
 
       {/* 근무시간 변경·퇴근 연장 (근무자 동의) */}
       {!['done', 'cancelled', 'draft'].includes(job.status) && job.end_date >= today && (
@@ -1926,6 +1950,15 @@ export default async function AttTab({
                           <span className="label">추가지급</span>
                           <input type="number" name="extra_pay" className="input py-2 text-sm" defaultValue={a.extra_pay} step={1000} />
                         </label>
+                        {/* ✏️ 정기 개선 2026-12-31 09:35 (새로 추가): 공휴일에 일한 기록 · 5인 이상 회사 → '🎌 신정 근무 · 휴일 가산 50% ≈ n원 · 추가지급에 넣기'
+                            (시급: 일한 분 × 시급 × 50% · 연장 가산이 꺼진 공고면 8시간 넘는 시간 50% 더 · 일당: 금액 없이 안내만) — 누르면 위 '추가지급'에 더하기만, 저장은 아래 '저장' */}
+                        {fivePlus && pay && pay.paidMin > 0 && holidayName(a.work_date) && (
+                          <HolidayFill
+                            name={holidayName(a.work_date)!}
+                            amount={job.pay_type === 'hourly' ? holidayExtra(pay.paidMin, job.hourly_wage, job.premium_enabled) : 0}
+                            current={a.extra_pay ?? 0}
+                          />
+                        )}
                         <label>
                           <span className="label">기타공제</span>
                           <input type="number" name="deduction" className="input py-2 text-sm" defaultValue={a.deduction} step={1000} />

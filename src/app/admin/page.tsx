@@ -12,6 +12,7 @@ import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 오늘 진행 행사 카드 근무 시간 막대 (그날 끝 시각은 밤샘이면 다음 날 · 계산 규칙 그대로)
 import { scheduledEnd } from '@/lib/pay'
 import { low2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: '2027년 최저임금보다 낮은 공고' 할 일 (새 파일)
+import { firstHoliday } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 09:35: '공휴일 근무' 할 일 (새 파일)
 import DayTrack from '@/components/DayTrack'
 import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
 import { isEndOpen } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 17:35 (새로 더함): 근무 시간 막대 '예정 종료'
@@ -113,6 +114,7 @@ function todoSit(key: string): TodoSit {
   if (/^(absent|over|arrive|shift)-/.test(key)) return 'now'
   if (/^(meeting|change|notice)-/.test(key) || key === 'quote-due') return 'before'
   if (key.startsWith('sibdbl-')) return 'before' // ✏️ 정기 개선 2026-12-30 05:35 (새로 더함): '다른 회사 확정과 겹침'은 출근 전에 챙길 일
+  if (key === 'holiday') return 'before' // ✏️ 정기 개선 2026-12-31 09:35 (새로 더함): '공휴일 근무'는 출근 전에 챙길 일
   if (/^(fix|ot|open|unpaid|lapsed)-/.test(key) || key.startsWith('vpay-')) return 'after'
   return 'desk'
 }
@@ -1267,6 +1269,38 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             },
           ]
         : [])(activeJobs.filter((j) => low2027(j))),
+    // ✏️ 정기 개선 2026-12-31 09:35 — 새로 추가: 공휴일 근무 (이 회사 설정이 '5인 이상 사업장'일 때만)
+    //   오늘부터 7일 안의 정해진 날 공휴일(신정·삼일절 등 · lib/holidays)에 확정자가 근무하는 진행·예정 공고 — 확정자 수 (근무 가능한 날을 고른 사람은 그날 고른 사람만)
+    //   이 회사 공고만 (위에서 읽은 activeJobs로만 셈 · 조회 더 없음) · 앱은 휴일 가산(50%)을 자동으로 더하지 않으니 알려 주기만 (급여 계산 규칙 그대로)
+    //   한 공고면 그날 출석 체크 탭의 '🎌 공휴일' 줄(#holiday-note)로 · 여러 개면 가장 이른 공고의 그날로 · 주황
+    ...((hol) =>
+      hol.length
+        ? [
+            {
+              key: 'holiday',
+              icon: 'calendar' as const,
+              text: `공휴일 근무 · ${hol[0].date <= today ? '오늘' : hol[0].date === tomorrow ? '내일' : fmtDate(hol[0].date)} ${hol[0].name}`,
+              n: hol.reduce((x, h) => x + h.n, 0),
+              href: `/admin/jobs/${hol[0].id}?tab=att&date=${hol[0].date}#holiday-note`,
+              tone: 'text-amber-700',
+              sub: `${hol.length === 1 ? hol[0].title : `${hol[0].title} 외 ${hol.length - 1}개`} · 휴일 가산 50%는 직접 넣어요`,
+            },
+          ]
+        : [])(
+      settings.workplace_5plus
+        ? activeJobs
+            .flatMap((j) => {
+              if (j.company_id !== admin.companyId) return []
+              const weekEnd = kstDate(new Date(Date.now() + 6 * 86_400_000))
+              const h = firstHoliday(j.start_date > today ? j.start_date : today, j.end_date < weekEnd ? j.end_date : weekEnd)
+              if (!h) return []
+              const apps = (j.applications ?? []) as { status: string; available_dates?: string[] | null }[]
+              const n = apps.filter((a) => a.status === 'approved' && (!a.available_dates?.length || a.available_dates.includes(h.date))).length
+              return n ? [{ id: j.id, title: j.title, date: h.date, name: h.name, n }] : []
+            })
+            .sort((x, y) => x.date.localeCompare(y.date))
+        : [],
+    ),
     ...noticeUnread.map((j) => ({
       key: `notice-${j.id}`,
       icon: 'megaphone' as const,
