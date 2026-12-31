@@ -23,6 +23,7 @@ import Icon from '@/components/Icon'
 // ✏️ 정기 개선 2026-12-09 08:35: 회사 줄 첫 글자 표시 · 서명 전 확인 카드 — 새로 추가
 import { CompanyLabel } from '@/components/CompanyMark'
 import DocKeyFacts from '@/components/DocKeyFacts'
+import DotWrap from '@/components/DotWrap' // ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): '·' 목록 줄바꿈
 
 export const metadata: Metadata = { title: '서류' }
 
@@ -331,7 +332,8 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
             <b className="block text-balance break-keep" data-doc-missing-head>
               {missingTerms.length <= 3 ? `계약서에 ${missingTerms.join('·')}${josaIGa(missingTerms[missingTerms.length - 1])} 안 보여요` : '계약서에 근무 조건이 거의 없어요'}
             </b>
-            {missingTerms.length > 3 && <span className="block text-xs break-keep text-amber-800">안 보이는 것: {missingTerms.join('·')}</span>}
+            {/* ✏️ 정기 개선 2026-12-31 17:35: 넘치면 칸 이름 사이에서만 줄 바꿈 ('·'는 앞 칸에 붙음 · 글자 그대로 · 예전: {missingTerms.join('·')}) */}
+            {missingTerms.length > 3 && <span className="block text-xs break-keep text-amber-800">안 보이는 것: <DotWrap items={missingTerms} /></span>}
             <span className="block text-xs font-bold text-amber-700" data-doc-missing-ask>
               서명 전에 담당자에게 물어보기 ›
             </span>

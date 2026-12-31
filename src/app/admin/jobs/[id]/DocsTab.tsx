@@ -16,6 +16,7 @@ import { contractNameOf } from '@/lib/members'
 // ✏️ 정기 개선 2026-11-30 06:36: '서명 안 한 n명' 칸의 이름 전화 칩
 import Icon from '@/components/Icon'
 import SignedGain from '@/components/SignedGain' // ✏️ 정기 개선 2026-12-26 04:35 (새로 추가): 지난번 본 뒤 새로 서명한 서류
+import DotWrap from '@/components/DotWrap' // ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): '기간·시간·…'이 넘칠 때 '·'가 줄 맨 앞에 혼자 가지 않게
 
 // 계약서 '받음' 여러 명 한 번에 표시하는 폼 (체크칸이 form 속성으로 묶임)
 const RCV_FORM = 'rcv-pick'
@@ -36,6 +37,7 @@ export default function DocsTab({
   changes = new Map(),
   flashKey = '',
   worked = new Set(),
+  addrBlank = [], // ✏️ 정기 개선 2026-12-31 17:35 (새로 추가)
 }: {
   job: Job
   approved: AppRow[]
@@ -57,6 +59,8 @@ export default function DocsTab({
   flashKey?: string
   /** 이 공고에 출근 기록이 있는 사람 — 서명 안 하고 일했으면 빨갛게 (근로계약서는 일하기 전에 줘야 해서) */
   worked?: Set<string>
+  /** ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): 서식에 {{주소}} 칸이 있는 서명 전 서류인데 주소가 빈 사람 (이 회사·이 공고 서류만 · 주소 값은 안 옴) */
+  addrBlank?: string[]
 }) {
   const live = docs.filter((d) => d.status !== 'void')
   const voided = docs.filter((d) => d.status === 'void')
@@ -68,6 +72,8 @@ export default function DocsTab({
   const unsigned = [...new Set(live.filter((d) => d.status === 'pending').map((d) => d.user_id))]
   // 서명 안 한 사람 중 이미 일한 사람 (출근 기록 있음) — 먼저 받아야 할 사람 (정기 개선 2026-11-23 20:35)
   const workedUnsigned = unsigned.filter((u) => worked.has(u)).length
+  // ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): 주소 칸 빈 사람 (서명 안 한 사람 중에서만 · 칩 '주소' 표)
+  const addrSet = new Set(addrBlank.filter((u) => unsigned.includes(u)))
   // 마지막 '서명 요청' 알림 때 (방금 · n분 전 · 오늘 14:02) — 30분 안이면 다시 보낼 때 한 번 더 확인
   const ago = nudgeAgo(lastNudge)
   // 서명한 뒤에 '🔔 일정 변경'을 받은 사람의 서류: 바뀌기 전 내용으로 서명됨 → 재서명할지 확인 (정기 개선 2026-11-22 02:35 · 자동으로 무효 처리하지 않음)
@@ -143,7 +149,8 @@ export default function DocsTab({
                   {few ? `서식에 ${g.missing.join('·')} 칸이 없어요` : `서식에 꼭 넣을 칸 ${g.missing.length}개가 없어요`}
                 </b>
                 <span className="block text-xs text-pretty text-amber-800" data-tpl-gap-sub>
-                  {name} · {few ? (pendingDocs > 0 ? '고치면 서명 기다리는 서류에도 들어가요' : '보내기 전에 고치면 계약서에 들어가요') : g.missing.join('·')}
+                  {/* ✏️ 정기 개선 2026-12-31 17:35: 칸 이름이 넘치면 '·'를 앞 칸에 붙여 끊음 — 360px에서 '·업무'만 다음 줄로 가던 것 (글자는 그대로 · 예전: g.missing.join('·')) */}
+                  {name} · {few ? (pendingDocs > 0 ? '고치면 서명 기다리는 서류에도 들어가요' : '보내기 전에 고치면 계약서에 들어가요') : <DotWrap items={g.missing} />}
                 </span>
               </span>
               <span className="shrink-0 font-bold whitespace-nowrap">고치기 ›</span>
@@ -362,15 +369,45 @@ export default function DocsTab({
                     <a
                       key={id}
                       href={`tel:${u.phone}`}
-                      className={`chip animate-pop gap-1 py-1 text-xs [animation-duration:250ms] motion-reduce:animate-none ${worked.has(id) ? 'text-rose-700 ring-rose-200' : ''}`}
+                      className={`chip animate-pop gap-1 py-1 text-xs [animation-duration:250ms] motion-reduce:animate-none ${worked.has(id) ? 'text-rose-700 ring-rose-200' : ''} ${addrSet.has(id) ? 'after:rounded-full after:bg-amber-100 after:px-1.5 after:text-[10px] after:font-bold after:text-amber-800 after:content-[attr(data-unsigned-call-addr)]' : ''}`}
                       style={{ animationDelay: `${i * 40}ms` }}
                       aria-label={`${u.name}에게 전화`}
                       data-unsigned-call-worked={worked.has(id) ? '' : undefined}
+                      // ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): 계약서 주소 칸이 빈 사람은 이름 뒤 작은 '주소' 표 (::after라 글자·전화 이름은 그대로 · className 끝 after: 묶음도 이때만 · 예전: 표 없음)
+                      data-unsigned-call-addr={addrSet.has(id) ? '주소' : undefined}
+                      title={addrSet.has(id) ? '계약서 주소 칸이 비어 있어요' : undefined}
                     >
                       <Icon name="phone" className="text-emerald-600" /> {u.name}
                     </a>
                   ) : null
                 })}
+            </div>
+          )}
+          {/* ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): 계약서 서식에 {{주소}} 칸이 있는데 주소가 빈 사람 — 한 줄 + 주소 채우기 안내 문자
+              이름은 위 전화 칩에 '주소' 표로 (5명까지 · 되풀이 안 함) · 칩이 없으면(6명 이상) 첫 이름 외 n명 · 톡 0.25초 (움직임 줄이기면 없음)
+              근무자가 서류를 열면 '주소 채우고 돌아오기'가 떠요 (2026-12-31 16:35) · 서명할 때 그때 주소가 계약서에 들어감 */}
+          {addrBlank.length > 0 && (
+            <div
+              className="flex animate-pop items-center gap-2 rounded-xl bg-amber-50 py-1.5 pr-1.5 pl-3 text-xs text-amber-900 ring-1 ring-amber-200/70 [animation-duration:250ms] motion-reduce:animate-none"
+              data-unsigned-addr={addrBlank.length}
+            >
+              <span className="min-w-0 flex-1 truncate" title="근무자가 서류를 열면 ‘주소 채우고 돌아오기’가 떠요 · 서명할 때 주소가 계약서에 들어가요">
+                <b>📍 계약서 주소 빈 사람 {addrBlank.length}명</b>
+                {unsigned.length > 5 && users.get(addrBlank[0])?.name && (
+                  <span data-unsigned-addr-names>
+                    {' '}· {users.get(addrBlank[0])?.name}
+                    {addrBlank.length > 1 ? ` 외 ${addrBlank.length - 1}명` : ''}
+                  </span>
+                )}
+              </span>
+              <GroupContact
+                phones={addrBlank.map((u) => users.get(u)?.phone)}
+                label="주소 안내 문자"
+                body={`${smsHead(company, job.title)} 근로계약서에 주소가 들어가요. 앱 '내 정보'에서 주소를 채운 뒤 서명해 주세요.\n${origin}/me/profile#address`}
+                copy={false}
+                ack
+                className="shrink-0 rounded-lg bg-white px-2.5 py-1 font-bold whitespace-nowrap text-amber-800 ring-1 ring-amber-200 transition active:scale-95 motion-reduce:transition-none"
+              />
             </div>
           )}
         </div>

@@ -23,7 +23,7 @@ import OtherCompanyJob from '@/components/OtherCompanyJob'
 import { db, must } from '@/lib/db'
 import { withWeeklyPay } from '@/lib/weekly'
 import { workOver } from '@/lib/pay'
-import { recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 14:35: templateNeeds 추가 · 예전: recruitText, scheduleText
+import { docUsesAddress, recruitText, scheduleText, templateNeeds } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 14:35: templateNeeds 추가 · 예전: recruitText, scheduleText · ✏️ 정기 개선 2026-12-31 17:35: docUsesAddress 추가
 import { requireAdmin, siteOrigin } from '@/lib/session'
 import { dateList, fmtDate, fmtDateRange, kstDate, kstDateTime, kstTime } from '@/lib/time'
 import { jobPhase } from '@/lib/jobPhase'
@@ -312,6 +312,16 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   ])
   const roleSet = await rolesP // ✏️ 사용자 요청 2026-12-22 (#187)
   const users = new Map<string, WorkerLite>([...apps.map((a) => [a.user_id, a.user] as const), ...extraUsers.map((u) => [u.id, u] as const)])
+  // ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): 서식에 {{주소}} 칸이 있는 서명 전 서류인데 근무자 주소가 비어 있는 사람 (서류 탭 '서명 안 한' 칸 한 줄)
+  //   이 회사·이 공고 서류와 이 회사 서식만 봄 (위 조회 그대로) · 주소 값은 넘기지 않고 비었는지만 (사람 id 목록)
+  const addrTpl = new Set(allTemplates.filter((t) => docUsesAddress(t.body ?? '')).map((t) => t.id))
+  const addrBlank = [
+    ...new Set(
+      docs
+        .filter((d) => d.status === 'pending' && !!d.template_id && addrTpl.has(d.template_id) && users.has(d.user_id) && !((users.get(d.user_id) as { address?: string | null }).address ?? '').trim())
+        .map((d) => d.user_id),
+    ),
+  ]
   // ✏️ 정기 개선 2026-12-10 21:35: '일정 변경 확인 n/m' 칸 (위에서 함께 출발한 조회) — 새로 추가
   //   안 읽은 사람이 있거나, 모두 읽었어도 보낸 지 하루 안이면 보임 · 바뀐 것 이름은 알림 글에서 ('장소: 광장 → 체육관' 줄)
   const changeRead = await changeReadP
@@ -770,7 +780,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           <PayTab company={admin.companyName} job={job} atts={atts} users={users} origin={origin} filesOpen={payFilesOpen} filesLeft={payFilesLeft} peekUser={typeof sp.acc === 'string' && isUuid(sp.acc) ? sp.acc : undefined} unpay={typeof sp.unpay === 'string' && isUuid(sp.unpay) ? { uid: sp.unpay, date: typeof sp.date === 'string' && isDate(sp.date) ? sp.date : undefined } : undefined} pay={typeof sp.pay === 'string' && isUuid(sp.pay) ? sp.pay : undefined} fivePlus={!!settings.workplace_5plus} />
         ))}
       {/* worked: 이 공고에 출근 기록이 있는 사람 (서명 안 하고 일한 사람을 서류 탭에서 빨갛게 — 정기 개선 2026-11-23 20:35) */}
-      {tab === 'docs' && <DocsTab company={admin.companyName} job={job} approved={approved} docs={docs} templates={templates} users={users} origin={origin} lastNudge={lastSignNudge} missing={docsMissing} gaps={tplGaps} changes={docChanges} flashKey={typeof sp.m === 'string' ? sp.m : ''} worked={new Set(atts.map((a) => a.user_id))} />}
+      {/* ✏️ 정기 개선 2026-12-31 17:35: addrBlank(계약서 주소 칸 빈 사람) 넘김 추가 (예전: addrBlank 없음) */}
+      {tab === 'docs' && <DocsTab company={admin.companyName} job={job} approved={approved} docs={docs} templates={templates} users={users} origin={origin} lastNudge={lastSignNudge} missing={docsMissing} gaps={tplGaps} changes={docChanges} flashKey={typeof sp.m === 'string' ? sp.m : ''} worked={new Set(atts.map((a) => a.user_id))} addrBlank={addrBlank} />}
     </div>
   )
 }
