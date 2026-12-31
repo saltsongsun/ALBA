@@ -74,6 +74,8 @@ type Row = {
 const SORTS = [
   { value: 'new', label: '최근 가입순' },
   { value: 'level', label: '레벨 높은 순' },
+  // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 높은 순 (이 회사 기록만 · 점수 없는 사람은 뒤) — 새로 추가
+  { value: 'score', label: '성실 점수 높은 순' },
   { value: 'days', label: '근무 많은 순' },
   { value: 'recent', label: '최근 근무순' },
   { value: 'rating', label: '평점 높은 순' },
@@ -197,7 +199,8 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
   // 우리 회사 근무자가 보여야 하는 화면 ('우리 회사' 거르기 · 확인 전인 회사 · 근무일·최근 근무·레벨·평가 순)에서는
   // 가입 순서와 상관없이 우리 회사 근무자를 빠짐없이 더함 (전체 회원이 500명을 넘으면 오래 일한 사람이 명단에서 빠졌음)
   const base = (must(rowsRes) as unknown as Row[]).slice(0, 500)
-  const needMine = f === 'mine' || !admin.companyVerified || sort === 'days' || sort === 'recent' || sort === 'level' || sort === 'rating'
+  // ✏️ 사용자 요청 2027-01-01: '성실 점수 높은 순'도 우리 회사 사람만 (예전: … || sort === 'level' || sort === 'rating')
+  const needMine = f === 'mine' || !admin.companyVerified || sort === 'days' || sort === 'recent' || sort === 'level' || sort === 'score' || sort === 'rating'
   const seen = new Set(base.map((u) => u.id))
   // ✏️ 정기 개선 2026-12-18 12:35: '내 다른 회사에서 일함'으로 거르면 그 사람들도 빠짐없이 더함 (최근 가입 500명 밖이어도)
   //   예전: const missing = needMine ? workerIds.filter((id) => !seen.has(id)).slice(0, MINE_MAX) : []
@@ -237,14 +240,18 @@ export default async function WorkersPage(props: PageProps<'/admin/workers'>) {
   const avg = (u: Row) => (u.ratings?.length ? u.ratings.reduce((n, r) => n + r.score, 0) / u.ratings.length : -1)
   const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, 'ko')
   // 레벨 순이면 거른 사람 전체의 레벨을 먼저 셈 (아니면 화면에 보일 사람만)
-  const levelsAll = sort === 'level' ? await companyLevels(admin.companyId, shown.filter(hasLevel)) : null
+  // ✏️ 사용자 요청 2027-01-01: 성실 점수 순도 거른 사람 전체를 먼저 셈 (예전: sort === 'level' 일 때만)
+  const levelsAll = sort === 'level' || sort === 'score' ? await companyLevels(admin.companyId, shown.filter(hasLevel)) : null
   const lv = (u: Row) => levelsAll?.get(u.id)?.xp ?? -1
+  const sc = (u: Row) => levelsAll?.get(u.id)?.score?.score ?? -1 // ✏️ 사용자 요청 2027-01-01: 점수 없으면 맨 뒤
   const users = [...shown]
     .sort((a, b) =>
       sort === 'name'
         ? byName(a, b)
         : sort === 'level'
           ? lv(b) - lv(a) || byName(a, b)
+          : sort === 'score' // ✏️ 사용자 요청 2027-01-01: 성실 점수 높은 순 → 같으면 레벨 → 이름
+            ? sc(b) - sc(a) || lv(b) - lv(a) || byName(a, b)
           : sort === 'days'
             ? (stat[b.id]?.days ?? 0) - (stat[a.id]?.days ?? 0) || byName(a, b)
             : sort === 'recent'

@@ -1675,9 +1675,12 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                   예전: <span className="ml-auto text-xs text-mute" title="지원한 때">{kstDateTime(p.created_at)}</span> */}
             {(() => {
               const slow = replyMin != null && (Date.now() - Date.parse(p.created_at)) / 60_000 > Math.max(replyMin, 60)
+              // ✏️ 사용자 요청 2027-01-01 (점수 작업 중 360px 점검): 12/29 페이퍼로지체로 바꾼 뒤 숫자가 넓어져 '10/2(금) 09:00'이 이름 아래 둘째 줄로 꺾임
+              //   → 이 시각만 입력칸처럼 Pretendard + 살짝 좁은 자간 (글자·색·점은 그대로)
+              //   예전: className={`ml-auto text-xs ${slow ? 'text-amber-700' : 'text-mute'}`}
               return (
                 <span
-                  className={`ml-auto text-xs ${slow ? 'text-amber-700' : 'text-mute'}`}
+                  className={`ml-auto text-xs tracking-tight [font-family:'Pretendard_Variable',Pretendard,sans-serif] ${slow ? 'text-amber-700' : 'text-mute'}`}
                   title={slow ? `지원한 때 · 보통 ${replySpan(replyMin ?? 0)} 안에 답하는데 더 기다리고 있어요` : '지원한 때'}
                   data-pending-slow={slow ? '' : undefined}
                 >

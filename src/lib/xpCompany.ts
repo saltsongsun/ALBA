@@ -2,6 +2,8 @@ import 'server-only'
 import { allPages, db } from './db'
 import { kstAt } from './time'
 import { computeXp, shiftFacts, type XpState } from './xp'
+import { reliabilityFor, type Reliability } from './reliability' // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 재료 (새로 추가)
+import { scoreOf } from './workScore' // ✏️ 사용자 요청 2027-01-01: 성실 점수 (새로 추가)
 
 /** 레벨을 셀 근무자 (내 정보 채움 여부만 봄 · 값 자체는 쓰지 않음) */
 export type LevelUser = {
@@ -41,6 +43,9 @@ export async function companyLevels(companyId: string, users: LevelUser[]): Prom
   const out = new Map<string, XpState>()
   if (!users.length) return out
   const groups = chunks(users.map((u) => u.id))
+  // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 재료도 같이 물음 — 이 회사 기록만 (reliabilityFor가 company_id로 거름) · 못 읽으면 점수 없이
+  //   예전: const [atts, docs, reviews] = await Promise.all([
+  const relP: Promise<Record<string, Reliability>> = reliabilityFor(companyId, users.map((u) => u.id)).catch(() => ({}))
   const [atts, docs, reviews] = await Promise.all([
     Promise.all(
       groups.map((ids) =>
@@ -86,10 +91,12 @@ export async function companyLevels(companyId: string, users: LevelUser[]): Prom
   // 후기는 공고마다 한 번 (근무자 화면과 같게) · 다른 회사 후기는 세지 않음
   const reviewsBy = new Map<string, Set<string>>()
   for (const r of reviews) if (r.company_id === companyId) (reviewsBy.get(r.author_id) ?? reviewsBy.set(r.author_id, new Set()).get(r.author_id)!).add(r.job_id)
+  const rel = await relP // ✏️ 사용자 요청 2027-01-01: 성실 점수 재료 (위에서 함께 물은 것)
   for (const u of users) {
     out.set(
       u.id,
-      computeXp({
+      // ✏️ 사용자 요청 2027-01-01: 레벨 + 성실 점수 (예전: computeXp({...}) 그대로)
+      withScore(computeXp({
         shifts: (attsBy.get(u.id) ?? []).map((a) => {
           const start = a.sched_start ?? starts.get(a.job_id)
           return shiftFacts(a, start ? kstAt(a.work_date, start) : null)
@@ -97,8 +104,11 @@ export async function companyLevels(companyId: string, users: LevelUser[]): Prom
         signedDocs: docsBy.get(u.id) ?? 0,
         reviews: reviewsBy.get(u.id)?.size ?? 0,
         profileComplete: !!(u.photo_at && u.bank_account_enc && u.emergency_phone && u.address && Array.isArray(u.careers) && u.careers.length > 0),
-      }),
+      }), rel[u.id]),
     )
   }
   return out
 }
+
+// ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화) — 새로 추가: 레벨에 성실 점수를 붙임 (기록이 적으면 null)
+const withScore = (x: XpState, r: Reliability | undefined): XpState => ({ ...x, score: scoreOf(r) })

@@ -33,6 +33,7 @@ import { signalOf } from '@/lib/signals'
 import { endOpenCalm } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 20:35: '행사 끝날 때까지' 공고 예정 종료 뒤 3시간 (새로 추가)
 import { OUT_ASK_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-29 20:35: 근무 종료 버튼을 보냈는지 (새로 추가)
 import { companyLevels } from '@/lib/xpCompany'
+import { SCORE_BADGE, SCORE_RULE, scoreDetail, type WorkScore } from '@/lib/workScore' // ✏️ 사용자 요청 2027-01-01: 성실 점수 칩 (새로 추가)
 import { workerPaydays } from '@/lib/worker-payday'
 import { todayWorkLine, type WorkMsg } from '@/lib/todayWork' // ✏️
 import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
@@ -303,6 +304,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
       ).filter((c) => c.status === 'pending' && c.user_id === id)
     : []
   const level = levels.get(u.id)
+  const levelScore = (level?.score ?? null) as WorkScore | null // ✏️ 사용자 요청 2027-01-01: 성실 점수 (이 회사 기록만 · 새로 추가)
   const account = decrypt(u.bank_account_enc)
   const age = u.birth_date ? ageOn(u.birth_date, kstDate()) : null
   const jobs = new Map(apps.map((a) => [a.job_id, a.job]))
@@ -402,6 +404,18 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
                   data-level={level.level}
                 >
                   Lv.{level.level} {level.stage.name}
+                </span>
+              )}
+              {/* ✏️ 사용자 요청 2027-01-01 "점수도 넣어서 레벨시스템 고도화" — 새로 추가: 성실 점수 칩 (이 회사 기록만 · 100점 만점 · 기록 3일 미만이면 없음)
+                  레벨 칩 바로 뒤 · 70점 아래는 빨간 글씨 · 길게 누르면 셈 방법 */}
+              {levelScore && (
+                <span
+                  className={`animate-[pop_0.25s_var(--ease-spring)_both] rounded-lg px-2 py-0.5 ${SCORE_BADGE[levelScore.tone]}`}
+                  title={`${SCORE_RULE} · ${scoreDetail(levelScore)} · 우리 회사 기록만`}
+                  data-worker-score={levelScore.score}
+                  data-tone={levelScore.tone}
+                >
+                  성실 {levelScore.score}점
                 </span>
               )}
               {/* 근무 일수 · 지각 · 노쇼 (· 귀가 조치)를 칩 하나로 (칩 여섯 개가 세 줄로 쌓이지 않게 · 있는 것만 색으로) — 정기 개선 2026-11-26 15:35 */}

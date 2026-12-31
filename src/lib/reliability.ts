@@ -62,3 +62,48 @@ export async function reliabilityFor(companyId: string, userIds: string[], excep
   }
   return out
 }
+
+// ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화) — 새로 추가: 근무자 본인이 보는 성실도 (내 근무 화면 '성실 점수')
+/**
+ * 내 근무 기록만으로 센 성실도 — 내가 일한 모든 회사를 합쳐서 셈 (본인 화면 전용 · 관리자 화면은 위 reliabilityFor로 그 회사 기록만).
+ * 규칙은 reliabilityFor와 같음: 지각 = 그날 시작보다 5분 넘게 늦은 출근, 노쇼 = 확정된 지난 날(근무 가능일 안)에 그 공고는 출퇴근을 받았는데 내 기록이 없음.
+ * 다른 사람 기록은 '그날 그 공고에 출퇴근을 받았나'만 보고 숫자·이름은 쓰지 않음.
+ */
+export async function myReliability(userId: string): Promise<Reliability> {
+  const out: Reliability = { days: 0, late: 0, noShow: 0, dismissed: 0 }
+  const today = kstDate()
+  const [atts, apps] = await Promise.all([
+    allByIds<{ job_id: string; work_date: string; clock_in: string; note: string | null; job: { start_time: string; day_times?: DayTimes | null } | null }>([userId], (ids, a, b) =>
+      db().from('attendance').select('id, job_id, work_date, clock_in, note, job:jobs(start_time, day_times)').in('user_id', ids).order('id').range(a, b),
+    ),
+    allByIds<{ job_id: string; available_dates: string[] | null; job: { start_date: string; end_date: string } | null }>([userId], (ids, a, b) =>
+      db().from('applications').select('id, job_id, available_dates, job:jobs(start_date, end_date)').in('user_id', ids).eq('status', 'approved').order('id').range(a, b),
+    ),
+  ]).catch(() => [[], []] as [never[], never[]])
+  const worked = new Set<string>()
+  for (const a of atts) {
+    if (a.work_date > today) continue
+    const key = `${a.job_id}|${a.work_date}`
+    if (worked.has(key)) continue
+    worked.add(key)
+    out.days++
+    if (a.note?.startsWith(DISMISS_NOTE)) out.dismissed++
+    if (a.job && (new Date(a.clock_in).getTime() - dayStart(a.job, a.work_date).getTime()) / 60_000 > LATE_MIN) out.late++
+  }
+  const pastApps = apps.filter((a) => a.job && a.job.start_date < today)
+  const jobIds = [...new Set(pastApps.map((a) => a.job_id))]
+  const tracked = new Set(
+    (
+      await allByIds<{ job_id: string; work_date: string }>(jobIds, (ids, a, b) =>
+        db().from('attendance').select('id, job_id, work_date').in('job_id', ids).lt('work_date', today).order('id').range(a, b),
+      ).catch(() => [])
+    ).map((t) => `${t.job_id}|${t.work_date}`),
+  )
+  for (const a of pastApps) {
+    for (const d of dateList(a.job!.start_date, a.job!.end_date)) {
+      if (d >= today || (a.available_dates && !a.available_dates.includes(d))) continue
+      if (tracked.has(`${a.job_id}|${d}`) && !worked.has(`${a.job_id}|${d}`)) out.noShow++
+    }
+  }
+  return out
+}

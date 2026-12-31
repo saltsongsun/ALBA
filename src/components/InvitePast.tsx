@@ -6,6 +6,7 @@ import { inviteToJob } from '@/app/actions/chat'
 import Avatar from './Avatar'
 import Fold from './Fold'
 import LevelBadge from './LevelBadge'
+import type { WorkScore } from '@/lib/workScore' // ✏️ 사용자 요청 2027-01-01: 성실 점수 모양 (새로 추가)
 import { GroupContact } from './GroupContact'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 
@@ -20,7 +21,8 @@ export type PastWorker = {
   dismissed?: number
   avg: number | null
   /** 병아리 레벨 (이 회사 기록으로 셈 · 전문가는 없음) */
-  lv?: { level: number; stage: { name: string } } | null
+  // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수도 (예전: lv?: { level: number; stage: { name: string } } | null)
+  lv?: { level: number; stage: { name: string }; score?: WorkScore | null } | null
 }
 
 /** 예전에 일한 근무자를 골라 새 공고 모집을 앱 알림·단체 문자로 (노쇼 없는 사람을 기본으로 고름) */

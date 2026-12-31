@@ -40,6 +40,9 @@ const errs = []
 
   // ── 근로계약서: 종이로 받기 ──
   const ad = await page(D, ADMIN)
+  // ✏️ 사용자 요청 2027-01-01: 1/1부터 가짜 공고(오늘 · 시급 10,320원)가 2027년 최저임금(10,700원)보다 낮아 저장이 막힘 → 시험 자료만 10,700원으로 (묶음 531·554·673과 같은 방식)
+  //   예전: (이 줄 없음)
+  await fetch(`${MD}/rest/v1/jobs?id=eq.${J}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hourly_wage: 10700 }) })
   await ad.goto(`${D}/admin/jobs/${J}/edit#docs`)
   await ad.locator('label', { hasText: '종이(서면)로 받기' }).click()
   ok('종이 선택하면 앱 서명에서 빠진다고 안내', await see(ad, /앱에서는 근로계약서 서명을 요청하지 않아요/))

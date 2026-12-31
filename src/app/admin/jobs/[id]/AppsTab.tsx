@@ -173,7 +173,8 @@ async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
         photo_at: u.photo_at,
         ...rel[u.id],
         avg: s?.length ? s.reduce((a, b) => a + b, 0) / s.length : null,
-        lv: x ? { level: x.level, stage: { name: x.stage.name } } : null,
+        // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수도 함께 (예전: lv: x ? { level: x.level, stage: { name: x.stage.name } } : null)
+        lv: x ? { level: x.level, stage: { name: x.stage.name }, score: x.score } : null,
       }
     })
     .sort((a, b) => a.noShow + a.dismissed - (b.noShow + b.dismissed) || (b.avg ?? 0) - (a.avg ?? 0) || b.days - a.days)

@@ -98,6 +98,9 @@ const workerLite = { id: WK, name: '근무자', phone: '01033334444', birth_date
   // ───── default: 근무 중(서류 대기) ─────
   // S5 일정 변경 알림
   const ad = await page(D, ADMIN)
+  // ✏️ 사용자 요청 2027-01-01: 1/1부터 가짜 공고(오늘 · 시급 10,320원)가 2027년 최저임금(10,700원)보다 낮아 저장이 막힘 → 시험 자료만 10,700원으로 (묶음 531·554·673과 같은 방식)
+  //   예전: (이 줄 없음)
+  await rest(MD, `jobs?id=eq.${J}`, 'PATCH', { hourly_wage: 10700 })
   await ad.goto(`${D}/admin/jobs/${J}/edit`)
   await ad.locator('input[name=start_time]').evaluate((el) => (el.value = '10:00'))
   await ad.getByRole('button', { name: '공고 저장' }).click()

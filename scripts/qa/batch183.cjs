@@ -29,6 +29,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const now = new Date().toISOString()
   // 두 번째 회사(같은 관리자가 맡음) + 공고 3개: 내일(모집 중) · 어제 끝남 · 내일이지만 취소
   const [c1] = await rest(`companies?id=eq.${C1}`)
+  // ✏️ 사용자 요청 2027-01-01: 날짜가 2027년이 되어 가짜 공고 시급 10,320원이 '새해 시급' 칩으로 잡힘 → 2027년 최저임금 10,700원으로 맞춰 두고 복사 (예전: 이 줄 없음)
+  await rest(`jobs?id=eq.${J}`, 'PATCH', { hourly_wage: 10700 })
   const [j] = await rest(`jobs?id=eq.${J}`)
   await rest('companies', 'POST', { ...c1, id: C2, company_name: '두번째기획', seal_image: null, created_at: now })
   await rest('jobs', 'POST', { ...j, id: J2, company_id: C2, title: '두번째 회사 행사', start_date: tmr, end_date: tmr, status: 'open', applications: [] })
@@ -86,7 +88,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   // (원래 회사 오늘 행사에 서명 전 근무자가 있으면 '서명 안 함 n'도 — 묶음 272)
   // ✏️ 정기 개선 2026-11-29 18:36: 저녁(원래 회사 공고 종료 18:00 뒤)에는 맨 앞에 '종료 안 누름 n'도 붙음 (정기 개선 2026-11-29 00:36의 칩) — 그 칩도 허용
   // ✏️ 정기 개선 2026-12-26 20:35: 새벽(원래 회사 오늘 행사 시작 전)에는 '집결 없음 n'도 붙음 (정기 개선 2026-12-26 08:35의 칩) — 그 칩도 허용 (예전: 종료 안 누름 다음 바로 문의)
-  ok("그 회사에서 보면 원래 회사가 '다른 회사'로 (대기 1)", /주식회사 테스트( 종료 안 누름 \d+)?( 집결 없음 \d+)?( 문의 \d+)?( 서명 안 함 \d+)? 대기 1( (오늘|내일) 행사 \d+)?$/.test(back), back)
+  // ✏️ 사용자 요청 2027-01-01: 가짜 회사는 5인 이상이고 오늘(1/1 신정) 확정자가 있어서 맨 끝에 '🎌 1/1 1' 칩이 붙을 수 있음 → 있어도 됨 (예전 정규식 끝: 대기 1( (오늘|내일) 행사 \d+)?$)
+  ok("그 회사에서 보면 원래 회사가 '다른 회사'로 (대기 1)", /주식회사 테스트( 종료 안 누름 \d+)?( 집결 없음 \d+)?( 문의 \d+)?( 서명 안 함 \d+)? 대기 1( (오늘|내일) 행사 \d+)?( 🎌 \d+\/\d+ \d+)?$/.test(back), back)
   // 다 확정·처리하면 안내 없음 (원래 회사로 돌아와서)
   await rest(`applications?company_id=eq.${C2}`, 'PATCH', { status: 'approved' })
   await rest(`messages?company_id=eq.${C2}`, 'PATCH', { read_at: now })

@@ -5,6 +5,8 @@
  * 점수는 현장에서 바라는 행동에 줌: 근무 완료, 정시 출근, 근무 종료 직접 누르기, 서류 서명, 정보 채우기, 후기
  */
 
+import type { WorkScore } from './workScore' // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 모양 (새로 추가)
+
 export const XP_RULES = [
   { key: 'shift', label: '근무 1번 마치기', xp: 10 },
   { key: 'ontime', label: '정시 출근', xp: 5 },
@@ -36,6 +38,10 @@ export type XpInput = {
 
 export type XpState = {
   xp: number
+  // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화) — 새로 추가: 성실 점수 (100점 만점 · lib/workScore) — 기록이 적으면 null · 계산하지 않은 화면은 없음
+  score?: WorkScore | null
+  // ✏️ 사용자 요청 2027-01-01 — 새로 추가: 다음 병아리 단계 (최고 단계면 null)
+  nextStage?: { from: number; name: string } | null
   level: number
   stage: { name: string; img: string }
   /** 이번 레벨 안에서 채운 비율 (0~1) · 최고 레벨이면 1 */
@@ -65,7 +71,9 @@ export function computeXp(i: XpInput): XpState {
   const progress = next == null ? 1 : (xp - cur) / (next - cur)
   const toNext = next == null ? 0 : next - xp
   const stage = [...STAGES].reverse().find((s) => level >= s.from) ?? STAGES[0]
-  return { xp, level, stage: { name: stage.name, img: stage.img }, progress, toNext, shiftsToNext: Math.ceil(toNext / 20), counts }
+  // ✏️ 사용자 요청 2027-01-01: 다음 병아리 단계도 함께 돌려줌 (예전: return { xp, level, stage, progress, toNext, shiftsToNext, counts })
+  const nx = STAGES.find((s) => s.from > level)
+  return { xp, level, stage: { name: stage.name, img: stage.img }, progress, toNext, shiftsToNext: Math.ceil(toNext / 20), counts, nextStage: nx ? { from: nx.from, name: nx.name } : null }
 }
 
 /** 출퇴근 기록 한 건 → 점수 판단 (예정 시작 + 5분 안에 출근이면 정시 · 관리자·자동 종료가 아니면 직접 종료) */

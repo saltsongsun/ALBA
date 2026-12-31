@@ -6,6 +6,8 @@ import { roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 23:35: �
 import { canWrite, myReviewedJobs, newCommentsOnMine, reviewNudge } from '@/lib/community'
 import LevelCard from '@/components/LevelCard'
 import { computeXp, shiftFacts } from '@/lib/xp'
+import { myReliability } from '@/lib/reliability' // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 내 성실도 (새로 추가)
+import { scoreOf } from '@/lib/workScore' // ✏️ 사용자 요청 2027-01-01: 성실 점수 (새로 추가)
 import { cookies } from 'next/headers'
 import Link from 'next/link'
 import LiveNumber from '@/components/LiveNumber'
@@ -1009,11 +1011,14 @@ export default async function MePage(props: PageProps<'/me'>) {
     </div>
   ) : null
 
-  const [nudge, newComments, reviewedJobs] = await Promise.all([
+  // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 재료(내 근무 기록 · 모든 회사)도 같이 물음 · 못 읽으면 점수 줄 없이
+  //   예전: const [nudge, newComments, reviewedJobs] = await Promise.all([nudgeP, newCommentsP, …후기])
+  const [nudge, newComments, reviewedJobs, myRel] = await Promise.all([
     nudgeP,
     newCommentsP,
     // 레벨 카드의 '후기' 점수 (못 읽으면 0)
     !pro && user.role !== 'admin' ? myReviewedJobs(user.id).catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
+    !pro && user.role !== 'admin' ? myReliability(user.id).catch(() => null) : Promise.resolve(null),
   ])
   // 병아리 레벨 (아르바이트만 · 기록으로 계산, 저장하지 않음)
   const xp =
@@ -1029,6 +1034,8 @@ export default async function MePage(props: PageProps<'/me'>) {
           profileComplete: !!(me?.photo_at && me.bank_account_enc && me.emergency_phone && me.address && Array.isArray(me.careers) && me.careers.length > 0),
         })
       : null
+  // ✏️ 사용자 요청 2027-01-01: 레벨 카드에 성실 점수 (기록 3번 전이면 null → '근무 3번 하면 생겨요') · 못 읽었으면 undefined → 줄 없음
+  if (xp) xp.score = myRel ? scoreOf(myRel) : undefined
   // 확정 대기 (지원하고 결과를 기다리는 공고). 오늘·다음 근무가 없으면 이 칸이 가장 궁금한 것이라 '오늘의 근무' 위로 올림
   // 곧 시작(하루 안)인데 아직 확정 전이면: 그 줄에서 바로 담당자에게 문의 (확정된 줄 알고 가거나, 안 된 줄 알고 안 가는 일을 막음)
   // 마지막 날 근무 시간까지 끝났는데 확정되지 않은 지원 (오늘 끝난 행사 · 밤을 넘기는 근무는 끝 시각이 다음 날):
@@ -1327,7 +1334,8 @@ export default async function MePage(props: PageProps<'/me'>) {
   const extras = (
     <>
       {/* 병아리 레벨 카드는 지금 할 일(시간 변경 답·연장 확인·서명·계좌·사진) 다음에 (재미용이라 할 일을 밀어내지 않게) */}
-      {xp && <LevelCard s={xp} />}
+      {/* ✏️ 사용자 요청 2027-01-01: 성실 점수 '근무 n/3번'을 위해 기록 수도 넘김 (예전: <LevelCard s={xp} />) */}
+      {xp && <LevelCard s={xp} base={myRel ? myRel.days + myRel.noShow : 0} />}
 
       {/* ✏️ 정기 개선 2026-12-14 01:35: 아파서 빠진 날만 있어도 보임 — 예전: weekCount + weekWaitCount > 0 */}
       {weekCount + weekWaitCount + weekRestCount > 0 && (
