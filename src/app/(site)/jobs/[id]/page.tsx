@@ -476,6 +476,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // 관리자 계정 (한 계정으로 두 역할): 맡은 회사 공고는 관리자 화면에서 · 다른 회사 공고는 근무자로 지원 (처음 한 번 근무자 정보)
   const ownJob = user?.role === 'admin' && (user.isSuper || (await adminCompanies(user.id, false)).some((c) => c.id === job.company_id))
   const asWorker = !!user && (user.role === 'worker' || !ownJob)
+  // ✏️ 정기 개선 2026-12-31 19:35 (새로 추가): 모집이 끝났거나 취소된 아르바이트 공고에 '다음 갈 곳' 칸을 보일지 (아래 #apply 안 칸 · 위 '마감'/'행사 취소' 배지가 같이 씀)
+  //   근무자·비회원만 · 내 지원이 없을 때만 (취소한 지원은 없는 것과 같음) · 오늘 끝난 공고는 원래 '오늘 근무가 끝났어요' 칸이 맡음
+  const closedNote = !expert && !ownJob && !canApply && !overToday && (!user || user.role === 'worker') && (!app || app.status === 'cancelled')
   // ✏️ 정기 개선 2026-12-31 15:35 (새로 추가): 담당자에게 보내는 문자 첫 줄 (로그인한 근무자만 · 관리자·손님은 예전 그대로 글 없음)
   const mySms = user && user.role !== 'admin' ? `${smsHead(company?.company_name, job.title)} ${user.name}입니다. ` : undefined
   const needPhoto = !!user && asWorker && user.memberType !== 'vendor' && !photoAt
@@ -697,7 +700,22 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
               오늘 {expert ? '일정' : '근무'} 종료
             </span>
           ) : job.status === 'cancelled' ? (
-            <span className="badge bg-rose-50 text-rose-600">행사 취소</span>
+            // ✏️ 정기 개선 2026-12-31 19:35: 아래 '다음 갈 곳' 칸이 있으면 배지를 누르면 그 칸으로 (내 지원 배지와 같은 #apply · 도착하면 테두리 한 번)
+            //   글자는 그대로 '행사 취소' · '↓'는 ::before를 맨 뒤 순서로만 (읽어 주기·글자 비교 그대로 · ::after는 tap 누름 범위가 씀) · 누르면 0.15초 살짝 작아짐 (움직임 줄이기면 없음)
+            //   예전: <span className="badge bg-rose-50 text-rose-600">행사 취소</span> (칸이 없을 때는 지금도 이대로)
+            closedNote ? (
+              <a href="#apply" className="badge tap gap-0.5 bg-rose-50 text-rose-600 transition before:order-last before:content-['↓'] active:scale-95 motion-reduce:transition-none" data-closed-badge aria-label="행사 취소 · 다음 갈 곳 보기">
+                행사 취소
+              </a>
+            ) : (
+              <span className="badge bg-rose-50 text-rose-600">행사 취소</span>
+            )
+          ) : closedNote ? (
+            // ✏️ 정기 개선 2026-12-31 19:35: '마감'도 같은 방식 (누르면 아래 '다음 갈 곳' 칸으로 · 글자는 그대로 · '↓'는 ::before 맨 뒤 순서)
+            //   예전: <span className="badge bg-gray-100 text-mute">마감</span> (칸이 없을 때는 지금도 이대로)
+            <a href="#apply" className="badge tap gap-0.5 bg-gray-100 text-mute transition before:order-last before:content-['↓'] active:scale-95 motion-reduce:transition-none" data-closed-badge aria-label="마감 · 다음 갈 곳 보기">
+              마감
+            </a>
           ) : (
             <span className="badge bg-gray-100 text-mute">마감</span>
           )}
@@ -1292,6 +1310,45 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
             <Link href={expert ? '/pro' : '/'} className="btn-primary w-full">
               {expert ? '모집 중인 다른 의뢰 보기' : '모집 중인 다른 알바 보기'}
             </Link>
+            {/* ✏️ 정기 개선 2026-12-31 19:35: 같은 회사에 다른 공고가 있으면 '이 회사 다른 공고 n개 보기 →' 한 줄 더 (아르바이트 공고만 · 위 회사 줄 '다른 공고 n개'와 같은 수 · 그 회사 공고 모음으로)
+                예전: 위 버튼 하나만 */}
+            {!expert && coInfo.open > 0 && (
+              <Link href={`/?co=${job.company_id}`} className="tap block py-1 text-sm font-semibold text-brand-600" data-over-today-co>
+                이 회사 다른 공고 {coInfo.open}개 보기 →
+              </Link>
+            )}
+          </div>
+        )}
+        {/* ✏️ 정기 개선 2026-12-31 19:35 새 칸: 모집이 끝났거나 취소된 아르바이트 공고 — 지원 칸이 없어 화면이 그냥 끝나던 자리에 '모집이 끝났어요' + 다음 갈 곳
+            근무자·비회원만 · 이 공고에 내 지원이 없을 때만 (지원·확정·미선발이면 원래 내 상태 칸) · 오늘 끝난 공고는 위 칸이 맡음
+            같은 회사에 다른 공고가 있으면 그 회사 공고 모음이 먼저 (위 회사 줄과 같은 수) · 없으면 모집 중인 다른 알바
+            나타날 때 0.25초 살짝 올라옴 · 아이콘 0.25초 톡 (움직임 줄이기면 없음)
+            보이는 조건은 위 closedNote (위 '마감'/'행사 취소' 배지를 누르면 여기로)
+            예전: 없음 (지원할 수 없는 공고는 이 자리에 아무것도 안 보임) */}
+        {closedNote && (
+          <div
+            className="card animate-rise space-y-2 text-center [animation-duration:250ms] motion-reduce:animate-none"
+            data-closed-note={job.status === 'cancelled' ? 'cancelled' : 'closed'}
+          >
+            <span className="mx-auto grid size-10 animate-pop place-items-center rounded-full bg-bg text-mute [animation-duration:250ms] motion-reduce:animate-none" aria-hidden>
+              <Icon name={job.status === 'cancelled' ? 'alert' : 'calendar'} />
+            </span>
+            <p className="font-bold">{job.status === 'cancelled' ? '행사가 취소됐어요' : '모집이 끝났어요'}</p>
+            <p className="text-sm text-sub">이 공고는 더 지원할 수 없어요.</p>
+            {coInfo.open > 0 ? (
+              <>
+                <Link href={`/?co=${job.company_id}`} className="btn-primary w-full" data-closed-co>
+                  이 회사 다른 공고 {coInfo.open}개 보기
+                </Link>
+                <Link href="/" className="tap block py-1 text-sm font-semibold text-brand-600" data-closed-all>
+                  모집 중인 다른 알바 보기 →
+                </Link>
+              </>
+            ) : (
+              <Link href="/" className="btn-primary w-full" data-closed-all>
+                모집 중인 다른 알바 보기
+              </Link>
+            )}
           </div>
         )}
         {!user ? (
