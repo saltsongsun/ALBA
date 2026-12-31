@@ -182,6 +182,15 @@ export function LoginForm({ next, helps = [] }: { next: string; helps?: { name: 
   //   예전: 틀려도 비밀번호 칸에 친 숫자가 그대로 남음 (keepInputs)
   const [bad, setBad] = useState(false)
   const wrongPin = !!state?.error && /맞지 않/.test(state.error)
+  // ✏️ 정기 개선 2026-12-31 22:35 (새로 추가 · 예전: 없음): 비밀번호 6자리를 손으로 다 치면(또는 붙여 넣으면) 0.6초 뒤 저절로 로그인
+  //   휴대폰 한 손으로 '로그인' 버튼까지 다시 손을 옮기지 않게 · 번호 칸이 휴대폰 번호 모양(01…, 10~11자리)일 때만
+  //   0.6초 안에 지우면 멈춤(잘못 친 마지막 자리 고칠 틈) · 버튼으로 먼저 보내면 타이머는 멈춤(두 번 안 보냄)
+  //   저장된 비밀번호 자동 채우기·잠긴 상태에서는 저절로 보내지 않음 · 로그인 처리(서버)·잠금 규칙은 그대로
+  //   '6자리를 다 쳤어요 · 바로 로그인해요' 한 줄 0.2초 톡 + 0.6초 동안 줄어드는 밑줄 · 움직임 줄이기면 톡·밑줄 없이 글자만
+  const [auto, setAuto] = useState(false)
+  const autoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const locked = !!state?.error && /잠겼|너무 많/.test(state.error)
+  useEffect(() => () => clearTimeout(autoTimer.current), [])
   useEffect(() => {
     const el = pinRef.current
     if (!wrongPin || !el) return
@@ -195,6 +204,9 @@ export function LoginForm({ next, helps = [] }: { next: string; helps?: { name: 
     const form = formRef.current
     if (!form) return
     const onSubmit = (e: SubmitEvent) => {
+      // ✏️ 정기 개선 2026-12-31 22:35: 보내는 순간 저절로 로그인 타이머는 멈춤 (버튼으로 먼저 보냈을 때 두 번 안 보내게)
+      clearTimeout(autoTimer.current)
+      setAuto(false)
       const n = (pinRef.current?.value ?? '').replace(/\D/g, '').length
       if (n > 0 && n < 6) {
         e.preventDefault()
@@ -253,6 +265,18 @@ export function LoginForm({ next, helps = [] }: { next: string; helps?: { name: 
             setPinLen(e.currentTarget.value.length)
             setShort(null)
             setBad(false)
+            // ✏️ 정기 개선 2026-12-31 22:35: 6자리를 직접 쳤거나 붙여 넣었고 번호 칸이 휴대폰 번호 모양이면 0.6초 뒤 저절로 로그인 (지우면 멈춤)
+            //   손으로 칠 땐 5→6자리 한 글자씩일 때만 (한꺼번에 채워지는 자동 입력은 빼고) · 붙여 넣기는 바로
+            const typed = (e.nativeEvent as InputEvent).inputType
+            const ph = (phoneRef.current?.value ?? '').replace(/\D/g, '')
+            clearTimeout(autoTimer.current)
+            if (e.currentTarget.value.length === 6 && ((typed === 'insertText' && pinLen === 5) || typed === 'insertFromPaste') && /^01\d{8,9}$/.test(ph) && !locked) {
+              setAuto(true)
+              autoTimer.current = setTimeout(() => {
+                setAuto(false)
+                formRef.current?.requestSubmit()
+              }, 600)
+            } else setAuto(false)
           }}
           aria-describedby={short ? 'pin-short' : undefined}
           required
@@ -260,6 +284,21 @@ export function LoginForm({ next, helps = [] }: { next: string; helps?: { name: 
         {short !== null && (
           <p id="pin-short" role="alert" className="mt-1.5 animate-pop text-sm font-semibold text-amber-700" data-pin-short>
             비밀번호는 숫자 6자리예요 · 지금 {short}자리
+          </p>
+        )}
+        {/* ✏️ 정기 개선 2026-12-31 22:35 (새로 추가): 6자리를 다 치면 0.6초 동안 '바로 로그인해요' + 줄어드는 밑줄 (지우면 사라짐) */}
+        {auto && (
+          <p
+            role="status"
+            data-pin-auto
+            className="relative mt-1.5 w-fit animate-pop overflow-hidden pb-1 text-sm font-semibold text-brand-600 [animation-duration:200ms] motion-reduce:animate-none"
+          >
+            6자리를 다 쳤어요 · 바로 로그인해요
+            <span
+              aria-hidden
+              data-pin-auto-bar
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] origin-left animate-grow rounded-full bg-current opacity-50 [animation-direction:reverse] [animation-duration:600ms] [animation-timing-function:linear] motion-reduce:hidden"
+            />
           </p>
         )}
         <PinReveal names={['pin']} />
@@ -587,6 +626,8 @@ function PinFields() {
   const [len, setLen] = useState(0)
   // count: 아직 6자리를 다 쓰지 않음 (회색 'n/6자리') · 가입을 눌렀을 때 모자라면 주황으로 바뀌고 그 칸으로
   const [hint, setHint] = useState<{ ok: boolean; text: string; count?: boolean } | null>(null)
+  // ✏️ 정기 개선 2026-12-31 22:35 (새로 추가 · 예전: 없음): 확인 칸까지 6자리 — 같으면 칸 안 ✓ 초록 / 다르면 칸 0.25초 흔들림 + 주황 테두리
+  const [match, setMatch] = useState<'ok' | 'bad' | null>(null)
   useEffect(() => {
     const form = ref.current?.closest('form')
     if (!form) return
@@ -598,6 +639,8 @@ function PinFields() {
       const pin = val('pin')
       const pin2 = val('pin2')
       setLen(pin.length)
+      // ✏️ 정기 개선 2026-12-31 22:35: 두 칸 다 6자리일 때만 같음/다름 (✓는 쓸 수 있는 번호일 때만 아래에서 보임)
+      setMatch(pin.length === 6 && pin2.length === 6 ? (pin2 === pin ? 'ok' : 'bad') : null)
       if (pin.length === 0) return setHint(null)
       // 쓰는 중: 몇 자리 썼는지 (이용 기록: 6자리가 안 된 채 가입을 눌러 '숫자 6자리로 정해 주세요'를 받는 사람이 있었음)
       if (pin.length < 6) return setHint({ ok: true, count: true, text: `숫자 6자리 · 지금 ${pin.length}자리` })
@@ -664,7 +707,39 @@ function PinFields() {
           <label className="label" htmlFor="pin2">
             비밀번호 확인
           </label>
-          <input id="pin2" name="pin2" type="password" className="input tracking-[0.3em] placeholder:tracking-normal" inputMode="numeric" maxLength={6} placeholder="한 번 더" autoComplete="new-password" onInput={digitsOnly} required />
+          {/* ✏️ 정기 개선 2026-12-31 22:35: 칸을 relative 상자로 감싸 같으면 오른쪽에 ✓ (0.25초 톡) · 다르면 흔들림 + 주황 테두리 (움직임 줄이기면 색만)
+              예전: <input id="pin2" … className="input tracking-[0.3em] placeholder:tracking-normal" … /> 만 (글자·이름·규칙은 그대로) */}
+          <div className="relative">
+            <input
+              id="pin2"
+              name="pin2"
+              type="password"
+              className={`input tracking-[0.3em] placeholder:tracking-normal ${
+                match === 'bad'
+                  ? 'animate-shake border-amber-400 ring-2 ring-amber-200 [animation-duration:250ms] focus:border-amber-400 focus:ring-amber-200 motion-reduce:animate-none'
+                  : match === 'ok' && hint?.ok && !hint.count
+                    ? 'border-emerald-400 pr-9 ring-2 ring-emerald-100 focus:border-emerald-400 focus:ring-emerald-100'
+                    : ''
+              }`}
+              data-pin2-match={match ?? undefined}
+              aria-invalid={match === 'bad' ? true : undefined}
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="한 번 더"
+              autoComplete="new-password"
+              onInput={digitsOnly}
+              required
+            />
+            {match === 'ok' && hint?.ok && !hint.count && (
+              <span
+                aria-hidden
+                data-pin2-ok
+                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-base font-bold text-emerald-600"
+              >
+                <span className="inline-block animate-pop [animation-duration:250ms] motion-reduce:animate-none">✓</span>
+              </span>
+            )}
+          </div>
           <PinReveal names={['pin', 'pin2']} />
         </div>
       </div>
