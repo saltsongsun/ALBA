@@ -85,3 +85,10 @@ export function scoreTip(s: WorkScore): string | null {
   if (s.late > 0) return '시작 시각 전에 출근을 눌러 주세요'
   return null
 }
+
+// ✏️ 정기 개선 2027-01-01 03:35 — 새로 추가: 다음 근무를 제시간에 하면 몇 점이 되나 (내 근무 레벨 카드 '다음 근무 제시간에 출근하면 76점')
+/** 다음 근무 하루를 정시에 출근했을 때의 점수 · 지금보다 오르지 않으면 null (100점·귀가 조치만 남은 경우 등) */
+export function scoreAfterOnTime(s: WorkScore): number | null {
+  const n = scoreOf({ days: s.worked + 1, late: s.late, noShow: s.noShow, dismissed: s.dismissed })
+  return n && n.score > s.score ? n.score : null
+}

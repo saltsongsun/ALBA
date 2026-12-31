@@ -139,7 +139,8 @@ const kday = (n) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOString().
     const { ctx, p } = await mk(U1, { rm: true, init: 60 })
     await p.goto(`${D}/me`, { waitUntil: 'networkidle' })
     await p.locator('[data-work-score]').waitFor({ timeout: 15000 }).catch(() => {})
-    const dur = await p.locator('[data-work-score] [role=meter] > span, [data-work-score-delta]').evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).animationDuration)))
+    // ✏️ 정기 개선 2027-01-01 03:35: 막대 안 '다음 근무' 연한 칸(data-work-score-ghost)은 빼고 셈 (그 칸의 움직임 줄이기는 batch732에서 확인) — 예전: '[data-work-score] [role=meter] > span, [data-work-score-delta]'
+    const dur = await p.locator('[data-work-score] [role=meter] > span:not([data-work-score-ghost]), [data-work-score-delta]').evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).animationDuration)))
     ok('움직임 줄이기면 막대·▲ 움직임 없음', dur.length === 2 && dur.every((d) => d < 0.01), JSON.stringify(dur))
     await ctx.close()
   }

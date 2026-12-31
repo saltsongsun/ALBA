@@ -6,11 +6,14 @@ import { useEffect, useRef, useState } from 'react'
 import { XP_RULES, type XpState } from '@/lib/xp'
 // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 (새로 추가)
 // ✏️ 정기 개선 2027-01-01 01:35: WorkScoreTone 추가 (회사마다 보는 점수 색) — 예전: …, scoreTip, type WorkScore }
-import { SCORE_BADGE, SCORE_BAR, SCORE_MIN, SCORE_RULE, SCORE_TEXT, scoreTip, type WorkScore, type WorkScoreTone } from '@/lib/workScore'
+// ✏️ 정기 개선 2027-01-01 03:35: scoreAfterOnTime·toneOf 추가 (다음 근무 제시간이면 몇 점 · 그 점수 색) — 예전: …, SCORE_TEXT, scoreTip, type WorkScore, type WorkScoreTone }
+import { SCORE_BADGE, SCORE_BAR, SCORE_MIN, SCORE_RULE, SCORE_TEXT, scoreAfterOnTime, scoreTip, toneOf, type WorkScore, type WorkScoreTone } from '@/lib/workScore'
 import ScoreDots from '@/components/ScoreDots' // ✏️ 정기 개선 2027-01-01 02:35: 점수 생기기 전 점 3개 (새로 추가)
 
 const SEEN = 'xp-level-seen'
 const SCORE_SEEN = 'work-score-seen' // ✏️ 사용자 요청 2027-01-01: 지난번에 본 성실 점수 (이 휴대폰 · 숫자만)
+// ✏️ 정기 개선 2027-01-01 03:35 (새로 추가): 점수가 생기기 전 '근무 n/3' 점을 이 휴대폰에서 본 적 있음 (표시만 · '1'만 저장) → 점수가 생긴 첫 화면에서 한 번 축하
+const SCORE_WAIT = 'work-score-wait'
 
 /**
  * 내 근무 화면의 병아리 레벨 카드 (1단계: 재미용 기록 · 급여·확정과 무관).
@@ -180,6 +183,18 @@ function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
   const [moved, setMoved] = useState(false) // 한 번 따라가기 시작하면 처음 차오름(grow)은 다시 안 함
   const rowRef = useRef<HTMLDivElement>(null) // 점수 줄이 화면에 들어올 때 따라가기 시작 (화면 밖에서 미리 끝나지 않게)
   const score = sc?.score
+  // ✏️ 정기 개선 2027-01-01 03:35 — 새로 추가: 점 3개(근무 n/3)를 본 뒤 처음 점수가 생기면 '🎉 근무 3번을 채워서 성실 점수가 생겼어요' 한 번 (다음에 열면 없음)
+  const [fresh, setFresh] = useState(false)
+  useEffect(() => {
+    try {
+      if (score == null) {
+        if (base > 0) localStorage.setItem(SCORE_WAIT, '1')
+      } else if (localStorage.getItem(SCORE_WAIT)) {
+        localStorage.removeItem(SCORE_WAIT)
+        setFresh(true)
+      }
+    } catch {}
+  }, [score, base])
   useEffect(() => {
     if (score == null) return
     let raf = 0
@@ -241,6 +256,8 @@ function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
     )
   const tip = scoreTip(sc)
   const total = sc.worked + sc.noShow
+  // ✏️ 정기 개선 2027-01-01 03:35 (새로 추가): 다음 근무를 제시간에 하면 몇 점 (100점이거나 안 오르면 없음) · 막대에 연한 칸으로도 보임
+  const next = scoreAfterOnTime(sc)
   return (
     // ✏️ 정기 개선 2027-01-01 01:35: ref 추가 (화면에 들어올 때 숫자 따라가기) — 예전: ref 없음
     <div ref={rowRef} className="border-t border-line px-4 py-2.5" data-work-score={sc.score} data-tone={sc.tone}>
@@ -262,13 +279,23 @@ function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
           </span>
         )}
         {/* 100점 막대 (0.25초 동안 차오름 · 움직임 줄이기 설정이면 바로) */}
-        <span className="h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-bg" role="meter" aria-valuenow={sc.score} aria-valuemin={0} aria-valuemax={100} aria-label="성실 점수">
+        {/* ✏️ 정기 개선 2027-01-01 03:35: relative 추가 (다음 근무 몫 연한 칸을 겹쳐 그림) — 예전: className="h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-bg" */}
+        <span className="relative h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-bg" role="meter" aria-valuenow={sc.score} aria-valuemin={0} aria-valuemax={100} aria-label="성실 점수">
           {/* ✏️ 정기 개선 2027-01-01 01:35: 따라가는 동안은 지난 점수 자리에서 지금 자리로 (처음 차오름 대신) — 예전: 늘 animate-[grow…] · width = 지금 점수 */}
           <span
             className={`block h-full origin-left rounded-full ${moved ? '' : 'animate-[grow_0.25s_ease-out_both]'} ${SCORE_BAR[sc.tone]}`}
             style={{ width: `${Math.max(shown ?? sc.score, 3)}%` }}
             data-work-score-bar
           />
+          {/* ✏️ 정기 개선 2027-01-01 03:35 — 새로 추가: 다음 근무를 제시간에 하면 오를 몫 (같은 색 연하게 · 숫자가 따라가는 동안은 숨김 · 0.25초 늦게 차오름 · 움직임 줄이기면 바로) */}
+          {next != null && shown == null && (
+            <span
+              aria-hidden
+              className={`absolute inset-y-0 origin-left rounded-r-full opacity-35 animate-[grow_0.25s_ease-out_0.25s_both] motion-reduce:animate-none ${SCORE_BAR[sc.tone]}`}
+              style={{ left: `${Math.max(sc.score, 3)}%`, width: `${next - Math.max(sc.score, 3)}%` }}
+              data-work-score-ghost={next}
+            />
+          )}
         </span>
         <span className={`badge shrink-0 ${SCORE_BADGE[sc.tone]}`} data-work-score-grade>
           {sc.grade}
@@ -281,6 +308,23 @@ function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
         <p className="mt-0.5 truncate text-[11px] font-semibold text-amber-700" data-work-score-tip>
           💡 {tip}
         </p>
+      )}
+      {/* ✏️ 정기 개선 2027-01-01 03:35 — 새로 추가: 점수가 처음 생긴 화면 한 번만 축하 (0.25초 톡 · 움직임 줄이기면 바로) — 이때는 아래 '다음 근무' 줄은 쉼 */}
+      {fresh ? (
+        <p className="mt-0.5 truncate text-[11px] font-bold text-emerald-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-work-score-new>
+          🎉 근무 {SCORE_MIN}번을 채워서 성실 점수가 생겼어요
+        </p>
+      ) : (
+        next != null && (
+          /* ✏️ 정기 개선 2027-01-01 03:35 — 새로 추가: '다음 근무 제시간에 출근하면 76점 +3' (한 줄 · 막대의 연한 칸과 같은 뜻) */
+          <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-mute tabular-nums" data-work-score-next={next}>
+            <span className="min-w-0 truncate">⏱ 다음 근무 제시간에 출근하면</span>{' '}
+            <b className={`shrink-0 font-bold ${SCORE_TEXT[toneOf(next)]}`}>{next}점</b>{' '}
+            <span className="shrink-0 font-bold text-emerald-600 animate-[pop_0.25s_var(--ease-spring)_0.25s_both] motion-reduce:animate-none" data-work-score-gain>
+              +{next - sc.score}
+            </span>
+          </p>
+        )
       )}
     </div>
   )
