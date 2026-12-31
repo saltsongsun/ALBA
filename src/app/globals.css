@@ -962,6 +962,14 @@ html[data-text='lg'] [data-lg-wrap-row] {
   flex-wrap: wrap;
   row-gap: 0.125rem;
 }
+/* ✏️ 정기 개선 2026-12-31 21:35: 계약서 본문 글자 크기 (서류 화면 '계약서 글자 가 / 가') — 새로 추가
+   크게 고르면 본문만 17px (예전 그대로 14.5px) · 따로 안 골랐으면 위 '글자 크게 보기'를 따라감 · 화면에서만 (인쇄·PDF는 예전 크기) */
+@media screen {
+  html[data-doc-text='lg'] [data-doc-body],
+  html[data-text='lg']:not([data-doc-text='md']) [data-doc-body] {
+    font-size: 17px;
+  }
+}
 
 /* 인쇄: 서류만 A4로 */
 @media print {

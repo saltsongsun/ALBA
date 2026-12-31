@@ -54,10 +54,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="ko" suppressHydrationWarning>
       <head>
         {/* 글자 크게 보기 · 어두운 화면: 화면이 그려지기 전에 적용 (깜빡이지 않게) */}
+        {/* ✏️ 정기 개선 2026-12-31 21:35: 서류 화면 '계약서 글자' 고른 값(doc-text)도 같이 먼저 적용 — 끝에 한 줄 추가
+            (예전: ...if(localStorage.getItem('theme')==='dark')d.dataset.theme='dark'}catch(e){}) */}
         <script
           nonce={nonce}
           dangerouslySetInnerHTML={{
-            __html: "try{var d=document.documentElement;if(localStorage.getItem('text-size')==='lg')d.dataset.text='lg';if(localStorage.getItem('theme')==='dark')d.dataset.theme='dark'}catch(e){}",
+            __html: "try{var d=document.documentElement;if(localStorage.getItem('text-size')==='lg')d.dataset.text='lg';if(localStorage.getItem('theme')==='dark')d.dataset.theme='dark';var t=localStorage.getItem('doc-text');if(t==='lg'||t==='md')d.dataset.docText=t}catch(e){}",
           }}
         />
       </head>

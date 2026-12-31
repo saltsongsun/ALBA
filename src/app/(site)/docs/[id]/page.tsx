@@ -24,6 +24,7 @@ import Icon from '@/components/Icon'
 import { CompanyLabel } from '@/components/CompanyMark'
 import DocKeyFacts from '@/components/DocKeyFacts'
 import DotWrap from '@/components/DotWrap' // ✏️ 정기 개선 2026-12-31 17:35 (새로 추가): '·' 목록 줄바꿈
+import DocTextSize from '@/components/DocTextSize' // ✏️ 정기 개선 2026-12-31 21:35 (새로 추가): 계약서 글자 크기
 
 export const metadata: Metadata = { title: '서류' }
 
@@ -366,6 +367,8 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
         </p>
       )}
       {doc.status === 'void' && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">무효 처리된 서류예요.</p>}
+      {/* ✏️ 정기 개선 2026-12-31 21:35: 내 서류면 계약서 위 오른쪽에 '계약서 글자 가 / 가' (본문만 14.5px → 17px · 이 휴대폰에만 · 인쇄 제외) — 새로 추가 */}
+      {mine && doc.status !== 'void' && <DocTextSize />}
       {/* 근무자 화면: 복사·저장 막기 + 열람 일시·열람자 워터마크 */}
       <Guard>
       <DocSheet
