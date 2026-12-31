@@ -7,6 +7,7 @@ import { XP_RULES, type XpState } from '@/lib/xp'
 // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 (새로 추가)
 // ✏️ 정기 개선 2027-01-01 01:35: WorkScoreTone 추가 (회사마다 보는 점수 색) — 예전: …, scoreTip, type WorkScore }
 import { SCORE_BADGE, SCORE_BAR, SCORE_MIN, SCORE_RULE, SCORE_TEXT, scoreTip, type WorkScore, type WorkScoreTone } from '@/lib/workScore'
+import ScoreDots from '@/components/ScoreDots' // ✏️ 정기 개선 2027-01-01 02:35: 점수 생기기 전 점 3개 (새로 추가)
 
 const SEEN = 'xp-level-seen'
 const SCORE_SEEN = 'work-score-seen' // ✏️ 사용자 요청 2027-01-01: 지난번에 본 성실 점수 (이 휴대폰 · 숫자만)
@@ -229,8 +230,12 @@ function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
       <p className="flex items-center gap-1.5 border-t border-line px-4 py-2.5 text-xs text-mute" data-work-score="none">
         <b className="shrink-0 font-semibold text-sub">성실 점수</b>
         <span className="min-w-0 truncate">근무 {SCORE_MIN}번 하면 생겨요</span>
-        <span className="ml-auto shrink-0 tabular-nums" data-work-score-base>
-          {Math.min(base, SCORE_MIN)}/{SCORE_MIN}
+        {/* ✏️ 정기 개선 2027-01-01 02:35: 'n/3' 앞에 점 3개 (채운 점 = 기록된 날 · 하나씩 톡) — 예전: 'n/3' 글자만 (글자는 그대로) */}
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          <ScoreDots n={base} />
+          <span className="tabular-nums" data-work-score-base>
+            {Math.min(base, SCORE_MIN)}/{SCORE_MIN}
+          </span>
         </span>
       </p>
     )

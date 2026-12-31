@@ -147,7 +147,7 @@ const dotLines = (loc) => loc.evaluate((el) => {
       await a.waitForTimeout(400)
       const top = a.locator('[data-pay-late-top]')
       const tt = sp(await top.innerText().catch(() => ''))
-      ok(`${width}px 늦게 시작: 글자 그대로 ('… (외 n건) · 시작 뒤만 들어가요')`, /늦게\(\d\d:\d\d\) \(외 \d+건\) · 시작 뒤만 들어가요$/.test(tt), tt)
+      ok(`${width}px 늦게 시작: 글자 그대로 ('… (외 n건) · 시작 뒤만 들어가요')`, /늦게\(\d\d:\d\d\)( \(외 \d+건\))? · 시작 뒤만 들어가요$/.test(tt), tt) // ✏️ 정기 개선 2027-01-01 02:35: '(외 n건)'은 기본 근무자 기록(목업 시작 시각)에 따라 있거나 없음 — 새벽에 목업을 켜면 늦은 근무가 1건뿐 (예전: (외 n건) 꼭 있어야 함)
       const dl = await dotLines(top)
       ok(`${width}px 늦게 시작: '·' ${dl.dots}개 모두 앞 글자와 같은 줄 (줄 ${dl.lines})`, dl.dots >= 2 && dl.bad === 0, JSON.stringify(dl))
       ok(`${width}px 정산 탭 옆으로 안 밀림`, await noSide(a))

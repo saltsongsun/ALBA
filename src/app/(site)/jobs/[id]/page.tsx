@@ -64,6 +64,11 @@ import { siblingJobs } from '@/lib/roleData' // ✏️ 사용자 요청 2026-12-
 import { eventRoles } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { ApplyRoleExtras, RolePicker } from '@/components/RolePicker' // ✏️ 사용자 요청 2026-12-22 (#187)
 import { workerInCompany } from '@/lib/company'
+// ✏️ 정기 개선 2027-01-01 02:35: 다시 지원할 때 이 회사 담당자에게 보이는 내 레벨·점수 (새로 추가)
+import { companyLevels, type LevelUser } from '@/lib/xpCompany'
+import LevelBadge from '@/components/LevelBadge'
+import ScoreDots from '@/components/ScoreDots'
+import { SCORE_MIN, scoreTip } from '@/lib/workScore'
 import { dayStart, hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 목록 (새 부품)
 import HolidayMark from '@/components/HolidayMark' // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가 (일정 줄 '🎌 신정' 칩)
@@ -517,6 +522,26 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // 처음 지원하는 회사 (여러 회사가 함께 쓰는 앱): 지원하면 그 회사 담당자가 내 정보(연락처·계좌·사진)를 보게 됨 → 지원 버튼 위에 한 줄
   // '내 정보를 보는 회사'(내 정보 화면)와 같은 기준 · 못 읽으면 안내 안 함
   const firstHere = !!user && asWorker && !app && canApply && !wrongType ? !(await workerInCompany(job.company_id, user.id).catch(() => true)) : false
+  // ✏️ 정기 개선 2027-01-01 02:35 (새로 추가): 전에 이 회사에서 일한 근무자가 다시 지원할 때 — 이 회사 담당자에게 보이는 내 레벨·성실 점수 (지원자 탭 배지와 같은 계산)
+  //   알바 공고 · 근무자 가입 · 지원 칸이 보일 때만 (처음 지원하는 회사는 위 '처음 지원해요' 줄이 맡음) · 이 회사 기록만 (companyLevels가 company_id로 거름)
+  //   내 줄만 읽고 화면에는 레벨·점수 숫자만 보냄 (연락처·주소 값은 보내지 않음) · 못 읽거나 이 회사 근무가 없으면 안 보임
+  const myCoLevel =
+    !!user && asWorker && user.memberType === 'worker' && !expert && !ownJob && canApply && !wrongType && !firstHere && (!app || app.status === 'cancelled')
+      ? await db()
+          .from('users')
+          .select('photo_at, bank_account_enc, emergency_phone, address, careers')
+          .eq('id', user.id)
+          .maybeSingle()
+          .then(
+            async (r) => {
+              const u = r.data as Omit<LevelUser, 'id'> | null
+              if (!u) return null
+              const x = (await companyLevels(job.company_id, [{ ...u, id: user.id }]).catch(() => null))?.get(user.id)
+              return x && (x.counts.shift > 0 || x.score) ? x : null
+            },
+            () => null,
+          )
+      : null
   // ✏️ 정기 개선 2026-12-09 21:35: 만 18세 미만 근무자가 지원하려 하면 지원 버튼 위에 한 줄 (지원은 막지 않음 · 내 생년월일만 봄)
   //   · 관리자 확정 화면과 같은 기준: 밤 근무(22~06시)가 있거나 하루 7시간 넘으면 빨강 + 제한 칩 · 아니면 주황 '친권자 동의서' 안내
   //   · 만 15세 미만은 '취직인허증'도 · 근무 첫날 나이로 셈
@@ -1640,6 +1665,15 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   {/* ✏️ 정기 개선 2026-12-12 08:35: 취소되는 근무 한 줄 (여러 날이면 '남은 근무 n일이 모두 취소돼요' + '하루만 못 가요? · 근무일 빼기') — 새로 추가 */}
                   <CancelScope days={myLive} time={`${hhmm(job.start_time)}~${hhmm(job.end_time)}`} canSkip={dates.length > 1} />
                   <p className="text-sub">취소하면 담당자에게 바로 알림이 가요. 사유를 고르면 담당자가 사정을 알 수 있어요.</p>
+                  {/* ✏️ 정기 개선 2027-01-01 02:35 (새로 추가): 미리 취소하면 결근(노쇼)으로 세지 않음 — 성실 점수 계산(reliability)이 취소한 지원·뺀 날을 세지 않는 것과 같은 말 · 알바 공고만 */}
+                  {!expert && (
+                    <p className="flex items-start gap-1.5 text-xs break-keep text-emerald-700" data-cant-score>
+                      <span aria-hidden className="shrink-0">✓</span>
+                      <span className="min-w-0">
+                        <span className="whitespace-nowrap">미리 알리면 노쇼로 세지 않아요 ·</span> <span className="whitespace-nowrap">성실 점수는 그대로예요</span>
+                      </span>
+                    </p>
+                  )}
                   {/* ✏️ 정기 개선 2026-12-12 08:35: 사유 칩을 CancelReasons로 — 같은 칩 · '기타'를 고르면 짧게 적는 칸 (적은 말은 '기타 · …'로 같은 reason 칸에 담겨 감)
                       예전: <div className="flex flex-wrap gap-1.5">{CANCEL_REASONS.map((r) => <label><input type="radio" name="reason" value={r} …/><span className="chip …">{r}</span></label>)}</div> */}
                   <CancelReasons reasons={CANCEL_REASONS} />
@@ -1728,6 +1762,35 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                     <span className="block text-xs">지원하면 이 회사 담당자가 내 정보를 봐요</span>
                   </span>
                 </p>
+              )}
+              {/* ✏️ 정기 개선 2027-01-01 02:35 (새로 추가): 다시 지원하는 회사 — 담당자 지원자 목록에 보이는 내 레벨·점수 (같은 배지 · 0.25초 톡 · 움직임 줄이기면 바로) */}
+              {myCoLevel && (
+                <div className="flex animate-[pop_0.25s_var(--ease-spring)_both] items-start gap-2 rounded-xl bg-bg px-3.5 py-2.5 text-sm text-sub motion-reduce:animate-none" data-apply-level={myCoLevel.level}>
+                  <span aria-hidden className="shrink-0 text-base leading-5">
+                    🐣
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                      <b className="font-semibold break-keep text-ink">{companyParts(company.company_name).core} 담당자에게</b>
+                      <LevelBadge x={myCoLevel} />
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs" data-apply-level-sub>
+                      이 회사 기록만 봐요 · 근무 {myCoLevel.counts.shift}번
+                    </span>
+                    {/* 점수 전: 점은 따로 한 줄 (360px에서 '근무 n번'이 잘리지 않게) */}
+                    {!myCoLevel.score && (
+                      <span className="mt-1 flex items-center gap-1.5 text-xs" data-apply-level-dots>
+                        <ScoreDots n={myCoLevel.counts.shift} />
+                        <span className="tabular-nums">성실 점수까지 {Math.max(SCORE_MIN - myCoLevel.counts.shift, 1)}번 남았어요</span>
+                      </span>
+                    )}
+                    {myCoLevel.score && (myCoLevel.score.tone === 'low' || myCoLevel.score.tone === 'ok') && scoreTip(myCoLevel.score) && (
+                      <span className="mt-1 block text-xs break-keep text-amber-800" data-apply-level-tip>
+                        💡 {scoreTip(myCoLevel.score)}
+                      </span>
+                    )}
+                  </span>
+                </div>
               )}
               {/* ✏️ 정기 개선 2026-12-09 21:35: 만 18세 미만 안내 (새로 더함 · 0.25초 톡 나타남 · 움직임 줄이기면 바로) */}
               {minor && (
