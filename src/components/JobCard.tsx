@@ -51,6 +51,7 @@ export default function JobCard({
   payFirst = false,
   roleMates = [], // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가)
   traitOn = null, // ✏️ 정기 개선 2026-12-25 16:35 (새로 추가)
+  invited = null, // ✏️ 정기 개선 2027-01-01 05:35 (새로 추가)
 }: {
   /** company: 공고를 낸 회사 (여러 회사가 함께 쓰므로 카드에 표시) */
   job: Job & { company?: { company_name: string; verified?: boolean | null } | null }
@@ -84,6 +85,8 @@ export default function JobCard({
   roleMates?: string[]
   /** ✏️ 정기 개선 2026-12-25 16:35 — 새로 추가: 홈에서 '일 특징' 칩으로 거르는 중이면 그 특징 키 (카드 칩 줄 맨 앞에 진하게 · 3개 밖에 있어도 보이게) */
   traitOn?: string | null
+  /** ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 이 공고를 낸 회사 담당자가 내 대화방으로 '📣 새 모집'을 보낸 때 ('오늘'·'어제'·'M/D' · 지원 안 한 모집 중 공고만 · 홈 공고 목록) */
+  invited?: string | null
 }) {
   const full = approved >= job.headcount
   const when = dday(job, kstDate())
@@ -119,6 +122,16 @@ export default function JobCard({
         {myField.length > 0 && (
           <span className="badge animate-pop bg-brand-600 text-white [animation-duration:250ms] motion-reduce:animate-none" data-card-myfield>
             내 분야 · {myField.join(', ')}
+          </span>
+        )}
+        {/* ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 회사가 나에게 알려 준 모집 (지원 전 · 모집 중일 때만 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+        {invited && !myStatus && job.status === 'open' && !over && (
+          <span
+            className="badge animate-pop bg-brand-50 text-brand-700 ring-1 ring-brand-100 [animation-duration:250ms] motion-reduce:animate-none"
+            title="이 회사 담당자가 나에게 이 모집을 알려 줬어요"
+            data-card-invited
+          >
+            📣 나에게 온 모집 · {invited}
           </span>
         )}
         {when &&

@@ -8,7 +8,7 @@ import { sendInquiry } from '@/app/actions/chat'
 import AutoRefresh from '@/components/AutoRefresh'
 import Icon from '@/components/Icon'
 import { companyInitial, companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-07 23:35: companyParts 추가 (예전: companyInitial만)
-import { CHAT_MESSAGE_COLS, ChatMessages, type ChatMessage } from '@/components/Chat'
+import { CHAT_MESSAGE_COLS, ChatMessages, type ChatMessage, type InviteState } from '@/components/Chat' // ✏️ 정기 개선 2027-01-01 05:35: InviteState 추가 (예전: CHAT_MESSAGE_COLS, ChatMessages, type ChatMessage)
 import ChatComposer, { ScrollToEnd } from '@/components/ChatComposer'
 import { ContactButtons } from '@/components/Contact'
 import Empty from '@/components/Empty'
@@ -262,6 +262,21 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
       ])
     : [[], null]
   // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가): 담당자가 보낸 버튼 중 내가 이미 한 일 (계좌·사진·서명·근무시간 답 · 서명·답은 이 회사 것만) — 아래에서 기다리지 않고 미리 출발
+  // ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: '📣 새 모집' 말풍선 아래 버튼에 쓸 그 공고의 지금 상태
+  //   이 회사 공고만 (company_id 확인) · 내 지원 상태는 내 지원서에서 · 못 읽으면 버튼 없이 예전 그대로 (주소 줄)
+  const inviteJobIds = [...new Set(messages.filter((m) => m.from_admin && m.job && m.body.startsWith('📣 새 모집')).map((m) => m.job!.id))]
+  const inviteJobsP: PromiseLike<{ id: string; status: string; end_date: string; company_id: string }[]> =
+    companyId && inviteJobIds.length
+      ? db()
+          .from('jobs')
+          .select('id, status, end_date, company_id')
+          .eq('company_id', companyId)
+          .in('id', inviteJobIds)
+          .then(
+            (r) => (r.error ? [] : ((r.data ?? []) as { id: string; status: string; end_date: string; company_id: string }[]).filter((j) => j.company_id === companyId)),
+            () => [],
+          )
+      : Promise.resolve([])
   const chatDoneP = companyId
     ? chatDoneKeys(user.id, companyId, messages.filter((m) => m.from_admin).flatMap((m) => [...m.body.matchAll(/::b:([a-z-]+)::/g)].map((x) => x[1]))).catch(() => undefined)
     : Promise.resolve(undefined)
@@ -391,6 +406,13 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
       ? `${ASK_PAYDUE} ${invoiceTag(askPay.title, won(askPay.amount))} (지급 예정 ${fmtDate(askPay.due_date)})`
       : null
   const chatDone = await chatDoneP // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
+  // ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 공고 id → 지원하러 가기 / 지원함 / 확정 / 이번엔 안 됨 / 모집 끝
+  const inviteStates: Record<string, InviteState> = {}
+  for (const j of await inviteJobsP) {
+    const st = apps.find((a) => a.job_id === j.id)?.status
+    inviteStates[j.id] =
+      st === 'approved' ? 'approved' : st === 'applied' ? 'applied' : st === 'rejected' ? 'rejected' : j.status !== 'open' || j.end_date < kstDate() ? 'closed' : 'apply'
+  }
   const paidAsk = await paidAskP // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
 
   return (
@@ -477,6 +499,8 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           viewerId={user.id}
           clock={companyId && messages.some((m) => m.from_admin && /::b:clock-(in|out)::/.test(m.body)) ? <ChatClock userId={user.id} companyId={companyId} /> : undefined}
           done={chatDone /* ✏️ 정기 개선 2026-12-18 06:35: 이미 한 일 '✓' (새로 추가) */}
+          invites={inviteStates /* ✏️ 정기 개선 2027-01-01 05:35: '📣 새 모집' 아래 버튼 (새로 추가) */}
+          coHref={companyId ? `/?co=${companyId}#jobs` : '/' /* ✏️ 정기 개선 2027-01-01 05:35 (새로 추가) */}
         />
       )}
 

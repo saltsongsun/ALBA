@@ -8,7 +8,7 @@ import Flash from '@/components/Flash'
 import JobCard from '@/components/JobCard'
 import { countApps, JOB_WITH_APP_STATUS, overdueShiftFor, type JobWithAppStatus } from '@/lib/data' // ✏️ 정기 개선 2026-12-13 01:35: overdueShiftFor 추가
 import { daySeats, JOB_WITH_APP_DATES, openSeatDays } from '@/lib/fullness' // ✏️ 정기 개선 2026-12-14 07:35: 여러 날 행사 날마다 남은 자리 (새로 추가)
-import { db, must } from '@/lib/db'
+import { byIds, db, must } from '@/lib/db' // ✏️ 정기 개선 2027-01-01 05:35: byIds 추가 (예전: { db, must })
 import { scheduleText } from '@/lib/docs'
 import { getUser } from '@/lib/session'
 import { redirect } from 'next/navigation'
@@ -127,6 +127,18 @@ export default async function HomePage(props: PageProps<'/'>) {
   const hasMore = rows.length > shown
   const jobs = rows.slice(0, shown)
   const counts = countApps(jobs, 'approved')
+  // ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 회사 담당자가 내 대화방으로 보낸 '📣 새 모집' 알림 (별점 읽기와 함께 돎)
+  //   내 대화방(thread_user_id = 나) · 담당자가 보낸 것 · 목록에 있는 모집 중 공고 가운데 내가 아직 지원 안 한 것만 · 못 읽으면 없는 셈
+  const appliedIds = new Set(myApps.map((r) => r.job_id))
+  const inviteIds = user ? jobs.filter((j) => j.status === 'open' && !appliedIds.has(j.id)).map((j) => j.id) : []
+  const invitesP = inviteIds.length
+    ? byIds<{ job_id: string | null; company_id: string | null; created_at: string; body: string | null }>(inviteIds, (part) =>
+        db().from('messages').select('job_id, company_id, created_at, body').eq('thread_user_id', user!.id).eq('from_admin', true).in('job_id', part),
+      ).then(
+        (r) => (r.error ? [] : r.data),
+        () => [],
+      )
+    : Promise.resolve([] as { job_id: string | null; company_id: string | null; created_at: string; body: string | null }[])
   // 회사별 근무자 후기 별점 (가입한 회원에게만, 카드에 ★4.5)
   const [ratings, palCounts] = user
     ? await Promise.all([reviewsOn ? companyRatings(jobs.map((j) => j.company_id)) : Promise.resolve({} as Awaited<ReturnType<typeof companyRatings>>), coworkerCounts(user.id, jobs.map((j) => j.id))])
@@ -142,6 +154,20 @@ export default async function HomePage(props: PageProps<'/'>) {
   const openCount = jobs.filter((j) => j.status === 'open' && !doneToday(j)).length
   const mine: Record<string, string> = {}
   for (const r of myApps) mine[r.job_id] = r.status
+  // ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 공고마다 마지막으로 받은 '📣 새 모집' 때 (그 공고를 낸 회사가 보낸 알림만 · 다른 회사 글은 절대 안 씀)
+  const invitedAt: Record<string, string> = {}
+  for (const m of await invitesP) {
+    const j = m.job_id ? jobs.find((x) => x.id === m.job_id) : undefined
+    if (!j || m.company_id !== j.company_id || !(m.body ?? '').startsWith('📣 새 모집')) continue
+    if (!invitedAt[j.id] || m.created_at > invitedAt[j.id]) invitedAt[j.id] = m.created_at
+  }
+  // 카드 칩에 쓸 짧은 때: 오늘 · 어제 · M/D (360px 한 줄)
+  const invitedLabel = (id: string) => {
+    const at = invitedAt[id]
+    if (!at) return null
+    const d = kstDate(at)
+    return d === today ? '오늘' : d === kstDate(new Date(Date.now() - 86_400_000)) ? '어제' : `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+  }
   // 내 지원 가운데 아직 끝나지 않은 근무 (목록과 같은 기준: 근무자 공고 · 취소 안 됨 · 이 회사 공고 모음이면 이 회사만)
   // 확정·대기 수와 오늘 근무는 목록(앞의 50개)이 아니라 내 지원에서 셈 — 공고가 많아 목록에 안 들어간 내 근무도 빠지지 않게
   const myLive = myApps.filter(
@@ -295,6 +321,11 @@ export default async function HomePage(props: PageProps<'/'>) {
   const payUnknown = sort === 'pay' ? liveByDate.filter((j) => payOf.get(j.id) == null).length : 0
   // '공고 더 보기'로 새로 붙은 묶음의 첫 공고 (#more-n으로 내려와 잠깐 테두리)
   const firstNew = shown > MORE_STEP ? [...live, ...done].find((j) => jobs.indexOf(j) >= shown - MORE_STEP)?.id : undefined
+  // ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 지금 보이는 모집 중 카드 가운데 회사가 나에게 알려 준 공고 (오늘 근무가 끝난 공고·지원한 공고는 뺌)
+  const invitedLive = live.filter((j) => !mine[j.id] && j.status === 'open' && invitedAt[j.id])
+  const invitedCos = new Set(invitedLive.map((j) => j.company_id)).size
+  // 첫 카드로 내려가는 자리: '공고 더 보기' 자리와 같으면 그 이름을 그대로 씀
+  const inviteAnchor = invitedLive[0] ? (invitedLive[0].id === firstNew ? `more-${shown - MORE_STEP}` : 'invited') : null
   // 볼 공고가 없거나 오늘 근무가 끝난 공고만 남음 (가입 안내를 '미리 가입해 두세요'로)
   const noLive = jobs.every(doneToday)
   // ✏️ 정기 개선 2026-12-22 19:35 — 새로 추가: 같은 행사(같은 회사 · 같은 행사명 · 둘 다 역할 줄 · 날짜 겹침)에서 함께 모집 중인 다른 역할 이름
@@ -321,7 +352,9 @@ export default async function HomePage(props: PageProps<'/'>) {
       track={user ? '홈 공고 카드' : '홈 공고 카드(비회원)'}
       // 회사 공고 모음에서는 위 카드에 회사 이름·확인 표시·별점이 이미 있음 → 카드마다 되풀이하지 않음
       hideCompany={!!company}
-      anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : undefined}
+      // ✏️ 정기 개선 2027-01-01 05:35: 회사가 알려 준 첫 카드는 #invited (위 '📣 나에게 온 모집' 줄에서 내려옴) · 예전: anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : undefined}
+      anchorId={j.id === firstNew ? `more-${shown - MORE_STEP}` : j.id === invitedLive[0]?.id ? 'invited' : undefined}
+      invited={!mine[j.id] && !doneToday(j) ? invitedLabel(j.id) : null /* ✏️ 정기 개선 2027-01-01 05:35: '📣 나에게 온 모집 · 오늘' 칩 (새로 추가) */}
       payFirst={sort === 'pay' && !doneToday(j) /* ✏️ 정기 개선 2026-12-21 01:35: 일당순일 때 '하루 약' 칸 (새로 추가) */}
       roleMates={roleMatesOf(j) /* ✏️ 정기 개선 2026-12-22 19:35: 같은 행사 다른 역할 (새로 추가) */}
       traitOn={trait /* ✏️ 정기 개선 2026-12-25 16:35: 홈에서 고른 '일 특징' → 카드 칩 맨 앞에 진하게 (새로 추가) */}
@@ -1169,6 +1202,23 @@ export default async function HomePage(props: PageProps<'/'>) {
               {/* 오늘 공고가 모두 끝났을 때도 (공고가 아예 없을 때처럼) 알림을 안 켠 회원에게 바로 켜는 카드 — 그냥 나가지 않게 (켰으면 안 보임) */}
               {user && <PushToggle publicKey={pushPublicKey()} variant="card" reason="모집·확정을 바로 알려요" />}
             </div>
+          )}
+          {/* ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 회사 담당자가 나에게 '📣 새 모집'으로 알려 준 공고가 목록에 있으면 한 줄 (누르면 그 첫 카드로 내려가 잠깐 테두리 · 0.25초 올라옴 · 움직임 줄이기면 없음) */}
+          {inviteAnchor && (
+            <a
+              href={`#${inviteAnchor}`}
+              className="mb-1 flex animate-[rise_0.25s_ease-out_both] items-center gap-2 rounded-2xl bg-brand-50 px-3.5 py-2.5 text-sm text-ink ring-1 ring-brand-100 transition active:scale-[0.98] motion-reduce:animate-none"
+              data-invited-row
+            >
+              <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-white text-base ring-1 ring-brand-100">
+                📣
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                <b>나에게 온 모집 {invitedLive.length}개</b>
+                <span className="text-sub">{invitedCos >= 2 ? ` · 회사 ${invitedCos}곳` : ' · 담당자가 알려 줬어요'}</span>
+              </span>
+              <span className="shrink-0 text-[13px] font-bold text-brand-600">보기 ↓</span>
+            </a>
           )}
           {/* ✏️ 정기 개선 2026-12-21 01:35 (새로 추가): 일당순일 때 한 줄 안내 (금액을 모르는 공고 수 · 더 있으면 '불러온 공고 중'으로 — 360px에서 한 줄) */}
           {sort === 'pay' && live.length > 0 && (

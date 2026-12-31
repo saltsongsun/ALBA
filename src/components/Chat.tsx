@@ -129,6 +129,8 @@ export function ChatMessages({
   clock,
   resolve,
   done,
+  invites, // ✏️ 정기 개선 2027-01-01 05:35 (새로 추가)
+  coHref, // ✏️ 정기 개선 2027-01-01 05:35 (새로 추가)
 }: {
   messages: ChatMessage[]
   viewer: 'worker' | 'admin'
@@ -139,6 +141,10 @@ export function ChatMessages({
   resolve?: Record<number, React.ReactNode>
   /** ✏️ 정기 개선 2026-12-18 06:35 (새로 추가): 근무자가 이미 한 버튼 (계좌·사진·서명·근무시간 답 · chatDoneKeys) — 버튼에 '✓ 했어요' */
   done?: ReadonlySet<string>
+  /** ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 근무자 화면 — '📣 새 모집' 말풍선의 공고 지금 상태 (공고 id → 상태 · 이 회사 공고만 · 없으면 예전 그대로 주소 줄) */
+  invites?: Record<string, InviteState>
+  /** ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 모집이 끝났을 때 '다른 공고 보기' 갈 곳 (이 회사 공고 모음) */
+  coHref?: string
 }) {
   let lastDay = ''
   // 진짜 근무 버튼은 맨 마지막 '근무 시작·종료' 버튼 메시지 아래 한 곳에만 (예전 것은 바로 가기 링크로)
@@ -157,6 +163,9 @@ export function ChatMessages({
         const showName = !mine && (showDay || !prev || prev.from_admin !== m.from_admin || prev.sender?.name !== m.sender?.name)
         // 담당자가 보낸 바로 가기 버튼: 글 아래 버튼으로 (근무자가 쓴 버튼 모양 글은 버튼으로 바꾸지 않음)
         const { text, buttons } = m.from_admin && !isDeleted(m.body) ? splitButtons(m.body) : { text: m.body, buttons: [] as ChatButton[] }
+        // ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 근무자 화면의 '📣 새 모집' 말풍선 — 긴 '지원하기: 주소' 줄은 말풍선 아래 버튼으로 (복사·저장된 글은 그대로 · 상태를 모르면 예전 그대로)
+        const inv = viewer === 'worker' && m.from_admin && m.job && !isDeleted(m.body) && m.body.startsWith('📣 새 모집') ? invites?.[m.job.id] : undefined
+        const shown = inv ? text.split('\n').filter((l) => !l.startsWith('지원하기: ')).join('\n') : text
         // 담당자 화면: 우리가 자동으로 보낸 안내(확정·정산일·공지 등)는 한 줄로 작게 · 누르면 전체 (직접 주고받은 말이 눈에 띄게 · 사용자 요청 2026-11-16)
         if (viewer === 'admin' && !isDeleted(m.body) && isAutoNotice(m)) {
           const [head, ...rest] = text.split('\n')
@@ -219,17 +228,18 @@ export function ChatMessages({
                         }`}
                       >
                         {/* 주소·휴대폰 번호는 눌러서 열기·전화 */}
-                        {!mine && isAutoNotice(m) && text.includes('\n') ? (
+                        {/* ✏️ 정기 개선 2027-01-01 05:35: text → shown ('📣 새 모집'의 주소 줄만 아래 버튼으로 · 다른 말풍선은 shown = text 그대로) */}
+                        {!mine && isAutoNotice(m) && shown.includes('\n') ? (
                           // 회사가 보낸 안내(확정·공지·지원 결과 안내 등): 첫 줄을 굵게 — 긴 안내도 무슨 안내인지 한눈에
                           <>
                             <b className="font-bold" data-notice-head>
-                              {linkify(text.slice(0, text.indexOf('\n')), mine)}
+                              {linkify(shown.slice(0, shown.indexOf('\n')), mine)}
                             </b>
                             {'\n'}
-                            {linkify(text.slice(text.indexOf('\n') + 1), mine)}
+                            {linkify(shown.slice(shown.indexOf('\n') + 1), mine)}
                           </>
                         ) : (
-                          linkify(text, mine)
+                          linkify(shown, mine)
                         )}
                       </p>
                     )}
@@ -242,6 +252,7 @@ export function ChatMessages({
               </div>
               {/* ✏️ 정기 개선 2026-12-18 06:35: done 추가 (이미 한 일 '✓') · 예전: done 없음 */}
               {buttons.length > 0 && <ChatButtons buttons={buttons} live={viewer === 'worker'} clock={i === clockAt ? clock : undefined} done={done} />}
+              {inv && m.job && <InviteAction jobId={m.job.id} state={inv} coHref={coHref ?? '/'} />}{/* ✏️ 정기 개선 2027-01-01 05:35: '📣 새 모집' 아래 버튼 (새로 추가) */}
               {/* 근무자의 현장 알림·요청: 대화에서 바로 처리 (정정·출근 확인) · 그 밖은 처리할 화면으로 */}
               {viewer === 'admin' &&
                 (() => {
@@ -263,6 +274,44 @@ export function ChatMessages({
         )
       })}
     </ol>
+  )
+}
+
+/** ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: '📣 새 모집' 공고의 지금 상태 (근무자 기준) */
+export type InviteState = 'apply' | 'applied' | 'approved' | 'rejected' | 'closed'
+
+/**
+ * ✏️ 정기 개선 2027-01-01 05:35 — 새로 추가: 근무자 대화방 '📣 새 모집' 말풍선 아래 버튼 하나.
+ * 지원 전 → 파란 '지원하러 가기 ›' (공고 지원 칸으로) · 지원함/확정 → 흰 칸 + 초록 ✓ · 끝난 모집 → 회색 '다른 공고 보기 ›'
+ * 0.25초 톡 (움직임 줄이기면 없음) · 누르면 0.15초 살짝 작아짐
+ */
+function InviteAction({ jobId, state, coHref }: { jobId: string; state: InviteState; coHref: string }) {
+  const pop = 'animate-pop [animation-duration:250ms] motion-reduce:animate-none'
+  if (state === 'apply')
+    return (
+      <Link href={`/jobs/${jobId}#apply`} className={`chip-primary mt-1.5 h-9 px-3.5 text-[13px] transition duration-150 active:scale-95 ${pop}`} data-invite-act="apply">
+        지원하러 가기 ›
+      </Link>
+    )
+  if (state === 'applied' || state === 'approved')
+    return (
+      <Link
+        href={state === 'approved' ? '/me' : `/jobs/${jobId}`}
+        className={`mt-1.5 flex max-w-[78vw] items-center gap-2 rounded-2xl bg-white py-1.5 pr-3.5 pl-1.5 text-[13px] font-bold text-ink shadow-sm ring-1 ring-emerald-200 transition duration-150 active:scale-95 sm:max-w-md ${pop}`}
+        data-invite-act={state}
+      >
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-500 text-white">
+          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        </span>
+        <span className="min-w-0 truncate">{state === 'approved' ? '확정됐어요 · 내 근무 보기 ›' : '지원했어요 · 결과를 기다려요'}</span>
+      </Link>
+    )
+  return (
+    <Link href={coHref} className={`chip mt-1.5 h-9 px-3.5 text-[13px] text-sub transition duration-150 active:scale-95 ${pop}`} data-invite-act={state}>
+      {state === 'rejected' ? '이번 모집은 끝났어요' : '모집이 끝났어요'} · 다른 공고 보기 ›
+    </Link>
   )
 }
 
