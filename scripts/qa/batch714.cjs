@@ -69,7 +69,9 @@ const md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`
   const nextTo = NEXT ? NEXT.date : ymd(1)
   const JR = {}
   const job = (id, company_id, title, extra) => rest('jobs', 'POST', (JR[id] = { ...base, id, company_id, title, status: 'open', meeting_point: '정문 앞', manager_phone: null, manager_name: null, hourly_wage: 12000, premium_enabled: false, start_time: '09:00:00', end_time: '20:00:00', break_minutes: 60, created_at: at, applications: [], conditions: [], ...extra }))
-  await job(JN1, C5, '휴일714 행사', { start_date: ymd(0), end_date: nextTo })
+  // ✏️ 정기 개선 2027-01-01 08:35 (테스트 데이터만): 오늘이 공휴일(1/1)이면 공고를 어제부터 시작 — 오늘=공휴일이라 '그날 안 고른 확정자'·'공휴일 아닌 날'이 안 만들어지던 것 (예전: start_date: ymd(0))
+  const s0 = NEXT && NEXT.d === 0 ? ymd(-1) : ymd(0)
+  await job(JN1, C5, '휴일714 행사', { start_date: s0, end_date: nextTo })
   await job(JP, C5, '지난714 시급', { start_date: PAST.date, end_date: PAST.date, status: 'closed' })
   await job(JD, C5, '지난714 일당', { start_date: PAST.date, end_date: PAST.date, status: 'closed', pay_type: 'daily', daily_wage: 150000 })
   await job(JC, CN, '쉼714 행사', { start_date: PAST.date, end_date: nextTo })
@@ -79,7 +81,7 @@ const md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`
   const app = (job_id, company_id, user_id, status, available_dates = null) => rest('applications', 'POST', { id: rid(), job: JR[job_id], user: UR[user_id], job_id, company_id, user_id, status, available_dates, message: null, position: null, admin_memo: null, created_at: at, decided_at: at })
   // 휴일714 행사: 가(모든 날 확정) · 나(오늘만 고른 확정 → 안 셈) · 다(대기 → 안 셈) · 라(공휴일 고른 확정) → 2명
   await app(JN1, C5, WK[0], 'approved')
-  await app(JN1, C5, WK[1], 'approved', [ymd(0)])
+  await app(JN1, C5, WK[1], 'approved', [s0]) // ✏️ 2027-01-01 08:35 (예전: [ymd(0)])
   await app(JN1, C5, WK[2], 'applied')
   await app(JN1, C5, WK[3], 'approved', [nextTo])
   for (const u of WK.slice(0, 4)) await app(JP, C5, u, 'approved')
@@ -88,7 +90,7 @@ const md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`
   await app(JX, CX, WK[4], 'approved')
   // mock는 공고 줄에 지원(상태·고른 날)을 함께 들고 있어야 홈에서 셈 (batch686처럼)
   const emb = (rows) => rows.map(([status, available_dates]) => ({ status, available_dates }))
-  await rest(`jobs?id=eq.${JN1}`, 'PATCH', { applications: emb([['approved', null], ['approved', [ymd(0)]], ['applied', null], ['approved', [nextTo]]]) })
+  await rest(`jobs?id=eq.${JN1}`, 'PATCH', { applications: emb([['approved', null], ['approved', [s0]], ['applied', null], ['approved', [nextTo]]]) }) // ✏️ 2027-01-01 08:35 (예전: [ymd(0)])
   await rest(`jobs?id=eq.${JC}`, 'PATCH', { applications: emb([['approved', null]]) })
   await rest(`jobs?id=eq.${JX}`, 'PATCH', { applications: emb([['approved', null]]) })
   // 지난 공휴일 기록: 가 09~18 (8시간) · 나 09~20 (10시간 → 연장 가산 꺼짐이라 8시간 넘는 2시간 50% 더) · 다 09~18 + 추가지급 50,000원 · 라 09~18 지급 완료
@@ -183,7 +185,7 @@ const md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`
       await note.screenshot({ path: `${SHOTS}/h714-note.png` }).catch(() => {})
     }
     // 평일(공휴일 아닌 날)은 안 보임
-    await attTab(p, JN1, ymd(0) === NEXT?.date ? ymd(1) : ymd(0))
+    await attTab(p, JN1, ymd(0) === NEXT?.date ? s0 : ymd(0)) // ✏️ 2027-01-01 08:35: 오늘이 공휴일이면 어제(공고 첫날) (예전: ymd(1) — 공고 기간 밖이라 오늘로 돌아옴)
     ok('공휴일 아닌 날은 🎌 줄 없음', (await p.locator('#holiday-note').count()) === 0)
     await p.context().close()
 

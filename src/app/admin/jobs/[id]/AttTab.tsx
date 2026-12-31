@@ -40,6 +40,8 @@ import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-1
 import HolidayFill from '@/components/HolidayFill' // ✏️ 정기 개선 2026-12-31 09:35: 공휴일 근무 '휴일 가산 50% ≈ n원 · 추가지급에 넣기' (새로 추가)
 import { holidayExtra, holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 09:35: 정해진 날 공휴일 (새로 추가)
 import { wasUndone } from '@/lib/undoOut'
+import DismissScore from '@/components/DismissScore' // ✏️ 정기 개선 2027-01-01 08:35: 귀가 조치 칸 성실 점수 미리 보기 (새로 추가)
+import { reliabilityFor, type Reliability } from '@/lib/reliability' // ✏️ 정기 개선 2027-01-01 08:35: 이 회사 기록만으로 센 성실 점수 재료 (새로 추가)
 import { remindOvertime } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-14 18:35: 연장 확인 다시 알리기 (새로 추가)
 import { raiseOvertime } from '@/app/actions/admin' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 확인된 연장 다시 늘려 인정 (새로 추가)
 import { approveArrivalAll } from '@/app/actions/admin' // ✏️ 정기 개선 2026-12-15 09:35: 출근 요청 n명 모두 처리 (새로 추가)
@@ -395,6 +397,10 @@ export default async function AttTab({
           () => new Map<string, LiveElse>(),
         )
       : Promise.resolve(new Map<string, LiveElse>())
+  // ✏️ 정기 개선 2027-01-01 08:35 — 새로 추가: 지금 근무 중인 사람(귀가 조치 칸이 보이는 사람)의 성실 점수 재료 — '점수 92 → 82' 미리 보기용
+  //   reliabilityFor가 company_id로 거름 → 이 회사 기록만 (다른 회사 귀가 조치·노쇼는 안 섞임) · 못 읽으면 점수 줄 없이 '−10점으로 남아요'만 · 아래 두 조회와 함께 출발
+  const liveIds = dayAtts.filter((x) => !x.clock_out).map((x) => x.user_id)
+  const relNowP: Promise<Record<string, Reliability>> = liveIds.length ? reliabilityFor(job.company_id, liveIds).catch(() => ({})) : Promise.resolve({})
   const [overlapOf, busyNow] = await Promise.all([
     attendanceClashes(
       job.id,
@@ -406,6 +412,7 @@ export default async function AttTab({
       : Promise.resolve(new Map<string, AttClash>()),
   ])
   const liveElse = await liveElseP // ✏️ 정기 개선 2026-12-23 20:35: 위 두 조회와 함께 이미 출발해 있음 (예전: 없음)
+  const relNow = await relNowP // ✏️ 정기 개선 2027-01-01 08:35 (새로 추가)
   // 줄에 붙는 짧은 글 ('어제'는 밤샘 근무일 때만)
   const liveWhen = (l: LiveElse) => `${kstDate(new Date(l.at)) === today ? '' : '어제 '}${kstTime(new Date(l.at).toISOString())}~`
   // ✏️ 정기 개선 2026-12-10 00:35: 이날 명단 중 만 18세 미만 (그날 생년월일 기준 · 이 공고 명단에 있는 사람만)
@@ -1740,6 +1747,8 @@ export default async function AttTab({
                       <p className="text-[13px] font-bold text-rose-800" data-att-act-title>
                         귀가 조치 (불성실 근무)
                       </p>
+                      {/* ✏️ 정기 개선 2027-01-01 08:35 — 새로 추가: 누르기 전에 이 회사 성실 점수 '92 → 82점' + 막대 · 아파서·다쳐서면 '🤒 먼저 귀가로 · 점수 그대로 ›' (아래 사유·메모·버튼은 그대로) */}
+                      <DismissScore rel={relNow[uid] ?? null} />
                       <form action={dismissWorker.bind(null, a.id)} className="mt-2 space-y-2.5">
                         <div className="flex flex-wrap gap-1.5">
                           {DISMISS_REASONS.map((r, i) => (
