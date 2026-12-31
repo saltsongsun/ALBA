@@ -61,7 +61,7 @@ import StartsIn from '@/components/StartsIn'
 import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-11-29 06:36
 import NewsNote from '@/components/NewsNote'
 import StartDonePop from '@/components/StartDonePop' // ✏️ 정기 개선 2026-12-04 07:36
-import { won } from '@/lib/format'
+import { smsHead, won } from '@/lib/format' // ✏️ 정기 개선 2026-12-31 15:35: smsHead 추가 (예전: import { won })
 import { hoursText, weeklyImpact, type WeekImpact } from '@/lib/weekly'
 import { reliabilityFor, type Reliability } from '@/lib/reliability'
 import { StarAvg, scoresByUser } from '@/components/Stars'
@@ -1570,6 +1570,11 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // 남은 근무일이 오늘뿐인데 오늘 근무가 이미 시작함: 확정하면 바로 와야 해서 한 번 더 묻고 '전화로 확인' 안내 (알림만 믿고 기다리지 않게)
   // 겹침·인원·주휴처럼 다른 까닭이 있으면 확인 문구는 그쪽 (주황 줄은 따로 보임)
   const startedNow = (p: (typeof pendingApps)[number]) => !ended(p) && startedTodayOnly(p.job, p.available_dates, today)
+  // ✏️ 정기 개선 2026-12-31 15:35 (새로 추가): 한 사람 '문자'에 미리 넣을 첫 줄 '[회사 · 공고]' (지원자 탭과 같은 글)
+  const pendingSms = (p: (typeof pendingApps)[number]) =>
+    startedNow(p)
+      ? `${smsHead(admin.companyName, p.job.title)} 오늘 ${hhmm(jobDay(p.job, today).start_time)}에 시작했어요. 지금 오실 수 있나요?`
+      : `${smsHead(admin.companyName, p.job.title)} `
   // 오늘 하는 근무인데 아직 시작 전: 확정 대기 카드에 '오늘 HH:MM 시작' (여러 공고 지원자 중 먼저 정할 사람이 보이게)
   const startsToday = (p: (typeof pendingApps)[number]) =>
     !ended(p) &&
@@ -1743,7 +1748,9 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
         </p>
       )}
       <WeeklyNote p={p} />
-      <ContactButtons phone={p.user.phone} name={p.user.name} urgent={startedNow(p)} />
+      {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 — 문자 앱에 '[회사 · 공고]' 첫 줄 (이미 시작한 오늘 근무면 '지금 오실 수 있나요?'까지)
+          예전: <ContactButtons phone={p.user.phone} name={p.user.name} urgent={startedNow(p)} /> */}
+      <ContactButtons phone={p.user.phone} name={p.user.name} urgent={startedNow(p)} smsBody={pendingSms(p)} />
       {/* 확인 문구가 뜬 버튼이 넓어짐 (문구가 두 줄로 꺾이지 않게 · 지원자 탭과 같게) */}
       <div className="flex gap-2" data-dash-decide>
         {/* ✏️ 정기 개선 2026-12-13 04:35: 같은 시간 확정이면 확정 버튼 대신 누를 수 없는 '확정 불가' (지원자 탭 표와 같은 말 · 까닭은 바로 위 빨간 줄 · 360px 세 칸에 한 줄로 들어가게 짧게) — 보류·미선발은 그대로 · 예전: 늘 확정 버튼 */}
@@ -1807,7 +1814,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           </div>
         )}
         <div className="mt-1">
-          <ContactButtons phone={p.user.phone} name={p.user.name} stack />
+          {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 (예전: smsBody 없음) */}
+          <ContactButtons phone={p.user.phone} name={p.user.name} stack smsBody={pendingSms(p)} />
         </div>
       </td>
       <td>

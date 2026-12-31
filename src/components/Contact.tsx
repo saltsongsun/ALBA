@@ -1,5 +1,6 @@
 import { phoneFmt } from '@/lib/format'
 import CopyPhone from './CopyPhone' // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가)
+import SmsLink from './SmsLink' // ✏️ 정기 개선 2026-12-31 15:35 (새로 추가): 첫 줄을 채운 문자
 
 function PhoneIcon() {
   return (
@@ -24,6 +25,7 @@ export function ContactButtons({
   showNumber = true,
   urgent = false,
   stack = false,
+  smsBody,
 }: {
   phone: string | null | undefined
   name?: string
@@ -32,6 +34,9 @@ export function ContactButtons({
   urgent?: boolean
   /** 표 칸처럼 좁은 곳: 번호는 한 줄, 그 아래 전화·문자를 나란히 (번호·전화·문자가 제각각 꺾여 줄이 높아지지 않게) */
   stack?: boolean
+  /** ✏️ 정기 개선 2026-12-31 15:35 (새로 추가): 문자 앱에 미리 넣을 첫 줄 (예: '[회사 · 공고] ') — 여러 회사 문자를 받는 사람이 어디서 온 건지 바로 알게
+   *  안 넘기면 예전 그대로 sms:번호 (글 없음) */
+  smsBody?: string
 }) {
   const digits = (phone ?? '').replace(/\D/g, '')
   if (digits.length < 9) return null
@@ -47,10 +52,19 @@ export function ContactButtons({
         <PhoneIcon />
         전화
       </a>
-      <a href={`sms:${digits}`} className="contact-btn bg-brand-50 text-brand-700 hover:bg-brand-100" aria-label={`${who}문자`}>
-        <MessageIcon />
-        문자
-      </a>
+      {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody가 있으면 첫 줄을 채운 문자 + 누른 뒤 안내 (SmsLink · 버튼 글자·모양은 그대로)
+          예전: 아래 <a href={`sms:${digits}`} …> 하나만 */}
+      {smsBody?.trim() ? (
+        <SmsLink digits={digits} body={smsBody} className="contact-btn bg-brand-50 text-brand-700 hover:bg-brand-100" label={`${who}문자`}>
+          <MessageIcon />
+          문자
+        </SmsLink>
+      ) : (
+        <a href={`sms:${digits}`} className="contact-btn bg-brand-50 text-brand-700 hover:bg-brand-100" aria-label={`${who}문자`}>
+          <MessageIcon />
+          문자
+        </a>
+      )}
     </>
   )
   // ✏️ 정기 개선 2026-12-23 16:35: 번호를 누르면 복사 + '✓ 번호를 복사했어요' (글자 모양·크기는 그대로)

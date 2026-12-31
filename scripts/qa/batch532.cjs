@@ -30,7 +30,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   // 준비: 우리 회사 내일 공고 J2 (J 복사) · 근무자 W(알림 켬)·김지원 AP(알림 꺼짐) 둘 다 확정
   const [base] = await rest(`jobs?id=eq.${J}`)
   const { applications: _a, ...seed } = base
-  const jb = { ...seed, id: J2, title: '변경 확인 공고532', start_date: kday(1), end_date: kday(1), start_time: '09:00:00', end_time: '18:00:00', location_name: '광장', address: null, meeting_point: '정문 A게이트 앞', dress_code: '검은 바지', supplies: '신분증', status: 'open', pay_type: 'hourly', hourly_wage: 10320, required_docs: [], applications: [{ status: 'approved' }, { status: 'approved' }], created_at: new Date().toISOString() }
+  // ✏️ 정기 개선 2026-12-31 15:35: 시급 10,700원 — 12/31에는 kday(1)이 2027-01-01이라 새해 최저임금 확인에 걸려 저장이 막힘 (예전: hourly_wage: 10320)
+  const jb = { ...seed, id: J2, title: '변경 확인 공고532', start_date: kday(1), end_date: kday(1), start_time: '09:00:00', end_time: '18:00:00', location_name: '광장', address: null, meeting_point: '정문 A게이트 앞', dress_code: '검은 바지', supplies: '신분증', status: 'open', pay_type: 'hourly', hourly_wage: 10700, required_docs: [], applications: [{ status: 'approved' }, { status: 'approved' }], created_at: new Date().toISOString() }
   await rest('jobs', 'POST', jb)
   const [wApp] = await rest(`applications?job_id=eq.${J}&user_id=eq.${W}`)
   const [apUser] = await rest(`users?id=eq.${AP}`)

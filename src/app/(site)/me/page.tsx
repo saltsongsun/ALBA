@@ -45,7 +45,7 @@ import { upcomingWorkDays } from '@/lib/ics' // ✏️ 정기 개선 2026-12-19 
 import HashFlash from '@/components/HashFlash'
 import RoleChip from '@/components/RoleChip' // ✏️ 정기 개선 2026-12-22 23:35: 역할 공고면 근무 카드 제목 옆에 역할 칩 (새로 추가)
 import RoleOfferCard from '@/components/RoleOfferCard' // ✏️ 사용자 요청 2026-12-22 (#187)
-import { won } from '@/lib/format'
+import { smsHead, won } from '@/lib/format' // ✏️ 정기 개선 2026-12-31 15:35: smsHead 추가 (예전: import { won })
 import { answerOvertime, answerShift, confirmComing } from '@/app/actions/worker'
 import { answerOvertimeRaise } from '@/app/actions/worker' // ✏️ 사용자 요청 2026-12-21 (급여 수정 1): 늘린 연장 답하기 (새로 추가)
 import { AckButton, AckMark, ChangeRows, type Notice } from '@/components/NoticeAck'
@@ -2307,7 +2307,9 @@ export default async function MePage(props: PageProps<'/me'>) {
                             <span className="text-sub" data-today-contact={who.kind}>
                               {who.label}
                             </span>
-                            <ContactButtons phone={who.phone} name={who.name} showNumber={false} />
+                            {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 — 문자 앱에 '[회사 · 공고] 이름입니다.' 첫 줄 (늦을 때 바로 이어서 쓰게 · 담당자가 어느 공고 문자인지 바로 알게)
+                                예전: <ContactButtons phone={who.phone} name={who.name} showNumber={false} /> */}
+                            <ContactButtons phone={who.phone} name={who.name} showNumber={false} smsBody={`${smsHead(job.company?.company_name, job.title)} ${user.name}입니다. `} />
                           </>
                         )}
                         {map && (

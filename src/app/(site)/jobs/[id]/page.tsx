@@ -29,7 +29,7 @@ import { db, must } from '@/lib/db'
 import { nearGap, overlapDay, overlapWin } from '@/lib/overlap' // ✏️ 정기 개선 2026-12-07 17:35: overlapWin 추가 (예전: nearGap, overlapDay)
 import { companyParts, CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: CompanyLabel 추가
 import { scheduleSummary, scheduleText, wageText } from '@/lib/docs' // ✏️ 정기 개선 2026-12-10 18:35: wageText 추가 (예전: scheduleSummary, scheduleText)
-import { phoneFmt, won } from '@/lib/format'
+import { phoneFmt, smsHead, won } from '@/lib/format' // ✏️ 정기 개선 2026-12-31 15:35: smsHead 추가 (예전: phoneFmt, won)
 import { headcountTbd, shows } from '@/lib/jobFields'
 import { breakDescription, estimateDay, scheduledEnd, shiftOf, TAX_LABEL, workOver } from '@/lib/pay'
 import { adminCompanies, getUser } from '@/lib/session'
@@ -470,6 +470,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   // 관리자 계정 (한 계정으로 두 역할): 맡은 회사 공고는 관리자 화면에서 · 다른 회사 공고는 근무자로 지원 (처음 한 번 근무자 정보)
   const ownJob = user?.role === 'admin' && (user.isSuper || (await adminCompanies(user.id, false)).some((c) => c.id === job.company_id))
   const asWorker = !!user && (user.role === 'worker' || !ownJob)
+  // ✏️ 정기 개선 2026-12-31 15:35 (새로 추가): 담당자에게 보내는 문자 첫 줄 (로그인한 근무자만 · 관리자·손님은 예전 그대로 글 없음)
+  const mySms = user && user.role !== 'admin' ? `${smsHead(company?.company_name, job.title)} ${user.name}입니다. ` : undefined
   const needPhoto = !!user && asWorker && user.memberType !== 'vendor' && !photoAt
   const needIdentity = !!user && user.role === 'admin' && !ownJob && !me?.rrn_masked
   // 오늘 근무가 곧 시작하거나 이미 시작했을 때 지원 칸에 안내 · 아래 바에 짧은 한 줄 (비회원도 가입 전에 보게 — 정기 개선 2026-11-24 17:35)
@@ -1010,7 +1012,9 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                           예전: <span className="text-sub tabular-nums">{phoneFmt(coPhone)}</span> */}
                       회사 담당{company.contact_name ? ` ${company.contact_name}` : ''} <CopyPhone digits={coPhone.replace(/\D/g, '')} text={phoneFmt(coPhone)} size="" />
                     </span>
-                    <ContactButtons phone={coPhone} name={`${company.company_name} 담당자`} showNumber={false} />
+                    {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 — 로그인한 근무자면 문자 앱에 '[회사 · 공고] 이름입니다.' 첫 줄 (담당자가 어느 공고 문자인지 바로 알게)
+                        예전: <ContactButtons phone={coPhone} name={`${company.company_name} 담당자`} showNumber={false} /> */}
+                    <ContactButtons phone={coPhone} name={`${company.company_name} 담당자`} showNumber={false} smsBody={mySms} />
                   </div>
                 </div>
               ) : job.manager_phone && user ? (
@@ -1022,7 +1026,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                         예전: <span className="text-sub tabular-nums">{phoneFmt(job.manager_phone)}</span> */}
                     <CopyPhone digits={job.manager_phone.replace(/\D/g, '')} text={phoneFmt(job.manager_phone)} size="" />
                   </span>
-                  <ContactButtons phone={job.manager_phone} name={`담당자 ${mgrName}`.trim()} showNumber={false} />
+                  {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 (예전: smsBody 없음) */}
+                  <ContactButtons phone={job.manager_phone} name={`담당자 ${mgrName}`.trim()} showNumber={false} smsBody={mySms} />
                 </div>
               ) : (
                 mgrName || job.manager_name

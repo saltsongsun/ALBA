@@ -631,6 +631,9 @@ export default async function AppsTab({
   const jobEnded = workOver(job, job.end_date)
   // 남은 근무일이 오늘뿐인데 오늘 근무가 이미 시작함: 확정은 한 번 더 · '전화로 확인' 안내 (대시보드와 같게)
   const startedNow = (a: AppRow) => a.status === 'applied' && !jobEnded && startedTodayOnly(job, a.available_dates, today)
+  // ✏️ 정기 개선 2026-12-31 15:35 (새로 추가): 한 사람 '문자'에 미리 넣을 첫 줄 — 받는 사람이 어느 회사·공고 문자인지 바로 알게
+  const smsOf = (a: AppRow) =>
+    startedNow(a) ? `${smsHead(company, job.title)} 오늘 ${hhmm(jobDay(job, today).start_time)}에 시작했어요. 지금 오실 수 있나요?` : `${smsHead(company, job.title)} `
   const fullOf = (a: AppRow) => {
     if (jobEnded && a.status === 'applied') return { full: true, text: '끝난 행사 · 확정?' }
     const over = fullDays(a, dates, byDay, job.headcount)
@@ -838,7 +841,9 @@ export default async function AppsTab({
             </p>
           )}
         </div>
-        <ContactButtons phone={a.user.phone} name={a.user.name} urgent={startedNow(a)} />
+        {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 — 문자 앱에 '[회사 · 공고]' 첫 줄 (이미 시작한 오늘 근무면 '지금 오실 수 있나요?'까지)
+            예전: <ContactButtons phone={a.user.phone} name={a.user.name} urgent={startedNow(a)} /> */}
+        <ContactButtons phone={a.user.phone} name={a.user.name} urgent={startedNow(a)} smsBody={smsOf(a)} />
         {a.status === 'approved' && <PositionInput appId={a.id} value={a.position} listId={`pos-${job.id}`} />}
         <Decide a={a} wide full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} sib={sibClash.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 · ✏️ 정기 개선 2026-12-30 03:35: sib 더함 (내 다른 회사 확정과 겹치면 한 번 더 · 예전: sib 없음) */}
       </div>
@@ -1199,7 +1204,8 @@ export default async function AppsTab({
                           )}
                         </td>
                         <td className="whitespace-nowrap">
-                          <ContactButtons phone={a.user.phone} name={a.user.name} stack />
+                          {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 (예전: smsBody 없음) */}
+                          <ContactButtons phone={a.user.phone} name={a.user.name} stack smsBody={smsOf(a)} />
                         </td>
                         <td className="min-w-48 text-xs text-sub">
                           {/* ✏️ 사용자 요청 2026-12-28: 가능일 · 금액을 한 줄로 (내용은 그대로) — 아래 예전 모양 그대로 적어 둠

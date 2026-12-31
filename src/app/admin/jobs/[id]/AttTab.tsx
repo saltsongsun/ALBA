@@ -1624,7 +1624,20 @@ export default async function AttTab({
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <ContactButtons phone={u?.phone} name={u?.name} showNumber={false} />
+                      {/* ✏️ 정기 개선 2026-12-31 15:35: smsBody 더함 — 문자 앱에 '[회사 · 공고]' 첫 줄을 미리 넣음 (미출근이면 '미출근 n명 문자'와 같은 출근 확인 글 · 기록 없이 지난 날이면 기록 없음 글)
+                          예전: <ContactButtons phone={u?.phone} name={u?.name} showNumber={false} /> */}
+                      <ContactButtons
+                        phone={u?.phone}
+                        name={u?.name}
+                        showNumber={false}
+                        smsBody={
+                          !a && started
+                            ? dayOver
+                              ? `${smsHead(company, job.title)} ${fmtDate(date)} 근무의 출퇴근 기록이 없어요. 근무하셨다면 이 문자로 알려 주세요.`
+                              : `${smsHead(company, job.title)} 출근 확인 부탁드립니다. 현장에 도착하면 앱에서 '근무 시작'을 눌러 주세요.`
+                            : `${smsHead(company, job.title)} `
+                        }
+                      />
                       {/* 연락이 안 되는 미출근자·현장 사고 때: 근무자가 넣어 둔 비상연락처로 바로 전화 */}
                       {(u?.emergency_phone ?? '').replace(/\D/g, '').length >= 9 && (
                         <a
