@@ -4,6 +4,8 @@ import { useActionState, useEffect, useRef, useState } from 'react'
 import { savePhoto } from '@/app/actions/photo'
 import { toSquareJpeg } from '@/lib/photoClient'
 import Avatar from './Avatar'
+// ✏️ 정기 개선 2026-12-31 14:35 (새로 추가): 고른 사진 밝기 안내 한 줄
+import { PhotoToneHint } from './PhotoToneHint'
 import { ConfirmSubmit, FormMessage } from './ui'
 
 /**
@@ -119,6 +121,8 @@ export default function PhotoUpload({
           {working && ' · 올리는 중…'}
         </p>
       )}
+      {/* ✏️ 정기 개선 2026-12-31 14:35 (새로 추가): 방금 고른 사진이 너무 어둡거나 밝으면 다시 찍기 안내 (올리기는 그대로) */}
+      <PhotoToneHint data={preview} />
       <FormMessage state={err ? { error: err } : state} />
     </div>
   )
@@ -210,6 +214,8 @@ export function PhotoField() {
         </div>
       </div>
       <input type="hidden" name="photo" value={data ?? ''} />
+      {/* ✏️ 정기 개선 2026-12-31 14:35 (새로 추가): 고른 사진이 너무 어둡거나 밝으면 다시 찍기 안내 (가입은 막지 않음) */}
+      {!err && <PhotoToneHint data={data} />}
       {err && <p className="mt-2 text-sm font-medium text-rose-600">{err}</p>}
       {need && !err && (
         <p role="alert" className="mt-2 animate-pop text-sm font-semibold text-rose-600" data-photo-need>

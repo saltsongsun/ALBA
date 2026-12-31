@@ -708,7 +708,9 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
               <p className="line-clamp-2 min-w-0 basis-full sm:flex-1 sm:basis-auto" data-no-account>
                 계좌 미등록 <b>{noAccount.length}명</b> · {noAccount.map((r) => r.user?.name ?? '알 수 없음').join(', ')}
               </p>
+              {/* ✏️ 정기 개선 2026-12-31 14:35: ack 추가 — 누르면 '문자 앱을 열었어요 · 받는 사람 n명' 안내 (예전: ack 없음) */}
               <GroupContact
+                ack
                 copy={false}
                 className="chip-primary"
                 phones={noAccount.map((r) => r.user?.phone)}

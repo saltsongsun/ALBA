@@ -981,7 +981,8 @@ export default async function AppsTab({
         {/* ✏️ 사용자 요청 2026-12-28: 넓은 화면에선 할 일 버튼 오른쪽 끝 (할 일 버튼이 있으면 가는 세로선으로 나눔) · 예전: 감싸는 div 없이 GroupContact만 */}
         {approved.some((a) => (a.user.phone ?? '').replace(/\D/g, '').length >= 9) && (
           <div className={waiting > 0 || canCloseNotify ? 'lg:ml-auto lg:border-l lg:border-line lg:pl-3' : ''} data-apps-contact>
-            <GroupContact phones={approved.map((a) => a.user.phone)} label={`확정 ${approved.length}명에게 문자`} body={`${smsHead(company, job.title)} `} copyClassName="btn-white btn-sm" />
+            {/* ✏️ 정기 개선 2026-12-31 14:35: ack 추가 — 누르면 '문자 앱을 열었어요 · 받는 사람 n명' 안내 (예전: ack 없음) */}
+            <GroupContact ack phones={approved.map((a) => a.user.phone)} label={`확정 ${approved.length}명에게 문자`} body={`${smsHead(company, job.title)} `} copyClassName="btn-white btn-sm" />
           </div>
         )}
         </div>

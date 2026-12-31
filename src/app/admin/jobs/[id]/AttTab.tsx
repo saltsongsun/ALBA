@@ -793,7 +793,9 @@ export default async function AttTab({
             </form>
           )}
           {started && absent.length > 0 && (
+            // ✏️ 정기 개선 2026-12-31 14:35: ack 추가 — 누르면 '문자 앱을 열었어요 · 받는 사람 n명' 안내 (예전: ack 없음)
             <GroupContact
+              ack
               copy={false}
               className={dayOver ? 'chip' : 'chip-primary'}
               phones={absent.map((u) => users.get(u)?.phone)}
@@ -822,7 +824,8 @@ export default async function AttTab({
               </ConfirmSubmit>
             </form>
           )}
-          <GroupContact copy={false} className="chip" phones={roster.map((u) => users.get(u)?.phone)} label={`전체 ${roster.length}명 문자`} body={`${smsHead(company, job.title)} `} />
+          {/* ✏️ 정기 개선 2026-12-31 14:35: ack 추가 — 누르면 '문자 앱을 열었어요 · 받는 사람 n명' 안내 (예전: ack 없음) */}
+          <GroupContact ack copy={false} className="chip" phones={roster.map((u) => users.get(u)?.phone)} label={`전체 ${roster.length}명 문자`} body={`${smsHead(company, job.title)} `} />
           <CopyButton text={roster.map((u) => phoneFmt(users.get(u)?.phone)).filter(Boolean).join(', ')} label="번호 복사" className="chip" />
           {/* 보고용 현황: 숫자만 (이름·번호 없이 바로 보낼 수 있게) */}
           <CopyButton text={statusText} label="현황 복사" className="chip" />
