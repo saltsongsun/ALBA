@@ -1036,6 +1036,26 @@ export default async function MePage(props: PageProps<'/me'>) {
       : null
   // ✏️ 사용자 요청 2027-01-01: 레벨 카드에 성실 점수 (기록 3번 전이면 null → '근무 3번 하면 생겨요') · 못 읽었으면 undefined → 줄 없음
   if (xp) xp.score = myRel ? scoreOf(myRel) : undefined
+  // ✏️ 정기 개선 2027-01-01 01:35 (여러 회사): 회사마다 보는 성실 점수 — 2곳 이상에서 기록이 있을 때만 (내 기록만 · 그 회사 관리자는 그 회사 기록으로 센 점수만 봄)
+  //   이름은 짧게(법인 표시 뺌) · 기록 많은 회사 먼저 · 최대 4곳 (예전: 없음)
+  const coIds = xp && myRel ? Object.keys(myRel.byCompany) : []
+  const coScores =
+    coIds.length >= 2
+      ? await db()
+          .from('companies')
+          .select('id, company_name')
+          .in('id', coIds)
+          .then((r) =>
+            ((r.data ?? []) as { id: string; company_name: string }[])
+              .map((c) => {
+                const rr = myRel!.byCompany[c.id]
+                const sc = scoreOf(rr)
+                return { name: companyParts(c.company_name).core.trim() || c.company_name, full: c.company_name, score: sc?.score ?? null, tone: sc?.tone ?? null, n: rr.days + rr.noShow }
+              })
+              .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'ko')),
+          )
+          .then((l) => (l.length >= 2 ? l : []), () => [])
+      : []
   // 확정 대기 (지원하고 결과를 기다리는 공고). 오늘·다음 근무가 없으면 이 칸이 가장 궁금한 것이라 '오늘의 근무' 위로 올림
   // 곧 시작(하루 안)인데 아직 확정 전이면: 그 줄에서 바로 담당자에게 문의 (확정된 줄 알고 가거나, 안 된 줄 알고 안 가는 일을 막음)
   // 마지막 날 근무 시간까지 끝났는데 확정되지 않은 지원 (오늘 끝난 행사 · 밤을 넘기는 근무는 끝 시각이 다음 날):
@@ -1335,7 +1355,8 @@ export default async function MePage(props: PageProps<'/me'>) {
     <>
       {/* 병아리 레벨 카드는 지금 할 일(시간 변경 답·연장 확인·서명·계좌·사진) 다음에 (재미용이라 할 일을 밀어내지 않게) */}
       {/* ✏️ 사용자 요청 2027-01-01: 성실 점수 '근무 n/3번'을 위해 기록 수도 넘김 (예전: <LevelCard s={xp} />) */}
-      {xp && <LevelCard s={xp} base={myRel ? myRel.days + myRel.noShow : 0} />}
+      {/* ✏️ 정기 개선 2027-01-01 01:35: 회사마다 보는 점수도 넘김 (예전: <LevelCard s={xp} base={…} />) */}
+      {xp && <LevelCard s={xp} base={myRel ? myRel.days + myRel.noShow : 0} cos={coScores} />}
 
       {/* ✏️ 정기 개선 2026-12-14 01:35: 아파서 빠진 날만 있어도 보임 — 예전: weekCount + weekWaitCount > 0 */}
       {weekCount + weekWaitCount + weekRestCount > 0 && (

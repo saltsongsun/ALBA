@@ -698,9 +698,13 @@ export default async function AppsTab({
     level: (a, b) => (levels.get(b.user_id)?.xp ?? -1) - (levels.get(a.user_id)?.xp ?? -1),
     rating: (a, b) => avg(b.user_id) - avg(a.user_id),
     exp: (a, b) => (rel[b.user_id]?.days ?? 0) - (rel[a.user_id]?.days ?? 0),
+    // ✏️ 정기 개선 2027-01-01 01:35: '성실한 순' = 카드 배지의 성실 점수 높은 순 (배지 숫자와 순서가 어긋나지 않게 · 이 회사 기록만)
+    //   점수 없는 사람(기록 3번 전)·전문가는 뒤 · 점수가 같으면 예전 순서(노쇼·귀가 조치·지각 적은 순 → 경험 많은 순)
+    //   예전: reliable: (a, b) => { const bad = …; return bad(a.user_id) - bad(b.user_id) || 경험 차이 },
     reliable: (a, b) => {
+      const sc = (u: string) => levels.get(u)?.score?.score ?? -1
       const bad = (u: string) => (rel[u]?.noShow ?? 0) * 3 + (rel[u]?.dismissed ?? 0) * 3 + (rel[u]?.late ?? 0)
-      return bad(a.user_id) - bad(b.user_id) || (rel[b.user_id]?.days ?? 0) - (rel[a.user_id]?.days ?? 0)
+      return sc(b.user_id) - sc(a.user_id) || bad(a.user_id) - bad(b.user_id) || (rel[b.user_id]?.days ?? 0) - (rel[a.user_id]?.days ?? 0)
     },
     // ✏️ 정기 개선 2026-12-02 08:36: 전문가 의뢰만 — '✓ 분야 맞음' 지원자 먼저 (같으면 지원순 그대로)
     ...(job.audience === 'expert' ? { field: (a: AppRow, b: AppRow) => Number(fieldOk(b)) - Number(fieldOk(a)) } : {}),

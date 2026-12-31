@@ -69,15 +69,22 @@ export async function reliabilityFor(companyId: string, userIds: string[], excep
  * 규칙은 reliabilityFor와 같음: 지각 = 그날 시작보다 5분 넘게 늦은 출근, 노쇼 = 확정된 지난 날(근무 가능일 안)에 그 공고는 출퇴근을 받았는데 내 기록이 없음.
  * 다른 사람 기록은 '그날 그 공고에 출퇴근을 받았나'만 보고 숫자·이름은 쓰지 않음.
  */
-export async function myReliability(userId: string): Promise<Reliability> {
-  const out: Reliability = { days: 0, late: 0, noShow: 0, dismissed: 0 }
+// ✏️ 정기 개선 2027-01-01 01:35 (여러 회사): 회사별로도 셈 — byCompany[회사 id] = 그 회사 관리자가 보는 것과 같은 재료 (그 회사 기록만)
+//   예전: export async function myReliability(userId: string): Promise<Reliability> {
+//         const out: Reliability = { days: 0, late: 0, noShow: 0, dismissed: 0 }
+export type MyReliability = Reliability & { byCompany: Record<string, Reliability> }
+export async function myReliability(userId: string): Promise<MyReliability> {
+  const out: MyReliability = { days: 0, late: 0, noShow: 0, dismissed: 0, byCompany: {} }
+  const co = (id: string | null | undefined) => (id ? (out.byCompany[id] ??= { days: 0, late: 0, noShow: 0, dismissed: 0 }) : null)
   const today = kstDate()
   const [atts, apps] = await Promise.all([
-    allByIds<{ job_id: string; work_date: string; clock_in: string; note: string | null; job: { start_time: string; day_times?: DayTimes | null } | null }>([userId], (ids, a, b) =>
-      db().from('attendance').select('id, job_id, work_date, clock_in, note, job:jobs(start_time, day_times)').in('user_id', ids).order('id').range(a, b),
+    // ✏️ 정기 개선 2027-01-01 01:35: company_id도 읽음 (회사별 점수) — 예전: select('id, job_id, work_date, clock_in, note, job:jobs(start_time, day_times)')
+    allByIds<{ job_id: string; company_id: string | null; work_date: string; clock_in: string; note: string | null; job: { start_time: string; day_times?: DayTimes | null } | null }>([userId], (ids, a, b) =>
+      db().from('attendance').select('id, job_id, company_id, work_date, clock_in, note, job:jobs(start_time, day_times)').in('user_id', ids).order('id').range(a, b),
     ),
-    allByIds<{ job_id: string; available_dates: string[] | null; job: { start_date: string; end_date: string } | null }>([userId], (ids, a, b) =>
-      db().from('applications').select('id, job_id, available_dates, job:jobs(start_date, end_date)').in('user_id', ids).eq('status', 'approved').order('id').range(a, b),
+    // ✏️ 정기 개선 2027-01-01 01:35: company_id도 읽음 — 예전: select('id, job_id, available_dates, job:jobs(start_date, end_date)')
+    allByIds<{ job_id: string; company_id: string | null; available_dates: string[] | null; job: { start_date: string; end_date: string } | null }>([userId], (ids, a, b) =>
+      db().from('applications').select('id, job_id, company_id, available_dates, job:jobs(start_date, end_date)').in('user_id', ids).eq('status', 'approved').order('id').range(a, b),
     ),
   ]).catch(() => [[], []] as [never[], never[]])
   const worked = new Set<string>()
@@ -86,9 +93,18 @@ export async function myReliability(userId: string): Promise<Reliability> {
     const key = `${a.job_id}|${a.work_date}`
     if (worked.has(key)) continue
     worked.add(key)
+    // ✏️ 정기 개선 2027-01-01 01:35: 같은 숫자를 그 회사 칸에도 더함 (예전: out만)
+    const c = co(a.company_id)
     out.days++
-    if (a.note?.startsWith(DISMISS_NOTE)) out.dismissed++
-    if (a.job && (new Date(a.clock_in).getTime() - dayStart(a.job, a.work_date).getTime()) / 60_000 > LATE_MIN) out.late++
+    if (c) c.days++
+    if (a.note?.startsWith(DISMISS_NOTE)) {
+      out.dismissed++
+      if (c) c.dismissed++
+    }
+    if (a.job && (new Date(a.clock_in).getTime() - dayStart(a.job, a.work_date).getTime()) / 60_000 > LATE_MIN) {
+      out.late++
+      if (c) c.late++
+    }
   }
   const pastApps = apps.filter((a) => a.job && a.job.start_date < today)
   const jobIds = [...new Set(pastApps.map((a) => a.job_id))]
@@ -102,7 +118,12 @@ export async function myReliability(userId: string): Promise<Reliability> {
   for (const a of pastApps) {
     for (const d of dateList(a.job!.start_date, a.job!.end_date)) {
       if (d >= today || (a.available_dates && !a.available_dates.includes(d))) continue
-      if (tracked.has(`${a.job_id}|${d}`) && !worked.has(`${a.job_id}|${d}`)) out.noShow++
+      // ✏️ 정기 개선 2027-01-01 01:35: 그 회사 칸에도 (예전: out.noShow++ 만)
+      if (tracked.has(`${a.job_id}|${d}`) && !worked.has(`${a.job_id}|${d}`)) {
+        out.noShow++
+        const c = co(a.company_id)
+        if (c) c.noShow++
+      }
     }
   }
   return out

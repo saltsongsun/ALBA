@@ -1,10 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+// ✏️ 정기 개선 2027-01-01 01:35: useRef 추가 (예전: import { useEffect, useState } from 'react')
+import { useEffect, useRef, useState } from 'react'
 import { XP_RULES, type XpState } from '@/lib/xp'
 // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수 (새로 추가)
-import { SCORE_BADGE, SCORE_BAR, SCORE_MIN, SCORE_RULE, SCORE_TEXT, scoreTip, type WorkScore } from '@/lib/workScore'
+// ✏️ 정기 개선 2027-01-01 01:35: WorkScoreTone 추가 (회사마다 보는 점수 색) — 예전: …, scoreTip, type WorkScore }
+import { SCORE_BADGE, SCORE_BAR, SCORE_MIN, SCORE_RULE, SCORE_TEXT, scoreTip, type WorkScore, type WorkScoreTone } from '@/lib/workScore'
 
 const SEEN = 'xp-level-seen'
 const SCORE_SEEN = 'work-score-seen' // ✏️ 사용자 요청 2027-01-01: 지난번에 본 성실 점수 (이 휴대폰 · 숫자만)
@@ -17,7 +19,10 @@ const SCORE_SEEN = 'work-score-seen' // ✏️ 사용자 요청 2027-01-01: 지�
  */
 // ✏️ 사용자 요청 2027-01-01 "점수도 넣어서 레벨시스템 고도화": 레벨(경험치) 아래에 성실 점수 줄 (100점 만점 · 출근·정시 기록으로) ·
 //   base = 지금까지 근무한 날 + 노쇼한 날 (점수가 생기기 전 'n/3'). 예전: export default function LevelCard({ s }: { s: XpState })
-export default function LevelCard({ s, base = 0 }: { s: XpState; base?: number }) {
+// ✏️ 정기 개선 2027-01-01 01:35 (여러 회사): cos = 회사마다 보는 성실 점수 (2곳 이상일 때만 · 접힌 칸 안 한 줄)
+//   예전: export default function LevelCard({ s, base = 0 }: { s: XpState; base?: number }) {
+export type CoScore = { name: string; full: string; score: number | null; tone: WorkScoreTone | null; n: number }
+export default function LevelCard({ s, base = 0, cos = [] }: { s: XpState; base?: number; cos?: CoScore[] }) {
   const [up, setUp] = useState(false)
   // 병아리를 누르면 톡 뛰고 말풍선 한마디 (이용 기록: 병아리 그림을 여러 번 누름 — 눌러도 반응이 없었음)
   const [say, setSay] = useState<{ n: number; text: string } | null>(null)
@@ -132,6 +137,27 @@ export default function LevelCard({ s, base = 0 }: { s: XpState; base?: number }
           <p data-score-rule>
             <b className="font-semibold text-sub">성실 점수</b> · {SCORE_RULE} · 레벨과 따로 셈
           </p>
+          {/* ✏️ 정기 개선 2027-01-01 01:35 (여러 회사) — 새로 추가: 회사마다 보는 점수 (그 회사 관리자는 그 회사 기록으로 센 점수만 봄)
+              회사 이름은 짧게 · 한 회사는 한 덩어리로 줄바꿈 (점수 없는 회사는 '기록 n/3') */}
+          {cos.length >= 2 && (
+            <p data-score-cos title="회사 관리자는 그 회사에서 일한 기록으로 센 점수만 봐요">
+              <b className="font-semibold text-sub">회사마다 보는 점수</b>
+              {cos.slice(0, 4).map((c) => (
+                <span key={c.full} className="whitespace-nowrap" data-score-co={c.score ?? 'none'} title={c.full}>
+                  {' · '}
+                  {c.name}{' '}
+                  {c.score != null && c.tone ? (
+                    <b className={`font-bold tabular-nums ${SCORE_TEXT[c.tone]}`}>{c.score}점</b>
+                  ) : (
+                    <span className="tabular-nums">
+                      기록 {Math.min(c.n, SCORE_MIN)}/{SCORE_MIN}
+                    </span>
+                  )}
+                </span>
+              ))}
+              {cos.length > 4 && <span className="whitespace-nowrap"> · 외 {cos.length - 4}곳</span>}
+            </p>
+          )}
         </div>
       </details>
       {up && (
@@ -148,15 +174,55 @@ export default function LevelCard({ s, base = 0 }: { s: XpState; base?: number }
 //   지난번에 본 점수와 다르면 '▲2' 톡 (0.25초 · 움직임 줄이기 설정이면 멈춤) · 이 휴대폰에 숫자만 기억
 function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
   const [delta, setDelta] = useState(0)
+  // ✏️ 정기 개선 2027-01-01 01:35 — 새로 추가: 점수가 바뀌었으면 지난번 점수에서 지금 점수까지 숫자·막대가 0.3초 동안 따라감 (움직임 줄이기 설정이면 바로)
+  const [shown, setShown] = useState<number | null>(null)
+  const [moved, setMoved] = useState(false) // 한 번 따라가기 시작하면 처음 차오름(grow)은 다시 안 함
+  const rowRef = useRef<HTMLDivElement>(null) // 점수 줄이 화면에 들어올 때 따라가기 시작 (화면 밖에서 미리 끝나지 않게)
   const score = sc?.score
   useEffect(() => {
     if (score == null) return
+    let raf = 0
+    let io: IntersectionObserver | null = null
     try {
       const prev = localStorage.getItem(SCORE_SEEN)
       const n = prev == null ? NaN : Number(prev)
-      if (Number.isFinite(n) && n !== score) setDelta(score - n)
+      if (Number.isFinite(n) && n !== score) {
+        setDelta(score - n)
+        // ✏️ 정기 개선 2027-01-01 01:35: 숫자 올라가는 효과 (예전: ▲▼만)
+        if (n >= 0 && n <= 100 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const run = () => {
+            const t0 = performance.now()
+            const step = (t: number) => {
+              const k = Math.min(1, (t - t0) / 300)
+              const e = 1 - (1 - k) ** 3
+              setShown(k >= 1 ? null : Math.round(n + (score - n) * e))
+              if (k < 1) raf = requestAnimationFrame(step)
+            }
+            raf = requestAnimationFrame(step)
+          }
+          setShown(n)
+          setMoved(true)
+          const el = rowRef.current
+          if (el && 'IntersectionObserver' in window) {
+            io = new IntersectionObserver(
+              (es) => {
+                if (!es.some((x) => x.isIntersecting)) return
+                io?.disconnect()
+                io = null
+                run()
+              },
+              { threshold: 0.6 },
+            )
+            io.observe(el)
+          } else run()
+        }
+      }
       localStorage.setItem(SCORE_SEEN, String(score))
     } catch {}
+    return () => {
+      cancelAnimationFrame(raf)
+      io?.disconnect()
+    }
   }, [score])
   if (!sc)
     return (
@@ -171,11 +237,13 @@ function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
   const tip = scoreTip(sc)
   const total = sc.worked + sc.noShow
   return (
-    <div className="border-t border-line px-4 py-2.5" data-work-score={sc.score} data-tone={sc.tone}>
+    // ✏️ 정기 개선 2027-01-01 01:35: ref 추가 (화면에 들어올 때 숫자 따라가기) — 예전: ref 없음
+    <div ref={rowRef} className="border-t border-line px-4 py-2.5" data-work-score={sc.score} data-tone={sc.tone}>
       <p className="flex items-center gap-2 text-xs">
         <span className="shrink-0 font-semibold text-mute">성실 점수</span>
         <b className={`shrink-0 text-lg font-extrabold leading-none tabular-nums ${SCORE_TEXT[sc.tone]}`} data-work-score-num>
-          {sc.score}
+          {/* ✏️ 정기 개선 2027-01-01 01:35: 따라가는 동안은 그 숫자 (예전: {sc.score}) */}
+          {shown ?? sc.score}
           <span className="ml-px text-[11px] font-bold">점</span>
         </b>
         {delta !== 0 && (
@@ -190,7 +258,12 @@ function ScoreRow({ sc, base }: { sc: WorkScore | null; base: number }) {
         )}
         {/* 100점 막대 (0.25초 동안 차오름 · 움직임 줄이기 설정이면 바로) */}
         <span className="h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-bg" role="meter" aria-valuenow={sc.score} aria-valuemin={0} aria-valuemax={100} aria-label="성실 점수">
-          <span className={`block h-full origin-left animate-[grow_0.25s_ease-out_both] rounded-full ${SCORE_BAR[sc.tone]}`} style={{ width: `${Math.max(sc.score, 3)}%` }} />
+          {/* ✏️ 정기 개선 2027-01-01 01:35: 따라가는 동안은 지난 점수 자리에서 지금 자리로 (처음 차오름 대신) — 예전: 늘 animate-[grow…] · width = 지금 점수 */}
+          <span
+            className={`block h-full origin-left rounded-full ${moved ? '' : 'animate-[grow_0.25s_ease-out_both]'} ${SCORE_BAR[sc.tone]}`}
+            style={{ width: `${Math.max(shown ?? sc.score, 3)}%` }}
+            data-work-score-bar
+          />
         </span>
         <span className={`badge shrink-0 ${SCORE_BADGE[sc.tone]}`} data-work-score-grade>
           {sc.grade}
