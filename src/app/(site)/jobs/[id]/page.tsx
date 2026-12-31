@@ -1130,15 +1130,10 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
           targetId="apply"
           title={job.title}
           // 이미 근무를 시작했으면 '근무 전에'가 아니라 지금 상태 그대로
-          note={
-            liveAtt
-              ? overMin >= 0
-                ? '근무 시간이 끝났어요 · 서명이 아직 남았어요'
-                : '지금 근무 중이에요 · 서명이 아직 남았어요'
-              : worked
-                ? '근무했어요 · 서명이 아직 남았어요'
-                : '확정됐어요 · 근무 전에 서명해 주세요'
-          }
+          // ✏️ 정기 개선 2026-12-31 20:35: ' · 서명이 아직 남았어요'는 noteMore로 따로 (아래 굵은 줄 '서류 n건 서명이 남았어요'와 같은 말이라 화면에서는 숨김 · 읽어 주기에는 그대로 · 이어 붙인 글은 예전과 같음)
+          //   예전: note={liveAtt ? (overMin >= 0 ? '근무 시간이 끝났어요 · 서명이 아직 남았어요' : '지금 근무 중이에요 · 서명이 아직 남았어요') : worked ? '근무했어요 · 서명이 아직 남았어요' : '확정됐어요 · 근무 전에 서명해 주세요'}
+          note={liveAtt ? (overMin >= 0 ? '근무 시간이 끝났어요' : '지금 근무 중이에요') : worked ? '근무했어요' : '확정됐어요 · 근무 전에 서명해 주세요'}
+          noteMore={liveAtt || worked ? ' · 서명이 아직 남았어요' : undefined}
           summary={`서류 ${pendingIds.length}건 서명이 남았어요`}
           href={`/docs/${pendingIds[0]}`}
           hrefLabel="서명하기"
@@ -1561,6 +1556,19 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                 </form>
               )}
             </div>
+            {/* ✏️ 정기 개선 2026-12-31 20:35 새 줄: 미선발 · 확정 없이 끝난 지원이면 같은 회사에 지금 모집 중인 다른 공고로 한 줄 더 ('이 회사 다른 공고 n개 보기 →')
+                아르바이트 공고만 · 위 회사 줄 '다른 공고 n개'와 같은 수 (이 공고 빼고 · 모집 중 · 안 끝난 공고) · 0개면 안 보임 · 그 회사 공고 모음(/?co=)으로
+                나타날 때 0.25초 살짝 올라옴 (움직임 줄이기면 없음) · 위 '모집 중인 다른 알바 보기' 버튼은 그대로
+                예전: 위 버튼 하나만 */}
+            {(app.status === 'rejected' || lapsed) && !expert && coInfo.open > 0 && (
+              <Link
+                href={`/?co=${job.company_id}`}
+                className="tap block animate-rise py-1 text-center text-sm font-semibold text-brand-600 [animation-duration:250ms] motion-reduce:animate-none"
+                data-next-co={lapsed ? 'lapsed' : 'rejected'}
+              >
+                이 회사 다른 공고 {coInfo.open}개 보기 →
+              </Link>
+            )}
             {/* 여러 날 행사: 근무 가능한 날 바꾸기 (확정 뒤에는 빼기만, 담당자에게 알림) */}
             {(app.status === 'applied' || app.status === 'approved') && dates.length > 1 && !ended && !lapsed && (
               <details

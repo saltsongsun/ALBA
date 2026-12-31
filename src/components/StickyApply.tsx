@@ -19,6 +19,7 @@ export default function StickyApply({
   cta = '지원하기',
   hrefLabel = '1분 가입하고 지원',
   live,
+  noteMore, // ✏️ 정기 개선 2026-12-31 20:35: 새로 추가
 }: {
   targetId: string
   title: string
@@ -35,6 +36,9 @@ export default function StickyApply({
   hrefLabel?: string
   /** 오늘 근무가 곧 시작(soon · 주황 점)하거나 이미 시작(started · 초록 점이 숨쉬듯)했을 때 안내 앞 표시 */
   live?: 'soon' | 'started'
+  /** ✏️ 정기 개선 2026-12-31 20:35 새로 추가: 안내 뒤에 붙는 말 중 아래 굵은 줄과 같은 뜻인 부분 (예: ' · 서명이 아직 남았어요')
+   *  화면에는 안 보이고 읽어 주기(스크린 리더)에만 남김 — 360px에서 '…남았…'으로 잘리던 것 · 같은 말 두 번 없애기 (글자 자체는 그대로 이어 붙음) */
+  noteMore?: string
 }) {
   const [mounted, setMounted] = useState(false)
   const [targetVisible, setTargetVisible] = useState(false)
@@ -79,7 +83,11 @@ export default function StickyApply({
                 </span>
               )}
               {/* ✏️ 정기 개선 2026-12-06 20:35: data-lg-wrap — 글자 크게 보기에서 '지원 전에 얼굴 사진 1장이 …'처럼 잘리지 않고 두 줄까지 */}
-              <span className="min-w-0 truncate" data-lg-wrap>{note}</span>
+              <span className="min-w-0 truncate" data-lg-wrap>
+                {note}
+                {/* ✏️ 정기 개선 2026-12-31 20:35: 뒤쪽 같은 말은 화면에서만 숨김 (예전: {note} 한 덩어리로 다 보이다가 좁은 화면에서 잘림) */}
+                {noteMore && <span className="sr-only" data-sticky-note-more>{noteMore}</span>}
+              </span>
             </p>
           ) : (
             <p className="truncate text-xs text-mute">{title}</p>
