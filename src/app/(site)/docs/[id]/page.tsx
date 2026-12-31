@@ -7,7 +7,8 @@ import { PrintButton } from '@/components/ui'
 import { JumpToSign, ReadProgress, SignForm } from '@/components/worker'
 import { getJob, getSettings } from '@/lib/data'
 import { db } from '@/lib/db'
-import { buildDocVars, docKeyFacts, docMissingTerms, renderTemplate, type DocKeyFact, type DocPerson } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: docMissingTerms 추가 · 예전: buildDocVars, docKeyFacts, renderTemplate, type DocKeyFact, type DocPerson
+import { buildDocVars, docKeyFacts, docMissingTerms, docUsesAddress, renderTemplate, type DocKeyFact, type DocPerson } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 17:35: docMissingTerms 추가 · 예전: buildDocVars, docKeyFacts, renderTemplate, type DocKeyFact, type DocPerson
+// ✏️ 정기 개선 2026-12-31 16:35: 위 줄에 docUsesAddress 추가 (예전: docMissingTerms 다음에 renderTemplate)
 import { phoneFmt } from '@/lib/format'
 import { dateList, fmtDate, kstDate, kstDateTime } from '@/lib/time'
 import { parseChanges, signalOf } from '@/lib/signals'
@@ -94,6 +95,9 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
   let myDays: string | null = null
   // ✏️ 정기 개선 2026-12-09 17:35: 근로·용역계약서에 꼭 들어갈 내용(휴게·지급일 …)이 서식에도 본문 글에도 없으면 서명 전에 알려 줌 (본인 서류 · 서명 전만) — 새로 추가
   let missingTerms: string[] = []
+  // ✏️ 정기 개선 2026-12-31 16:35: 서식에 {{주소}} 칸이 있는데 내 주소가 비었는지 · 내 정보에서 채우고 돌아왔는지 (본인 서류 · 서명 전만) — 새로 추가
+  let addrBlank = false
+  let addrJustIn = false
   // 공고는 서명 전 서식 채우기와 근무자 화면 위 '어느 회사 · 어느 공고 서류인지' 줄에 씀 (관리자가 서명된 서류를 볼 때는 안 읽음)
   const jobP = doc.status !== 'signed' || doc.user_id === user.id ? getJob(doc.job_id) : Promise.resolve(null)
   if (doc.status !== 'signed') {
@@ -111,6 +115,11 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
       if (doc.user_id === user.id) {
         facts = docKeyFacts((tpl as DocTemplate).body, vars)
         missingTerms = docMissingTerms((tpl as DocTemplate).kind, (tpl as DocTemplate).body, body) // ✏️ 정기 개선 2026-12-09 17:35: 새로 추가
+        // ✏️ 정기 개선 2026-12-31 16:35: 새로 추가 — 서명할 때 다시 채우므로(signDoc) 주소를 넣고 오면 본문에도 바로 들어감
+        if (docUsesAddress((tpl as DocTemplate).body)) {
+          addrBlank = !worker.address?.trim()
+          addrJustIn = !addrBlank && sp.addr === '1'
+        }
         // 여러 날 공고에서 일부 날만 골랐으면 그날들 (모든 날이면 표시 없음)
         const all = dateList(job.start_date, job.end_date)
         const picked = (myDates ?? []).filter((d) => all.includes(d)).sort()
@@ -328,6 +337,31 @@ export default async function DocPage(props: PageProps<'/docs/[id]'>) {
             </span>
           </span>
         </Link>
+      )}
+      {/* ✏️ 정기 개선 2026-12-31 16:35: 서식에 근무자 주소 칸이 있는데 내 주소가 비어 있으면 서명 전에 한 줄 → 내 정보 주소 칸으로 (서명은 막지 않음) — 새로 추가
+          채우고 저장하면 내 정보 화면 위 '✓ 주소 등록 끝 · 서류로 →'로 돌아옴 · 돌아오면 '✓ 내 주소가 계약서에 들어갔어요' (톡 0.25초 · 움직임 줄이기면 없음) */}
+      {doc.status === 'pending' && mine && addrBlank && (
+        <Link
+          href={`/me/profile?doc=${doc.id}#address`}
+          className="no-print flex animate-pop items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200/70 transition [animation-duration:250ms] active:scale-[0.98] motion-reduce:animate-none motion-reduce:transition-none"
+          data-doc-addr-blank
+        >
+          <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-amber-100 text-xs font-black text-amber-700">
+            !
+          </span>
+          <span className="min-w-0 flex-1">
+            <b className="block truncate">계약서의 내 주소 칸이 비어 있어요</b>
+            <span className="block text-xs font-bold text-amber-700">채우고 돌아오기 ›</span>
+          </span>
+        </Link>
+      )}
+      {doc.status === 'pending' && mine && addrJustIn && (
+        <p className="no-print flex items-center gap-1.5 text-sm font-semibold text-emerald-700" data-doc-addr-in>
+          <span aria-hidden className="grid size-5 shrink-0 animate-pop place-items-center rounded-full bg-emerald-100 text-xs [animation-duration:250ms] motion-reduce:animate-none">
+            ✓
+          </span>
+          내 주소가 계약서에 들어갔어요
+        </p>
       )}
       {doc.status === 'void' && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">무효 처리된 서류예요.</p>}
       {/* 근무자 화면: 복사·저장 막기 + 열람 일시·열람자 워터마크 */}

@@ -205,11 +205,22 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
           () => null,
         )
       : null
+  // ✏️ 정기 개선 2026-12-31 16:35: 서류 화면의 '계약서의 내 주소 칸이 비어 있어요'로 왔으면(?doc=서류) 그 서류 — 내 서명 전 서류만 (남의 서류·서명한 서류 번호면 없음) — 새로 추가
+  const docId = await props.searchParams.then((sp) => (typeof sp.doc === 'string' && isUuid(sp.doc) ? sp.doc : null))
+  const fromDoc =
+    docId && !vendor
+      ? await Promise.resolve(db().from('signed_docs').select('id, title').eq('id', docId).eq('user_id', user.id).eq('status', 'pending').maybeSingle()).then(
+          (r) => (r.data as { id: string; title: string } | null) ?? null,
+          () => null,
+        )
+      : null
   return (
     <div className="space-y-4">
       <OpenOnHash />
       {/* ✏️ 정기 개선 2026-12-07 11:35: 공고에서 계좌 등록하러 왔고 계좌가 저장됐으면 → 화면 위에 '✓ 급여 계좌 등록 끝 · 공고로 →' (새로 추가) */}
       {fromJob && me.bank_account_enc && <ProfileReturn jobId={fromJob.id} title={fromJob.title} label={checks.find((c) => c.key === 'account')?.label ?? '계좌'} />}
+      {/* ✏️ 정기 개선 2026-12-31 16:35: 서류에서 주소 채우러 왔고 주소가 저장됐으면 → '✓ 주소 등록 끝 · 서류로 →' (새로 추가 · 돌아가면 서류에 '✓ 내 주소가 계약서에 들어갔어요') */}
+      {fromDoc && me.address?.trim() && <ProfileReturn jobId="" title={fromDoc.title} label="주소" href={`/docs/${fromDoc.id}?addr=1`} go="서류로 →" />}
       <Link href={vendor ? '/pro' : '/me'} className="tap text-sm font-semibold text-sub" transitionTypes={['nav-back']}>
         {/* 아래 탭 이름과 같게 (전문가는 '내 일') */}
         {vendor ? '← 홈' : type === 'expert' ? '← 내 일' : '← 내 근무'}

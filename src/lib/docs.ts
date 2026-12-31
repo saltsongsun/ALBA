@@ -242,3 +242,11 @@ export function docMissingTerms(kind: DocKind, templateBody: string, renderedBod
     .missing.filter((n) => TERM_SEEN[n.key] && !TERM_SEEN[n.key].test(renderedBody))
     .map((n) => n.label)
 }
+
+/**
+ * ✏️ 정기 개선 2026-12-31 16:35: 새로 추가 — 서식에 {{주소}} 칸이 있는데 근무자 주소가 비어 있는지 (서명 전 '내 주소 칸이 비어 있어요' 한 줄용)
+ * 근무자가 내 정보에서 직접 고칠 수 있는 칸만 봄 (생년월일·연락처는 가입할 때 들어가 있음)
+ */
+export function docUsesAddress(templateBody: string): boolean {
+  return /\{\{\s*주소\s*\}\}/.test(templateBody)
+}

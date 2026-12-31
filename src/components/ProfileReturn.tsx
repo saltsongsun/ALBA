@@ -12,7 +12,9 @@ const noSubscribe = () => () => {}
  * 누르면 그 공고로 (?acct=1 → 공고 화면의 계좌 안내 자리에 '✓ 등록됨' 한 줄). × 로 닫을 수 있음.
  * 화면 전환 효과(transform) 안에서는 fixed가 그 상자 기준이 되므로 body에 붙임
  */
-export default function ProfileReturn({ jobId, title, label }: { jobId: string; title: string; label: string }) {
+// ✏️ 정기 개선 2026-12-31 16:35: href·go 추가 (서류 화면에서 주소 채우러 온 경우 '서류로 →' · 안 주면 예전과 같게 공고로)
+// (예전: export default function ProfileReturn({ jobId, title, label }: { jobId: string; title: string; label: string }) {)
+export default function ProfileReturn({ jobId, title, label, href, go }: { jobId: string; title: string; label: string; href?: string; go?: string }) {
   const client = useSyncExternalStore(noSubscribe, () => true, () => false)
   const [closed, setClosed] = useState(false)
   if (!client || closed) return null
@@ -23,7 +25,8 @@ export default function ProfileReturn({ jobId, title, label }: { jobId: string; 
         className="pointer-events-auto mx-auto flex max-w-md animate-slide-down items-center gap-1 rounded-2xl bg-emerald-600 py-1 pr-1 pl-3 text-white shadow-lg shadow-emerald-600/25 [animation-duration:250ms] motion-reduce:animate-none"
         data-profile-return="done"
       >
-        <Link href={`/jobs/${jobId}?acct=1`} className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 transition active:scale-[0.98]" data-profile-return-go>
+        {/* ✏️ 정기 개선 2026-12-31 16:35: href가 있으면 그곳으로 (예전: 늘 `/jobs/${jobId}?acct=1`) */}
+        <Link href={href ?? `/jobs/${jobId}?acct=1`} className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 transition active:scale-[0.98]" data-profile-return-go>
           <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-white/20 text-sm font-bold">
             ✓
           </span>
@@ -31,7 +34,8 @@ export default function ProfileReturn({ jobId, title, label }: { jobId: string; 
             <b className="block truncate text-sm">{label} 등록 끝</b>
             <span className="block truncate text-xs text-white/85">{title}</span>
           </span>
-          <span className="shrink-0 text-sm font-bold whitespace-nowrap">공고로 →</span>
+          {/* ✏️ 정기 개선 2026-12-31 16:35: go 글자가 있으면 그것 (예전: 늘 '공고로 →') */}
+          <span className="shrink-0 text-sm font-bold whitespace-nowrap">{go ?? '공고로 →'}</span>
         </Link>
         <button type="button" onClick={() => setClosed(true)} aria-label="닫기" className="grid size-9 shrink-0 place-items-center rounded-xl text-lg text-white/80 transition active:scale-90" data-profile-return-close>
           ×

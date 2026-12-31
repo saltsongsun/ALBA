@@ -881,7 +881,12 @@ export default async function AttTab({
           className={`card scroll-mt-24 p-0 ${bulk?.length ? 'animate-[flash-ring_0.3s_ease-out_1]' : ''}`}
           data-bulk-adjust
         >
-          <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 font-bold">
+          {/* ✏️ 정기 개선 2026-12-31 16:35: 아래 '근무 시간 한 번에 고치기'(여러 날)와 헷갈리지 않게 오른쪽 끝에 작은 '이날' 표 (::after · 제목 글자는 그대로)
+              (예전 className: "flex cursor-pointer items-center gap-2 px-4 py-3 font-bold") */}
+          <summary
+            data-sub="이날"
+            className="flex cursor-pointer items-center gap-2 px-4 py-3 font-bold after:ml-auto after:shrink-0 after:rounded-full after:bg-bg after:px-2 after:py-0.5 after:text-[11px] after:font-semibold after:text-sub after:content-[attr(data-sub)]"
+          >
             {/* 위 '근무시간 변경'(시계)과 구분: 기록 고치기는 연필 — 정기 개선 2026-11-22 20:35 */}
             <Icon name="pen" className="text-brand-600" /> 여러 명 시간 한 번에 고치기
           </summary>
