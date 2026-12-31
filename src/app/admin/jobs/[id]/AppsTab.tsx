@@ -893,6 +893,14 @@ export default async function AppsTab({
         <p className="text-sm text-sub">
           확정 <b className="text-ink">{approved.length}</b>
           {tbd ? '명 · 인원 미정' : ` / 모집 ${job.headcount}명`} · 대기 {waiting}명{heldN > 0 && ` · 보류 ${heldN}명`}
+          {/* 끝난 행사에 대기자가 남았으면: 확정 대신 미선발로 정리할 때 (대시보드의 '끝난 행사'와 같은 표시) */}
+          {/* ✏️ 정기 개선 2026-12-31 18:35: 아래(확정 전체 일정 뒤)에서 여기로 옮김 — 첫 줄 '대기 n명' 옆에 붙게 · 글자·색·data 그대로 · 톡 튀어나옴 0.25s (움직임 줄이기면 멈춤)
+              예전 className: "badge ml-1.5 bg-bg text-mute" */}
+          {jobEnded && waiting > 0 && (
+            <span className="badge ml-1.5 animate-pop bg-bg text-mute [animation-duration:250ms] motion-reduce:animate-none" data-apps-ended>
+              끝난 행사
+            </span>
+          )}
           {/* 남은 날 모두 확정이 꽉 참: 더 뽑을 필요 없음을 한눈에 */}
           {fullNow && (
             <span className="badge ml-1.5 animate-pop bg-emerald-50 text-emerald-700" data-apps-full>
@@ -906,12 +914,7 @@ export default async function AppsTab({
               확정 전체 일정 약 <LiveNumber value={planTotal} className="font-bold text-emerald-700" />원
             </span>
           )}
-          {/* 끝난 행사에 대기자가 남았으면: 확정 대신 미선발로 정리할 때 (대시보드의 '끝난 행사'와 같은 표시) */}
-          {jobEnded && waiting > 0 && (
-            <span className="badge ml-1.5 bg-bg text-mute" data-apps-ended>
-              끝난 행사
-            </span>
-          )}
+          {/* ✏️ 정기 개선 2026-12-31 18:35: '끝난 행사' 표를 위(대기 n명 바로 뒤)로 옮김 — 휴대폰에서 '확정 전체 일정' 줄 아래 혼자 떨어져 있던 것 (예전: 이 자리) */}
         </p>
         {/* ✏️ 정기 개선 2026-12-23 11:35 (새로 추가 · 예전: 없음): 이 역할에서 다른 역할로 옮긴 사람 (지금 그 역할에 대기·확정으로 있는 사람만 · 이름 → 그 공고의 그 사람 카드) */}
         <RoleMoveOut rows={moves.out} />

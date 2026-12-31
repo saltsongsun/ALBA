@@ -665,7 +665,10 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
               </span>
               <span className="mt-0.5 block text-xs break-keep text-pretty text-orange-800/90" data-pay-late-top={late[0].min}>
                 {nameOf(late[0].a.user_id)} · {md(late[0].a.work_date)} 시작 {late[0].start}보다 <b className="tabular-nums">{minutesText(late[0].min)}</b> 늦게({late[0].at})
-                {late.length > 1 && ` (외 ${late.length - 1}건)`} · <span className="whitespace-nowrap">시작 뒤만 들어가요</span>
+                {/* ✏️ 정기 개선 2026-12-31 18:35: '·'를 앞 글자에 붙임(줄 바뀜 없는 빈칸) — 360px에서 둘째 줄이 '· 시작 뒤만…'처럼 점으로 시작하지 않게 · 글자 그대로
+                    예전: {late.length > 1 && ` (외 ${late.length - 1}건)`} · <span className="whitespace-nowrap">시작 뒤만 들어가요</span> */}
+                {late.length > 1 && ` (외 ${late.length - 1}건)`}
+                {'\u00a0·'} <span className="whitespace-nowrap">시작 뒤만 들어가요</span>
               </span>
               <span className="mt-1.5 flex h-1.5 justify-end overflow-hidden rounded-full bg-orange-100" aria-hidden data-pay-late-bar={late[0].pct}>
                 <span className="block h-full origin-right animate-[grow_0.25s_ease-out_both] rounded-full bg-orange-400 motion-reduce:animate-none" style={{ width: `${late[0].pct}%` }} />
@@ -691,12 +694,14 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
               <span className="mt-0.5 block text-xs break-keep text-pretty text-amber-800/90" data-pay-holiday-top={holiWon}>
                 {nameOf(holi[0].a.user_id)} · {md(holi[0].a.work_date)} {holi[0].name}
                 {holi.length > 1 && ` (외 ${holi.length - 1}건)`}
+                {/* ✏️ 정기 개선 2026-12-31 18:35: '·'를 앞 글자에 붙임(줄 바뀜 없는 빈칸) — 줄 앞머리가 '·'로 시작하지 않게 · 글자 그대로
+                    예전: {' '}· <b …>≈ …</b> … {' '}· <span …>앱이 휴일 가산을 더하지 않아요</span> */}
                 {holiWon > 0 && (
                   <>
-                    {' '}· <b className="tabular-nums whitespace-nowrap">≈ {won(holiWon)}</b>
+                    {'\u00a0·'} <b className="tabular-nums whitespace-nowrap">≈ {won(holiWon)}</b>
                   </>
-                )}{' '}
-                · <span className="whitespace-nowrap">앱이 휴일 가산을 더하지 않아요</span>
+                )}
+                {'\u00a0·'} <span className="whitespace-nowrap">앱이 휴일 가산을 더하지 않아요</span>
               </span>
             </Link>
           )}

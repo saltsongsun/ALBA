@@ -319,13 +319,14 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
     user
       ? db()
           .from('signed_docs')
-          .select('id, created_at, status')
+          // ✏️ 정기 개선 2026-12-31 18:35: signed_at 더 읽음 — '서류' 줄에 '✓ 서명 끝 · M/D' (내 서류 · 이 공고만 · 예전: 'id, created_at, status')
+          .select('id, created_at, status, signed_at')
           .eq('job_id', job.id)
           .eq('user_id', user.id)
           .in('status', ['pending', 'signed'])
           .limit(40)
-          .then((r) => ((r.data ?? []) as { id: string; created_at: string; status: string }[]).sort((a, b) => a.created_at.localeCompare(b.created_at)))
-      : ([] as { id: string; created_at: string; status: string }[]),
+          .then((r) => ((r.data ?? []) as { id: string; created_at: string; status: string; signed_at?: string | null }[]).sort((a, b) => a.created_at.localeCompare(b.created_at)))
+      : ([] as { id: string; created_at: string; status: string; signed_at?: string | null }[]),
     // 공고를 낸 회사 (여러 회사가 함께 씀)
     getSettings(job.company_id),
     // 얼굴 사진 (없으면 지원 전에 올리게) · 급여 계좌가 있는지 (지원·확정 뒤 등록 안내)
@@ -425,6 +426,11 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
   const approved = counts[job.id] ?? 0
   const pendingIds = myDocs.filter((d) => d.status === 'pending').map((d) => d.id)
   const unsignedHere = pendingIds.length > 0
+  // ✏️ 정기 개선 2026-12-31 18:35 (새로 추가): 이 공고의 내 서류 상태 — '서류' 줄 아래 작은 글씨를 서명 전/서명 끝으로 (내 서류만 · 없으면 예전 '모집 마감 후 앱에서 전자서명' 그대로)
+  const signedMine = myDocs.filter((d) => d.status === 'signed')
+  // 가장 최근에 서명한 서류 (서명 시각 순 · 없으면 만든 순)
+  const lastSigned = signedMine.reduce<(typeof signedMine)[number] | undefined>((b, d) => (!b || (d.signed_at ?? d.created_at) >= (b.signed_at ?? b.created_at) ? d : b), undefined)
+  const lastSignedMd = lastSigned?.signed_at ? kstDate(lastSigned.signed_at).slice(5).split('-').map(Number).join('/') : ''
   // 확정됐지만 서명 서류가 아직 안 옴: 모집이 끝나면(마감·근무 전날) 보내 줌 (사용자 요청 2026-11-24 "모집완료 후 작성으로")
   // 서류가 아직 안 옴: 모집이 끝나면(마감·근무 전날 저녁) 보내 줌 · 보낼 때가 지났는데 아직 없으면(저녁 작업이 늦음) '곧 보내 드려요'
   // (예전처럼 '✓ 서명'으로 보이지 않게 · 근무 시작을 누르면 그때라도 서류를 만들고 먼저 서명하게 함)
@@ -1042,12 +1048,31 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
                   [
                     job.contract_method === 'paper' && [contractNameOf(job.audience), '현장에서 종이로 작성'],
                     job.contract_method === 'external' && [contractNameOf(job.audience), '모두싸인 등 전자계약'],
-                    docs.length > 0 && [docs.map((d) => d.title).join(', '), '모집 마감 후 앱에서 전자서명'],
-                  ].filter(Boolean) as [string, string][]
-                ).map(([name, how]) => (
+                    // ✏️ 정기 개선 2026-12-31 18:35: 셋째 칸 'app' 표시 더함 — 앱 서명 줄만 아래 글씨를 내 서명 상태로 바꾸려고 (예전: [이름, 받는 방법] 두 칸)
+                    docs.length > 0 && [docs.map((d) => d.title).join(', '), '모집 마감 후 앱에서 전자서명', 'app'],
+                  ].filter(Boolean) as [string, string, string?][]
+                ).map(([name, how, kind]) => (
                   <span key={name} className="block">
                     {name}
-                    <span className="block text-xs text-sub">{how}</span>
+                    {/* ✏️ 정기 개선 2026-12-31 18:35: 내 서류가 이미 왔으면 받는 방법 대신 내 상태 한 줄 (서명 전 → 서명하기 / 다 서명 → ✓ 서명 끝 · 날짜 · 보기)
+                        서류가 아직 안 왔거나 로그인 전·다른 사람은 예전 글씨 그대로 · ✓ 톡 튀어나옴 0.25s · 움직임 줄이기면 멈춤
+                        예전: <span className="block text-xs text-sub">{how}</span> 만 */}
+                    {kind === 'app' && user && pendingIds.length > 0 ? (
+                      <Link href={`/docs/${pendingIds[0]}`} className="tap mt-0.5 flex w-fit items-center gap-1.5 text-xs font-semibold whitespace-nowrap text-amber-700" data-my-doc-state="pending">
+                        <span className="size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
+                        {signedMine.length > 0 ? `서명 ${signedMine.length}/${myDocs.length}건 · 이어서 서명 ›` : '아직 서명 전 · 서명하기 ›'}
+                      </Link>
+                    ) : kind === 'app' && user && lastSigned ? (
+                      <Link href={`/docs/${lastSigned.id}`} className="tap mt-0.5 flex w-fit items-center gap-1 text-xs font-semibold whitespace-nowrap text-emerald-700" data-my-doc-state="signed">
+                        <span className="inline-block animate-pop [animation-duration:250ms] motion-reduce:animate-none" aria-hidden>
+                          ✓
+                        </span>
+                        서명 끝{signedMine.length > 1 ? ` ${signedMine.length}건` : ''}
+                        {lastSignedMd && ` · ${lastSignedMd}`} · 보기 ›
+                      </Link>
+                    ) : (
+                      <span className="block text-xs text-sub">{how}</span>
+                    )}
                   </span>
                 ))}
               </span>
