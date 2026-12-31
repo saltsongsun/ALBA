@@ -40,6 +40,7 @@ import { isTraitKey, TRAITS, traitKeysOf, type TraitKey } from '@/lib/traits' //
 import { otWaitCount } from '@/lib/otWait' // ✏️ 정기 개선 2026-12-14 22:35: 담당자가 인정한 연장 근무 '확인' 기다림 수 (새로 추가)
 import { isSibling, roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 카드 '같은 행사 다른 역할'
 import { roleOfferWaitCount } from '@/lib/roleOfferWait' // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 아직 답 안 한 역할 제안 수 (인사 줄)
+import ChipRowMore from '@/components/ChipRowMore' // ✏️ 정기 개선 2026-12-31 23:35: 날짜 거르기 칩 줄 '+n ›' (새로 추가)
 
 /** 홈 공고 목록: 한 번에 보이는 공고 수 · '더 보기' 한 번에 늘어나는 수 · 최대 */
 const MORE_STEP = 50
@@ -933,7 +934,9 @@ export default async function HomePage(props: PageProps<'/'>) {
         모집 중인 알바 {live.length > 0 && <span className="text-brand-600">{live.length}{hasMore && '+'}</span>}
       </h2>
       {jobs.length > 0 && (
-        <div className="fade-x -mt-1 mb-3 flex gap-1.5 overflow-x-auto pb-1" data-chip-row>
+        // ✏️ 정기 개선 2026-12-31 23:35: 줄을 ChipRowMore로 감쌈 — 360px에서 오른쪽 밖에 가려진 칩 수를 끝에 '+n ›'로 알려 주고 누르면 옆으로 밀림 (출퇴근 탭 할 일 줄과 같은 부품)
+        //   줄 모양·칩·순서·data-chip-row 그대로 · 다 들어가면 아무것도 안 보임 (예전: <div className="fade-x -mt-1 mb-3 flex gap-1.5 overflow-x-auto pb-1" data-chip-row>)
+        <ChipRowMore className="fade-x -mt-1 mb-3 flex gap-1.5 overflow-x-auto pb-1" rowData="data-chip-row">
           {/* 오른쪽 끝에 켜진 거르기가 줄 밖에 숨어 있으면 보이게 (링크로 켠 채 들어오거나 새로 고쳤을 때) */}
           {lastOn && <KeepChipInView on={lastOn} />}
           {(
@@ -1001,7 +1004,7 @@ export default async function HomePage(props: PageProps<'/'>) {
               {known ? '✓ ' : '🏢 '}일했던 회사
             </Link>
           )}
-        </div>
+        </ChipRowMore>
       )}
       {/* ✏️ 정기 개선 2026-12-20 21:35 — 새로 추가: 지역 칩 줄 (📍 서울 5 · 경기 3 …) — 공고 주소의 시·도로 거르기
           지역이 2곳 이상일 때만 · 다른 거르기는 그대로 두고 셈 · 고른 칩을 다시 누르면 풀림 · 고른 칩만 톡 0.25초 (움직임 줄이기면 끔)

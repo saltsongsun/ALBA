@@ -10,6 +10,7 @@ import { requireAdmin } from '@/lib/session'
 import { isOpsOwner } from '@/lib/owner'
 import AdminNav from './AdminNav'
 import { CompanySwitcher } from '@/components/company'
+import PrevCompany from '@/components/PrevCompany' // ✏️ 정기 개선 2026-12-31 23:35: 방금 본 회사로 한 번에 (새로 추가)
 import Logo from '@/components/Logo'
 import AdminTabBar from './AdminTabBar'
 import { APP_NAME } from '@/lib/brand'
@@ -58,12 +59,17 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               </span>
             </TopLink>
             {admin.companies.length > 1 ? (
+              // ✏️ 정기 개선 2026-12-31 23:35: <>…</>로 묶고 뒤에 PrevCompany 더함 (예전: CompanySwitcher 하나만 · CompanySwitcher는 그대로)
+              <>
               <CompanySwitcher companies={admin.companies} current={admin.companyId} unread={Object.fromEntries(others.map((o) => [o.id, o.n]))} waiting={Object.fromEntries(others.map((o) => [o.id, o.waiting]))}
                 lapsed={Object.fromEntries(others.map((o) => [o.id, o.lapsed]))}
                 unsigned={Object.fromEntries(others.map((o) => [o.id, o.unsigned]))}
                 join={Object.fromEntries(others.map((o) => [o.id, o.join]))}
                 events={Object.fromEntries(others.filter((o) => o.today || o.tomorrow).map((o) => [o.id, o.today ? `오늘 행사 ${o.today}` : `내일 행사 ${o.tomorrow}`]))}
               />
+              {/* ✏️ 정기 개선 2026-12-31 23:35 (새로 추가): 회사 고르기 옆 '방금 본 회사로 한 번에' 단추 — 회사를 바꾼 뒤에만 보임 (내 회사 목록 안에서만 · 서버가 다시 확인) */}
+              <PrevCompany companies={admin.companies} current={admin.companyId} />
+              </>
             ) : (
               <p className="min-w-0 truncate text-[15px] font-bold">
                 <Icon name="building" className="text-mute" /> {admin.companyName}

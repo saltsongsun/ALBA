@@ -6,7 +6,8 @@
 // · 나타날 때 0.2초 톡 · 누르면 살짝 작아짐 (0.15초) · 움직임 줄이기면 둘 다 없음
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-export default function ChipRowMore({ className, children }: { className: string; children: ReactNode }) {
+// ✏️ 정기 개선 2026-12-31 23:35: rowData — 줄에 붙어 있던 data- 표시(예: data-chip-row)를 그대로 두려고 (예전: className·children만 받음 · 안 주면 예전과 같음)
+export default function ChipRowMore({ className, children, rowData }: { className: string; children: ReactNode; rowData?: `data-${string}` }) {
   const row = useRef<HTMLDivElement>(null)
   // 오른쪽 끝에서 절반 넘게 가려진 버튼 수 (0이면 단추 없음)
   const [hidden, setHidden] = useState(0)
@@ -45,7 +46,7 @@ export default function ChipRowMore({ className, children }: { className: string
 
   return (
     <div className="relative" data-chip-row-more-wrap>
-      <div ref={row} className={className}>
+      <div ref={row} className={className} {...(rowData ? { [rowData]: '' } : {})}>
         {children}
       </div>
       {hidden > 0 && (
