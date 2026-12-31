@@ -141,7 +141,8 @@ async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
   const applied = new Set(apps.map((a) => a.user_id))
   const ids = [...new Set(rows.map((r) => r.user_id))].filter((u) => !applied.has(u)).slice(0, 200)
   if (!ids.length) return []
-  const [users, rel, ratings] = await Promise.all([
+  // ✏️ 정기 개선 2027-01-01 04:35: 이 공고를 이미 앱으로 알린 사람(📣 새 모집 · 이 회사 · 이 공고) 함께 받음 — 예전: const [users, rel, ratings] = await Promise.all([
+  const [users, rel, ratings, invites] = await Promise.all([
     // 사람이 많아도 빠지지 않게 100명씩 나눠 물음
     byIds<{ id: string; name: string; phone: string; active: boolean; role: string; member_type: string | null } & LevelUser>(ids, (part) =>
       db()
@@ -154,8 +155,34 @@ async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
     allByIds<{ user_id: string; score: number }>(ids, (part, a, b) =>
       db().from('worker_ratings').select('id, user_id, score').eq('company_id', job.company_id).in('user_id', part).order('id').range(a, b),
     ),
+    // ✏️ 정기 개선 2027-01-01 04:35 — 새로 추가: 이 공고 모집 알림을 받은 사람 (이 회사·이 공고·관리자가 보낸 '📣 새 모집'만 · 못 읽으면 없는 셈)
+    byIds<{ thread_user_id: string; created_at: string; body: string | null }>(ids, (part) =>
+      db()
+        .from('messages')
+        .select('thread_user_id, created_at, body')
+        .eq('company_id', job.company_id)
+        .eq('job_id', job.id)
+        .eq('from_admin', true)
+        .in('thread_user_id', part),
+    ).then(
+      (r) => (r.error ? [] : r.data),
+      () => [],
+    ),
   ])
   const scores = scoresByUser(ratings)
+  // ✏️ 정기 개선 2027-01-01 04:35 — 새로 추가: 사람마다 마지막으로 알린 때 → '오늘' / 'M/D' (360px 한 줄에 들어가게 짧게)
+  const invitedAt = new Map<string, string>()
+  for (const m of invites) {
+    if (!(m.body ?? '').startsWith('📣 새 모집')) continue
+    const was = invitedAt.get(m.thread_user_id)
+    if (!was || m.created_at > was) invitedAt.set(m.thread_user_id, m.created_at)
+  }
+  const today = kstDate()
+  const invitedLabel = (at: string | undefined) => {
+    if (!at) return null
+    const d = kstDate(at)
+    return d === today ? '오늘' : `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+  }
   const active = users.filter((u) => u.active && u.role === 'worker')
   // 병아리 레벨: 명단·지원자 카드와 같게 이 회사 기록만 (전문가는 없음)
   const levels = await companyLevels(
@@ -175,6 +202,7 @@ async function pastWorkers(job: Job, apps: AppRow[]): Promise<PastWorker[]> {
         avg: s?.length ? s.reduce((a, b) => a + b, 0) / s.length : null,
         // ✏️ 사용자 요청 2027-01-01 (점수 넣어 레벨 고도화): 성실 점수도 함께 (예전: lv: x ? { level: x.level, stage: { name: x.stage.name } } : null)
         lv: x ? { level: x.level, stage: { name: x.stage.name }, score: x.score } : null,
+        invited: invitedLabel(invitedAt.get(u.id)), // ✏️ 정기 개선 2027-01-01 04:35 (새로 추가): 이 공고를 이미 알린 때
       }
     })
     .sort((a, b) => a.noShow + a.dismissed - (b.noShow + b.dismissed) || (b.avg ?? 0) - (a.avg ?? 0) || b.days - a.days)

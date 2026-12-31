@@ -185,7 +185,10 @@ export async function announceToJob(jobId: string, _: FormState, form: FormData)
 }
 
 /** 예전에 일한 근무자들에게 새 공고 모집을 앱으로 알림 (각자 문의함에 공고 링크와 함께, 이미 지원한 사람은 뺌) */
-export async function inviteToJob(jobId: string, _: FormState, form: FormData): Promise<FormState> {
+// ✏️ 정기 개선 2027-01-01 04:35 — 새로 추가: 실제로 보낸 사람(sent)도 돌려줌 → 화면에서 그 줄만 '✓ 방금 알림' (보내는 규칙은 그대로)
+export type InviteState = { error?: string; ok?: string; sent?: string[] } | null
+// ✏️ 정기 개선 2027-01-01 04:35: 상태 모양만 InviteState로 — 예전: export async function inviteToJob(jobId: string, _: FormState, form: FormData): Promise<FormState> {
+export async function inviteToJob(jobId: string, _: InviteState, form: FormData): Promise<InviteState> {
   const admin = await requireAdmin()
   const job = await companyJob(admin, jobId)
   if (!job) return { error: '공고를 찾을 수 없습니다.' }
@@ -210,5 +213,6 @@ export async function inviteToJob(jobId: string, _: FormState, form: FormData): 
   await audit(admin.id, 'job.invite', null, `${jobId} ${to.length}명`, admin.companyId)
   after(() => sendPush(to, { title: '📣 새 모집', body: `${job.title} · ${scheduleSummary(job)}`, url: `/jobs/${job.id}`, tag: `invite-${job.id}` }, { optional: true }))
   revalidatePath('/admin/chat')
-  return { ok: `${to.length}명에게 앱으로 알렸어요${applied.size ? ` (이미 지원한 ${applied.size}명 제외)` : ''}` }
+  // ✏️ 정기 개선 2027-01-01 04:35: sent 추가 — 예전: return { ok: `${to.length}명에게 앱으로 알렸어요…` }
+  return { ok: `${to.length}명에게 앱으로 알렸어요${applied.size ? ` (이미 지원한 ${applied.size}명 제외)` : ''}`, sent: to }
 }
