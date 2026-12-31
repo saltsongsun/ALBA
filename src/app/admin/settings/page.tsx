@@ -17,6 +17,7 @@ import MyCompanies, { needOf, type CoState } from './MyCompanies' // ✏️ 정�
 import WorkerView, { type CoView } from './WorkerView' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가 (근무자에게 이렇게 보여요)
 import { payDays, replyMinutes } from '@/lib/data' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가
 import { addrLacksNumber } from '@/lib/addrNum' // ✏️ 정기 개선 2026-12-30 13:35: 새로 추가 (번지 없는 주소 칩)
+import { holidayWork } from '@/lib/data' // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가 ('5인 이상' 체크 아래 가까운 공휴일 근무)
 
 export const metadata: Metadata = { title: '회사 설정' }
 
@@ -102,6 +103,8 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
   const mine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
   // ✏️ 정기 개선 2026-12-11 18:35: 지난 30일 일한 사람 수 (아래 Promise.all과 함께 읽음 · 새로 추가)
   const staffP = staffLast30(admin.companyId)
+  // ✏️ 정기 개선 2026-12-31 13:35 (새로 추가): 앞으로 14일 안 공휴일에 이 회사 확정자가 근무하는지 ('5인 이상' 체크 아래 한 줄 · 이 회사만 · 못 읽으면 줄 없음)
+  const holP = holidayWork(admin.companyId, kstDate()).catch(() => null)
   // ✏️ 정기 개선 2026-12-13 10:35: 내 회사 한눈에 — 지금 회사가 내 소속(대표·관리자)이고 다른 소속 회사가 있을 때만 (최고 관리자로 들러 본 회사에서는 안 보임 · 새로 추가)
   const hereRole = admin.companies.find((c) => c.id === admin.companyId)?.role
   const cosP = hereRole && hereRole !== 'super' && mine.length ? myCompanyStates(mine.slice(0, 9)) : Promise.resolve(null)
@@ -166,6 +169,7 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
   const myRole = admin.companies.find((c) => c.id === admin.companyId)?.role
   const fillMe = (!s.contact_name?.trim() || !s.contact_phone) && myRole && myRole !== 'super' && admin.phone ? { name: admin.name, phone: admin.phone } : undefined
   const staff = await staffP // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
+  const hol = await holP // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가
   const [viewReply, viewPay, viewOthers] = await viewP // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가
   // ✏️ 정기 개선 2026-12-13 10:35: 지금 회사(저장된 값) 맨 위 + 다른 회사는 확인할 게 많은 순 (새로 추가)
   const otherStates = await cosP
@@ -215,6 +219,7 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
         others={others}
         me={fillMe /* ✏️ 정기 개선 2026-12-03 10:36 */}
         staff={staff /* ✏️ 정기 개선 2026-12-11 18:35: 새로 추가 */}
+        hol={hol /* ✏️ 정기 개선 2026-12-31 13:35: 새로 추가 */}
       />
       {/* 대금 시트(거래장부) 연동: 장부 회사 관리자에게만 한 줄 → 연동 화면 */}
       {ledger && <LedgerLink status={ledger} />}

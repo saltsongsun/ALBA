@@ -1002,6 +1002,37 @@ export async function holidaySoon(companyId: string, today: string): Promise<{ n
 }
 
 /**
+ * ✏️ 정기 개선 2026-12-31 13:35 (새로 추가): 회사 설정 '5인 이상' 체크 아래 — 이 회사의 가장 가까운 공휴일 근무 (앞으로 14일)
+ * - 위 holidaySoon과 같은 셈(이 회사 공고만 · 모집 중·마감 · 확정자 중 그날을 고른 사람)이지만 5인 이상이 아니어도 셈
+ *   (체크를 켜고 끄면 가산이 붙는지가 바뀌는 걸 바로 보여 주려고 · 가산 말은 관리자 설정 화면에만)
+ * - 가장 이른 공휴일 하루만: 그날 근무하는 확정자 수 · 그날 공고가 하나면 그 공고 id (출석 체크 탭 '🎌' 줄로)
+ * - 회사는 companyId 하나만 (읽은 뒤 company_id 한 번 더 확인) · 못 읽으면 null · 급여 계산·DB는 그대로
+ */
+export async function holidayWork(companyId: string, today: string, days = 14): Promise<{ n: number; date: string; name: string; job: string | null } | null> {
+  const until = kstDate(new Date(Date.now() + (days - 1) * 86_400_000))
+  const r = await db()
+    .from('jobs')
+    .select('id, status, start_date, end_date, company_id, applications(status, available_dates)')
+    .eq('company_id', companyId)
+    .in('status', ['open', 'closed'])
+    .gte('end_date', today)
+    .lte('start_date', until)
+    .limit(300)
+  if (r.error) return null
+  const hits = ((r.data ?? []) as unknown as (Pick<Job, 'id' | 'status' | 'start_date' | 'end_date'> & { company_id: string; applications?: { status: string; available_dates?: string[] | null }[] | null })[]).flatMap((j) => {
+    if (j.company_id !== companyId || (j.status !== 'open' && j.status !== 'closed') || j.end_date < today) return []
+    const h = firstHoliday(j.start_date > today ? j.start_date : today, j.end_date < until ? j.end_date : until)
+    if (!h) return []
+    const n = (j.applications ?? []).filter((a) => a.status === 'approved' && (!a.available_dates?.length || a.available_dates.includes(h.date))).length
+    return n ? [{ ...h, n, id: j.id }] : []
+  })
+  if (!hits.length) return null
+  const date = hits.reduce((m, h) => (h.date < m ? h.date : m), hits[0].date)
+  const same = hits.filter((h) => h.date === date)
+  return { n: same.reduce((t, h) => t + h.n, 0), date, name: same[0].name, job: same.length === 1 ? same[0].id : null }
+}
+
+/**
  * 여러 회사를 맡은 관리자: 지금 보는 회사 말고 다른 회사에 쌓인 일 — 새 문의(n) + 확정을 기다리는 지원자(waiting)
  * + 오늘 진행하는 행사(today) · 내일 시작하는 행사(tomorrow) + 끝난 행사인데 결과를 못 들은 대기 지원자(lapsed).
  * 회사는 이 관리자가 속한 곳(companies)만 봄 · 12곳까지 · 아무것도 없으면 뺌 (대시보드 안내·회사 고르기 표시)

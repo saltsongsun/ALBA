@@ -66,6 +66,7 @@ import { ApplyRoleExtras, RolePicker } from '@/components/RolePicker' // ✏️ 
 import { workerInCompany } from '@/lib/company'
 import { dayStart, hasDayTimes, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 목록 (새 부품)
+import HolidayMark from '@/components/HolidayMark' // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가 (일정 줄 '🎌 신정' 칩)
 
 async function load(id: string) {
   return isUuid(id) ? getJob(id) : null
@@ -842,6 +843,8 @@ export default async function JobPage(props: PageProps<'/jobs/[id]'>) {
         <dl className="mt-3 divide-y divide-line">
           <Row k="일정" mark={marks['일정']}>
             {fmtDateRange(job.start_date, job.end_date)}
+            {/* ✏️ 정기 개선 2026-12-31 13:35 (새로 추가): 남은 근무 기간에 공휴일이 있으면 날짜 옆 '🎌 신정' 작은 빨간 칩 (이름만 · 줄 글자는 그대로) */}
+            <HolidayMark from={job.start_date} to={job.end_date} className="ml-1.5" />
             {'\n'}
             {scheduleText(job)}
             {/* ✏️ 정기 개선 2026-12-09 21:35: 하루 시간 띠 (위 DayBar) */}

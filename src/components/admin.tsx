@@ -2,6 +2,7 @@
 
 import UnsavedBar from '@/components/UnsavedBar'
 import FivePlusHint from '@/components/FivePlusHint' // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
+import HolidayWorkLine from '@/components/HolidayWorkLine' // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가 ('5인 이상' 체크 아래 가까운 공휴일 근무)
 import type { StaffDay } from '@/lib/fivePlus' // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
 import Link from 'next/link'
 import { useActionState, useEffect, useMemo, useOptimistic, useRef, useState } from 'react'
@@ -663,6 +664,7 @@ export function SettingsForm({
   others = [],
   me,
   staff, // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
+  hol, // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가
 }: {
   s: Settings
   firstJob?: boolean
@@ -676,6 +678,8 @@ export function SettingsForm({
   me?: { name: string; phone: string }
   /** ✏️ 정기 개선 2026-12-11 18:35: 지난 30일 날짜마다 이 회사에서 일한 사람 수 (5인 이상 체크 아래 참고 막대 · 기록 없으면 null) — 새로 추가 */
   staff?: StaffDay[] | null
+  /** ✏️ 정기 개선 2026-12-31 13:35: 앞으로 14일 안 가장 가까운 공휴일에 이 회사 확정자가 근무하면 그날·이름·인원 (없으면 null) — 새로 추가 */
+  hol?: { n: number; date: string; name: string; job: string | null } | null
 }) {
   const [state, action] = useActionState(saveSettings, null)
   const nextCard = (firstJob || !!backJob) && !!state?.ok
@@ -763,6 +767,9 @@ export function SettingsForm({
           </span>
         </label>
         {/* ✏️ 정기 개선 2026-12-11 18:35: 지난 30일 실제 기록 막대 + 5명 이상인 날이 절반을 넘는데 꺼져 있으면 '체크하기' (새로 추가 · 저장은 그대로 '설정 저장') */}
+        {/* ✏️ 정기 개선 2026-12-31 13:35 (새로 추가): 앞으로 14일 안 공휴일에 이 회사 확정자가 근무하면 체크 바로 아래 한 줄
+            '🎌 1/1(금) 신정 · 근무 확정 n명' + 켜짐 '휴일 가산 50%는 근무 뒤 직접 넣어요' / 꺼짐 '5인 이상이면 휴일 가산 50%가 붙어요' (체크를 누르면 바로 바뀜) */}
+        {hol && <HolidayWorkLine formId="settings-form" hol={hol} savedOn={s.workplace_5plus} />}
         {staff && <FivePlusHint formId="settings-form" days={staff} initialOn={s.workplace_5plus} />}
       </section>
       {/* 새 회사는 '저장했습니다' 대신 저장 버튼 아래에 다음 할 일 카드 하나로 (같은 말을 두 번 하지 않게) */}

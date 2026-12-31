@@ -11,6 +11,7 @@ import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22
 import { CompanyLabel } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-09 02:35: 회사 줄 첫 글자 + 부르는 이름 (예전: 없음)
 import { DayTimesMark } from './DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): '날짜마다 시간 다름' 칩 (새 부품)
 import { roleOf } from '@/lib/roles' // ✏️ 정기 개선 2026-12-22 19:35 (새로 추가): 한 행사 역할 공고의 '역할' 칩
+import HolidayMark from './HolidayMark' // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가 (날짜 옆 '🎌 신정' 칩)
 
 export function wageBadge(job: Job): string {
   return job.pay_type === 'daily' ? `일급 ${won(job.daily_wage)}` : `시급 ${won(job.hourly_wage)}`
@@ -228,7 +229,9 @@ export default function JobCard({
         </p>
       )}
       <p className="mt-1 text-sm text-sub">
-        {fmtDateRange(job.start_date, job.end_date)} {scheduleText(job)}
+        {fmtDateRange(job.start_date, job.end_date)}
+        {/* ✏️ 정기 개선 2026-12-31 13:35 (새로 추가): 남은 근무 기간에 공휴일이 있으면 날짜 바로 옆 '🎌 신정' 작은 빨간 칩 (이름만 · 줄 글자는 그대로 · 예전: 날짜 뒤 바로 시간) */}
+        <HolidayMark from={job.start_date} to={job.end_date} className="mx-1" /> {scheduleText(job)}
         {/* ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 시간이 다르면 작은 칩 (새로 추가) */}
         <DayTimesMark job={job} className="ml-1" />
         {job.location_name && <span className="text-mute"> · {job.location_name}</span>}
