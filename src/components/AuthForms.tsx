@@ -28,6 +28,7 @@ import { onAccountPaste } from './accountPaste'
 import { phoneFmt } from '@/lib/format'
 import { fromIntl } from './phoneTyping' // ✏️ 정기 개선 2026-12-30 08:35: +82 번호를 010-…으로 (새로 추가)
 import FormDraft from './FormDraft' // ✏️ 정기 개선 2026-12-25 06:35: 가입 중 적던 내용 이어 쓰기 (새로 추가)
+import EnterNext from './EnterNext' // ✏️ 정기 개선 2026-12-31 10:35: 키보드 '다음'(Enter)으로 다음 칸 (새로 추가)
 import type { MemberType } from '@/lib/types'
 
 const digitsOnly = (e: React.FormEvent<HTMLInputElement>) => {
@@ -756,6 +757,8 @@ export function SignupForm({ next, type }: { next: string; type: MemberType }) {
     <form action={action} onReset={keepInputs} onSubmit={needPhotoFirst} className="space-y-5">
       <Honeypot />
       <SignupProgress required={vendor ? VENDOR_REQUIRED : PERSON_REQUIRED} />
+      {/* ✏️ 정기 개선 2026-12-31 10:35: 휴대폰 키보드 '다음'(Enter)으로 다음 칸 — 예전: Enter = 바로 보내기(빈 칸 경고) · 마지막 칸은 그대로 보내기 (새로 추가) */}
+      <EnterNext />
       {/* ✏️ 정기 개선 2026-12-25 06:35: 은행 앱 등에 다녀와 화면이 새로 떠도 적던 칸을 이어 쓰기 — 이름·휴대폰·주소·은행·예금주·업체 칸만 (주민번호·비밀번호·계좌번호·사진·동의는 안 남김) · 새로 추가 */}
       <FormDraft storeKey="signup-draft" fields={SIGNUP_DRAFT_FIELDS} />
       <input type="hidden" name="next" value={next} />
@@ -1085,6 +1088,8 @@ export function CompanySignupForm({ signedIn, own = [] }: { signedIn: boolean; o
     {own.length > 0 && <OwnSwitchForm />}
     <form action={action} onReset={keepInputs} className="space-y-5">
       <Honeypot />
+      {/* ✏️ 정기 개선 2026-12-31 10:35: 키보드 '다음'(Enter)으로 다음 칸 — 예전: Enter = 바로 보내기 · 마지막 칸은 그대로 보내기 (새로 추가) */}
+      <EnterNext />
       {/* ✏️ 정기 개선 2026-12-25 06:35: 사업자등록증을 보러 다른 앱에 다녀와도 적던 칸 이어 쓰기 (비밀번호는 안 남김 · 새로 추가) */}
       <FormDraft storeKey="company-draft" fields={COMPANY_DRAFT_FIELDS} />
       <section className="card space-y-4">

@@ -38,6 +38,7 @@ import { isPaidAck, PAID_ACK } from '@/lib/signals' // ✏️ 정기 개선 2026
 import { newAccountDate } from '@/lib/newAccount'
 // ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행이 엇갈려 보이는 사람 '⚠ 은행 확인' 칩
 import BankCheck from '@/components/BankCheck'
+import { holidayExtra, holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 10:35: 공휴일 근무 · 가산 안 넣음 (새로 추가)
 import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35: 큰 금액이 칸에서 잘리지 않게 글자 크기 맞춤
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 (새로 추가)
 import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 08:35: 일찍 끝난 근무에서 먼저 귀가·귀가 조치 기록은 빼려고 (새로 추가)
@@ -47,7 +48,8 @@ import SitTile, { SIT_RANK, SIT_WRAP, type SitTone } from '@/components/SitTile'
 // ✏️ 정기 개선 2026-12-04 22:36: peekUser 추가 (문의함 '계좌 변경'에서 들어오면 그 사람 '새 계좌' 칩을 저절로 한 번 · 예전: filesLeft 까지)
 // ✏️ 정기 개선 2026-12-28 02:35: unpay 추가 (출석 체크 탭 '🔒 지급 완료 · 정산 탭 ›'에서 온 사람 · 그 사람 '지급완료' 버튼으로 데려가고, 미지급으로 바꾸면 '기록 고치러 가기' · 예전: peekUser 까지)
 // ✏️ 정기 개선 2026-12-28 03:35: pay 추가 (문의 대화 '지급 전 n일 · 정산 ›'에서 온 사람 · 그 사람 '미지급' 버튼으로 데려가고, 지급 완료로 바꾸면 '대화로 돌아가기' · 예전: unpay 까지)
-export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser, unpay, pay }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string; unpay?: { uid: string; date?: string }; pay?: string }) {
+// ✏️ 정기 개선 2026-12-31 10:35: fivePlus(회사 '5인 이상' 체크) 받음 — 공휴일 근무 확인 줄에만 씀 (예전: pay?: string 까지)
+export default async function PayTab({ job, atts, users, origin, company = '', filesOpen = true, filesLeft = 0, peekUser, unpay, pay, fivePlus = false }: { job: Job; atts: Attendance[]; users: Map<string, WorkerLite>; origin: string; company?: string; filesOpen?: boolean; filesLeft?: number; peekUser?: string; unpay?: { uid: string; date?: string }; pay?: string; fivePlus?: boolean }) {
   const userIds = [...new Set(atts.map((a) => a.user_id))]
   // 아래 조회들은 서로 기다릴 필요가 없어서 한 번에 출발 (예전: 외주 비용 → 업체 이름 → 주휴 → 계좌 요청 → 정산일 안내를 차례로)
   const noAccountIds = userIds.filter((uid) => !users.get(uid)?.bank_account_enc)
@@ -316,6 +318,19 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
     .filter((x) => x.min > 60)
     .sort((x, y) => y.min - x.min)
   const lateHref = late[0] ? `/admin/jobs/${job.id}?tab=att&date=${late[0].a.work_date}&fix=${late[0].a.user_id}&from=pay#att-${late[0].a.user_id}` : null
+  // ✏️ 정기 개선 2026-12-31 10:35: 공휴일에 일했는데 추가지급이 비어 있는 근무 (새로 추가 · 알리기만 · 급여 계산 규칙·금액은 그대로)
+  //   앱은 공휴일 휴일 가산을 자동으로 더하지 않음 → 5인 이상 회사만 지급 전에 한 번 보게 (출퇴근 탭 '추가지급에 넣기'로 바로)
+  //   대상: 회사 '5인 이상' 체크 · 근무 시작·종료 둘 다 있음 · 지급 전 · 정해진 날 공휴일 · 추가지급 0 · 계산된 근무 시간 있음 · 날짜 순
+  //   어림 금액: 시급 공고만 (출퇴근 탭 HolidayFill과 같은 holidayExtra) · 일급 등은 금액 없이
+  const holi = fivePlus
+    ? atts
+        .filter((a) => a.clock_in && a.clock_out && !a.paid && a.work_date && holidayName(a.work_date) && !((a.extra_pay ?? 0) > 0))
+        .map((a) => ({ a, name: holidayName(a.work_date)!, min: calcDay(job, a).paidMin }))
+        .filter((x) => x.min > 0)
+        .sort((x, y) => x.a.work_date.localeCompare(y.a.work_date) || nameOf(x.a.user_id).localeCompare(nameOf(y.a.user_id)))
+    : []
+  const holiWon = job.pay_type === 'hourly' && holi[0] ? holidayExtra(holi[0].min, job.hourly_wage, job.premium_enabled) : 0
+  const holiHref = holi[0] ? `/admin/jobs/${job.id}?tab=att&date=${holi[0].a.work_date}&fix=${holi[0].a.user_id}&from=pay#att-${holi[0].a.user_id}` : null
 
   // 한눈에: 지급할 사람 중 몇 명에게 보냈는지 · 남은 금액 (계산은 위 정산과 같은 값 — 규칙은 그대로)
   const payable = rows.filter((r) => r.done > 0)
@@ -341,6 +356,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
       short.length > 0 && shortHref ? { t: `일찍 끝난 근무 ${short.length}건`, n: short.length, tone: 'amber' } : null,
       capped.length > 0 && cappedHref ? { t: `기록보다 짧게 계산된 근무 ${capped.length}건`, n: capped.length, tone: 'calm' } : null,
       late.length > 0 && lateHref ? { t: `늦게 시작한 근무 ${late.length}건`, n: late.length, tone: 'amber' } : null,
+      // ✏️ 정기 개선 2026-12-31 10:35: 공휴일 근무 · 가산 안 넣음 (새로 추가)
+      holi.length > 0 && holiHref ? { t: `공휴일 근무 ${holi.length}건`, n: holi.length, tone: 'amber' } : null,
     ] as ({ t: string; n: number; tone: SitTone } | null)[]
   )
     .filter((x): x is { t: string; n: number; tone: SitTone } => !!x)
@@ -652,6 +669,34 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
               </span>
               <span className="mt-1.5 flex h-1.5 justify-end overflow-hidden rounded-full bg-orange-100" aria-hidden data-pay-late-bar={late[0].pct}>
                 <span className="block h-full origin-right animate-[grow_0.25s_ease-out_both] rounded-full bg-orange-400 motion-reduce:animate-none" style={{ width: `${late[0].pct}%` }} />
+              </span>
+            </Link>
+          )}
+          {/* ✏️ 정기 개선 2026-12-31 10:35: 공휴일에 일했는데 추가지급이 비어 있는 근무 → 그 사람 기록 칸으로 바로 (새로 추가 · 위 상자들과 같은 두 줄 모양 · 주황)
+              5인 이상 회사만 · 윗줄: 몇 건 + 확인 · 아랫줄: 첫 사람 · 날짜 공휴일 이름 (외 n건) · ≈ 가산 어림(시급 공고만) · 앱이 더하지 않아요
+              기록 칸의 '≈ n원 · 추가지급에 넣기'(출퇴근 탭)로 이어짐 · 0.25s 떠오름 · 움직임 줄이기면 멈춤 · 급여 계산 규칙은 그대로 */}
+          {holi.length > 0 && holiHref && (
+            <Link
+              href={holiHref}
+              className="block animate-rise rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-900 transition [animation-delay:200ms] [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+              data-pay-holiday={holi.length}
+            >
+              <span className="flex items-center gap-2">
+                <span aria-hidden className="shrink-0 leading-none">🎌</span>
+                <b className="min-w-0 flex-1 truncate">공휴일 근무 {holi.length}건 · 가산 안 넣음</b>
+                <span className="shrink-0 font-bold whitespace-nowrap" data-pay-holiday-go>
+                  확인 ›
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs break-keep text-pretty text-amber-800/90" data-pay-holiday-top={holiWon}>
+                {nameOf(holi[0].a.user_id)} · {md(holi[0].a.work_date)} {holi[0].name}
+                {holi.length > 1 && ` (외 ${holi.length - 1}건)`}
+                {holiWon > 0 && (
+                  <>
+                    {' '}· <b className="tabular-nums whitespace-nowrap">≈ {won(holiWon)}</b>
+                  </>
+                )}{' '}
+                · <span className="whitespace-nowrap">앱이 휴일 가산을 더하지 않아요</span>
               </span>
             </Link>
           )}
