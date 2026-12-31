@@ -81,6 +81,7 @@ import { cantHref } from '@/lib/cantLink' // ✏️ 정기 개선 2026-12-12 08:
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import { DayTimesMark, DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 칩·목록 (새 부품)
 import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정기 개선 2026-12-27 12:35: 내 근무일 그날 시간 (예정 근무 카드 칩·첫날 줄 · 새로 추가)
+import { holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 11:35: 주간 칸 빨간 날 (새로 추가)
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -1363,6 +1364,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               const wait = weekWait[i]
               const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
               const label = ['일', '월', '화', '수', '목', '금', '토'][dow]
+              // ✏️ 정기 개선 2026-12-31 11:35 — 새로 추가: 공휴일(신정·설·추석·대체공휴일 등)이면 빨간 날 — 빈 칸은 일요일처럼 빨간 글자, 근무·대기·쉼 칸은 왼쪽 위 작은 빨간 점
+              const hol = holidayName(d)
               // ✏️ 정기 개선 2026-12-07 20:35: 확정된 근무끼리 시간이 겹치는 날은 주황 칸 → 누르면 위 '확정된 근무 시간이 겹쳐요' 칸으로 (예전: 근무 있는 날은 모두 파랑)
               const clash = w.length > 0 && clashDays.has(d)
               // ✏️ 정기 개선 2026-12-14 01:35 — 새로 추가: 아파서·다쳐서·사정으로 빠진 날 (그날 근무·대기 없음) → 하늘색 칸 + 점 자리에 '쉼'
@@ -1378,7 +1381,7 @@ export default async function MePage(props: PageProps<'/me'>) {
                 ? 'bg-brand-600 text-white shadow-sm shadow-brand-600/30 active:scale-95'
                 : wait.length
                   ? 'border border-dashed border-brand-400 bg-brand-50/60 text-brand-700 active:scale-95'
-                  : `bg-white ring-1 ring-line ${i === 0 ? 'ring-2 ring-brand-300' : ''} ${dow === 0 ? 'text-rose-500' : dow === 6 ? 'text-brand-500' : 'text-sub'}`
+                  : `bg-white ring-1 ring-line ${i === 0 ? 'ring-2 ring-brand-300' : ''} ${dow === 0 || hol ? 'text-rose-500' : dow === 6 ? 'text-brand-500' : 'text-sub'}` // ✏️ 정기 개선 2026-12-31 11:35: '|| hol' 더함 (예전: dow === 0 ? 'text-rose-500' …)
               const inner = (
                 <>
                   <span className="text-[11px] leading-none font-semibold opacity-80">{i === 0 ? '오늘' : label}</span>
@@ -1420,7 +1423,18 @@ export default async function MePage(props: PageProps<'/me'>) {
                   className="relative transition-opacity duration-200 motion-reduce:transition-none data-[week-dim]:opacity-30"
                   data-week-day={d}
                   data-week-cos={[...new Set(w.map((a) => a.job.company_id))].join(' ') || undefined}
+                  title={hol ?? undefined} // ✏️ 정기 개선 2026-12-31 11:35: 새로 추가 (공휴일 이름)
+                  data-week-holiday={hol ?? undefined} // ✏️ 정기 개선 2026-12-31 11:35: 새로 추가
                 >
+                  {/* ✏️ 정기 개선 2026-12-31 11:35 — 새로 추가: 색이 칠해진 칸(근무·대기·쉼)은 글자색으로 빨간 날을 못 보여 줘서 왼쪽 위에 작은 빨간 점 (칸이 톡 한 뒤 0.25초 톡 · 움직임 줄이기면 없음 · 칸 크기 그대로) */}
+                  {hol && (w.length > 0 || wait.length > 0 || !!rest) && (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute -top-0.5 -left-0.5 z-[1] size-2.5 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full bg-rose-500 ring-2 ring-white motion-reduce:animate-none"
+                      style={{ animationDelay: `${i * 30 + 180}ms` }}
+                      data-week-holiday-dot
+                    />
+                  )}
                   {/* ✏️ 정기 개선 2026-12-30 23:35 — 새로 추가: 이번 주 안에서 달이 바뀌는 날(1일) 칸 위에 작은 '1월' (칸 크기 그대로 · 0.25초 톡 · 움직임 줄이기면 없음) */}
                   {i > 0 && d.endsWith('-01') && (
                     <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-1.5 z-[1] flex justify-center">
@@ -1476,6 +1490,21 @@ export default async function MePage(props: PageProps<'/me'>) {
               )
             })}
           </ol>
+          {/* ✏️ 정기 개선 2026-12-31 11:35 — 새로 추가: 이번 주에 공휴일이 있으면 아래 한 줄 '● 빨간 날 1/1 신정' (날짜·이름만 · 여러 날이면 이어서 줄바꿈 · 0.25초 톡 · 움직임 줄이기면 없음) */}
+          {week.some((d) => holidayName(d)) && (
+            <p className="mt-1.5 flex animate-[pop_0.25s_var(--ease-spring)_both] flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-mute [animation-delay:250ms] motion-reduce:animate-none" data-week-holidays>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-rose-600">
+                <span aria-hidden className="inline-block size-2 rounded-full bg-rose-500" /> 빨간 날
+              </span>
+              {week
+                .filter((d) => holidayName(d))
+                .map((d) => (
+                  <span key={d} className="whitespace-nowrap tabular-nums" data-week-holiday-name={d}>
+                    {Number(d.slice(5, 7))}/{Number(d.slice(8))} {holidayName(d)}
+                  </span>
+                ))}
+            </p>
+          )}
           {weekWaitCount > 0 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-mute" data-week-legend>
               <span aria-hidden className="inline-block h-3 w-4 rounded border border-dashed border-brand-400 bg-brand-50/60" /> 점선은 확정 대기

@@ -3,6 +3,7 @@
 //   지원 대기 카드의 '고른 날' 칩 · 관리자 화면 가능일 칩과 같은 모양 (토 하늘 · 일 빨강)
 import { fmtDate } from '@/lib/time'
 import Icon from '@/components/Icon'
+import { holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 11:35: 공휴일 빨간 칩 (새로 추가)
 
 /** 이보다 많으면 지난 날은 칩에서 빼고 남은 날부터 (360px에서 두 줄을 넘지 않게) */
 const SHOW_MAX = 5
@@ -54,9 +55,14 @@ export default function MyDays({
         const gone = d < today
         const isNext = d === next
         const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
+        // ✏️ 정기 개선 2026-12-31 11:35 — 새로 추가: 공휴일(신정·설·추석 등)은 일요일처럼 빨간 칩 + title에 공휴일 이름 (토요일 공휴일도 빨강)
+        const hol = holidayName(d)
+        // ✏️ 정기 개선 2026-12-31 11:35: '|| hol' 한 갈래 더함 (예전: … : dow === 6 ? 파랑 : dow === 0 ? 빨강 : 회색)
         const tone = isNext
           ? 'bg-brand-50 text-brand-700 ring-2 ring-brand-400'
-          : dow === 6
+          : hol
+            ? 'bg-rose-50/60 text-rose-600 ring-1 ring-rose-100'
+            : dow === 6
             ? 'bg-sky-50 text-sky-700 ring-1 ring-sky-100'
             : dow === 0
               ? 'bg-rose-50/60 text-rose-600 ring-1 ring-rose-100'
@@ -64,10 +70,12 @@ export default function MyDays({
         return (
           <span
             key={d}
-            title={`${fmtDate(d)}${times?.[d] ? ` ${times[d].full}` : ''}${isNext ? ' · 다음 근무일' : gone ? ' · 지난 날' : ''}`} // ✏️ 정기 개선 2026-12-27 12:35: 그날 시간이 다르면 title에 전체 시간 (예전: 날짜·다음/지난 날만)
+            // ✏️ 정기 개선 2026-12-31 11:35: title 날짜 뒤에 공휴일 이름 (예전: `${fmtDate(d)}${times?.[d] ? …`)
+            title={`${fmtDate(d)}${hol ? ` ${hol}` : ''}${times?.[d] ? ` ${times[d].full}` : ''}${isNext ? ' · 다음 근무일' : gone ? ' · 지난 날' : ''}`} // ✏️ 정기 개선 2026-12-27 12:35: 그날 시간이 다르면 title에 전체 시간 (예전: 날짜·다음/지난 날만)
             className={`shrink-0 animate-pop rounded-md px-1.5 py-px font-semibold whitespace-nowrap tabular-nums [animation-duration:250ms] motion-reduce:animate-none ${tone} ${gone ? 'opacity-50' : ''}`}
             style={{ animationDelay: `${Math.min(k, 6) * 40}ms` }}
             data-my-day={d}
+            data-my-day-holiday={hol ?? undefined} // ✏️ 정기 개선 2026-12-31 11:35: 새로 추가
             data-my-day-next={isNext ? '' : undefined}
             data-my-day-past={gone ? '' : undefined}
           >
