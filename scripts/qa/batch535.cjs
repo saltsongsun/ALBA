@@ -189,7 +189,7 @@ const call = (p, file, name, args, form) =>
     // 서버 동작 직접: 공고 고치기 (장소 바꿔 '🔔 일정 변경' 보내기) · 확정자 공지
     await m2.goto(`${D}/admin`, { waitUntil: 'networkidle' })
     const msgsBefore = ((await rest(`messages?job_id=eq.${J2}`)) ?? []).length
-    const r1 = await call(m2, 'admin', 'saveJob', [J2, null], { title: '해킹535', start_date: tomorrow, end_date: tomorrow, start_time: '09:00', end_time: '18:00', hourly_wage: '10320', status: 'open', location_name: '해킹장소535', notify: 'on' })
+    const r1 = await call(m2, 'admin', 'saveJob', [J2, null], { title: '해킹535', start_date: tomorrow, end_date: tomorrow, start_time: '09:00', end_time: '18:00', hourly_wage: '10700' /* ✏️ 정기 개선 2027-01-01 20:35 — 예전 '10320': 내일(2027년) 근무라 최저임금 검사에 먼저 걸려서 (테스트 자료만) */, status: 'open', location_name: '해킹장소535', notify: 'on' })
     const [j2now] = await rest(`jobs?id=eq.${J2}`)
     ok("M2가 우리 공고 고치기를 직접 불러도 막힘 ('공고를 찾을 수 없습니다' · 제목·장소 그대로)", r1.text.includes('공고를 찾을 수 없습니다') && j2now.title === T2 && j2now.location_name === PLACE, `${r1.status} ${j2now.title} ${j2now.location_name}`)
     const r2 = await call(m2, 'chat', 'announceToJob', [J2, null], { body: '위조535 공지\n■ 시간: 09:00~18:00', target: 'all' })

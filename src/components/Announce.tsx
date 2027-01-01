@@ -13,6 +13,20 @@ export type Recipient = { phone: string; dates: string[] | null; position: strin
 // 자주 쓰는 공지 첫머리 (누르면 입력칸에 채워짐)
 const TEMPLATES = ['집결 장소·시간이 바뀌었어요: ', '내일 근무 잊지 마세요. 집결 ', '날씨 때문에 일정이 바뀌었어요: ', '준비물 안내: ']
 
+// ✏️ 정기 개선 2027-01-01 20:35 — 새로 추가: 쓰던 공지 지키기
+//   긴 공지를 쓰다가 카톡·지도에서 집결 장소를 보러 다녀오면 휴대폰이 화면을 새로 띄워 글이 사라짐 →
+//   이 탭 저장소(sessionStorage · 탭을 닫으면 사라짐)에 공고마다(announce-draft:공고 id) 글·받는 사람만 잠깐 남겼다가
+//   다시 열면 빈 입력칸에만 채우고 접힌 칸을 펼침 + '↩ 쓰던 공지를 불러왔어요 · 지우기' · 지우면 5초 되돌리기
+//   · 보내면 바로 지움 (보낸 글이 다시 채워져 또 보내지 않게) · 3시간 지나면 버림 · 받는 사람은 지금 고를 수 있는 것만 (없으면 전체)
+//   · 서버·보내기 규칙은 그대로 (화면에서만)
+const DRAFT_TTL = 3 * 60 * 60 * 1000
+const DRAFT_UNDO_MS = 5000
+/** ✏️ 정기 개선 2027-01-01 20:35 — 새로 추가: 글 줄 수만큼 입력칸 높이 (3~8줄 · 넘치면 안에서 스크롤) */
+function fitRows(el: HTMLTextAreaElement) {
+  el.rows = 3
+  while (el.rows < 8 && el.scrollHeight > el.clientHeight + 1) el.rows++
+}
+
 /** 공고 확정자에게 한 번에 공지: 앱 문의함으로 보내고, 같은 내용을 문자로도 보낼 수 있게 */
 export default function Announce({
   jobId,
@@ -54,6 +68,12 @@ export default function Announce({
   const lastBody = useRef('')
   // ✏️ 정기 개선 2026-12-10 12:35: 자주 쓰는 첫머리만 넣고 보내려 할 때 (뒤 내용을 안 씀) — 그 첫머리 · 입력칸을 한 번 흔듦
   const [bare, setBare] = useState<string | null>(null)
+  // ✏️ 정기 개선 2027-01-01 20:35 — 새로 추가: 쓰던 공지 지키기 (restored = 다시 열어 채운 글이 입력칸에 있음 · cleared = 방금 지운 글, 5초 되돌리기)
+  const draftKey = `announce-draft:${jobId}`
+  const [restored, setRestored] = useState(false)
+  const [cleared, setCleared] = useState<{ body: string; target: string } | null>(null)
+  const targetRef = useRef(target)
+  const saveT = useRef(0)
 
   const reads = last?.reads ?? null
   const allRead = !!reads && reads.read >= reads.total
@@ -103,13 +123,121 @@ export default function Announce({
   const picked = pick(target)
   const names = picked.map((r) => r.name).filter((n): n is string => !!n)
 
+  // ✏️ 정기 개선 2027-01-01 20:35 — 새로 추가: 쓰던 공지 남기기·불러오기·지우기
+  const okTarget = (t: string) =>
+    t === 'all' || (t.startsWith('date:') && dates.length > 1 && dates.some((d) => `date:${d.value}` === t)) || (t.startsWith('pos:') && positions.includes(t.slice(4)))
+  const flashEl = (el: HTMLElement) => {
+    el.removeAttribute('data-filled')
+    void el.offsetWidth
+    el.setAttribute('data-filled', '')
+  }
+  const saveDraft = (el: HTMLTextAreaElement | null = bodyRef.current, t: string = targetRef.current) => {
+    window.clearTimeout(saveT.current)
+    saveT.current = 0
+    if (!el) return
+    try {
+      if (el.value.trim()) sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), body: el.value.slice(0, 2000), target: t }))
+      else sessionStorage.removeItem(draftKey)
+    } catch {}
+  }
+  const saveSoon = () => {
+    window.clearTimeout(saveT.current)
+    saveT.current = window.setTimeout(() => saveDraft(), 300)
+  }
+  const clearDraft = () => {
+    const el = bodyRef.current
+    if (!el) return
+    setCleared({ body: el.value, target })
+    el.value = ''
+    el.rows = 3
+    setTarget('all')
+    targetRef.current = 'all'
+    setRestored(false)
+    setBare(null)
+    saveDraft(el, 'all')
+  }
+  const undoClear = () => {
+    const el = bodyRef.current
+    if (el && cleared && !el.value.trim()) {
+      el.value = cleared.body
+      fitRows(el)
+      const t = okTarget(cleared.target) ? cleared.target : 'all'
+      setTarget(t)
+      targetRef.current = t
+      setRestored(true)
+      flashEl(el)
+      saveDraft(el, t)
+    }
+    setCleared(null)
+  }
+
   // 보냈으면 입력칸을 비우고, 문자로도 보낼 수 있게 내용을 남겨 둠
   useEffect(() => {
     if (!state?.ok) return
     setSent({ body: lastBody.current, target })
     if (bodyRef.current) bodyRef.current.value = ''
     if (bodyRef.current) bodyRef.current.rows = 3 // ✏️ 정기 개선 2026-12-10 12:35: 공고 내용 넣기로 늘어난 입력칸을 다시 3줄로
+    // ✏️ 정기 개선 2027-01-01 20:35: 보냈으면 남겨 둔 글도 지움 (다시 열었을 때 보낸 공지가 또 채워지지 않게)
+    window.clearTimeout(saveT.current)
+    saveT.current = 0
+    try {
+      sessionStorage.removeItem(draftKey)
+    } catch {}
+    setRestored(false)
+    setCleared(null)
   }, [state])
+
+  // ✏️ 정기 개선 2027-01-01 20:35 — 새로 추가: 다시 열었을 때 빈 입력칸에만 쓰던 공지를 채움 (받는 사람도 · 접힌 칸은 펼침) + 다른 앱으로 넘어가는 순간·화면을 떠날 때 남김
+  useEffect(() => {
+    const el0 = bodyRef.current
+    let d: { at?: unknown; body?: unknown; target?: unknown } | null = null
+    try {
+      d = JSON.parse(sessionStorage.getItem(draftKey) || 'null')
+    } catch {}
+    if (d && (typeof d.body !== 'string' || !d.body.trim() || typeof d.at !== 'number' || Date.now() - d.at > DRAFT_TTL)) {
+      try {
+        sessionStorage.removeItem(draftKey)
+      } catch {}
+      d = null
+    }
+    if (d && el0 && !el0.value.trim()) {
+      const det = el0.closest('details')
+      if (det && !det.open) det.open = true
+      el0.value = (d.body as string).slice(0, 2000)
+      fitRows(el0)
+      const t = typeof d.target === 'string' && okTarget(d.target) ? d.target : 'all'
+      setTarget(t)
+      targetRef.current = t
+      setRestored(true)
+      flashEl(el0)
+    }
+    const away = () => {
+      if (document.visibilityState === 'hidden') saveDraft(el0)
+    }
+    const leave = () => saveDraft(el0)
+    document.addEventListener('visibilitychange', away)
+    window.addEventListener('pagehide', leave)
+    return () => {
+      document.removeEventListener('visibilitychange', away)
+      window.removeEventListener('pagehide', leave)
+      saveDraft(el0)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey])
+
+  // ✏️ 정기 개선 2027-01-01 20:35: 받는 사람을 바꾸면 같이 남김 (글이 있을 때만)
+  useEffect(() => {
+    targetRef.current = target
+    if (bodyRef.current?.value.trim()) saveSoon()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target])
+
+  // ✏️ 정기 개선 2027-01-01 20:35: '지웠어요 · 되돌리기'는 5초 뒤 저절로 사라짐
+  useEffect(() => {
+    if (!cleared) return
+    const t = window.setTimeout(() => setCleared(null), DRAFT_UNDO_MS)
+    return () => window.clearTimeout(t)
+  }, [cleared])
 
   return (
     <Fold
@@ -299,6 +427,34 @@ export default function Announce({
             </button>
           ))}
         </div>
+        {/* ✏️ 정기 개선 2027-01-01 20:35 — 새로 추가: 다시 열어 쓰던 공지를 채웠으면 입력칸 바로 위 한 줄 '↩ 쓰던 공지를 불러왔어요 · 지우기'
+            지우면 '쓰던 공지를 지웠어요 · 되돌리기' 5초 (줄어드는 막대) · 0.2초 톡 · 움직임 줄이기면 없음 · 360px 한 줄 */}
+        {cleared ? (
+          <div className="relative overflow-hidden rounded-xl bg-ink py-1.5 pl-3 pr-1.5 text-xs text-white animate-pop [animation-duration:200ms] motion-reduce:animate-none" data-notice-draft="cleared" aria-live="polite">
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate">쓰던 공지를 지웠어요</span>
+              <button type="button" onClick={undoClear} data-notice-draft-undo className="shrink-0 rounded-full px-2.5 py-1 font-bold text-amber-300 transition active:scale-95 motion-reduce:transition-none">
+                되돌리기
+              </button>
+            </div>
+            <span aria-hidden className="flash-timer absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/40 motion-reduce:hidden" style={{ animationDuration: `${DRAFT_UNDO_MS}ms` }} />
+          </div>
+        ) : restored ? (
+          <div className="-mb-1.5 flex min-w-0 animate-pop items-center gap-1.5 pl-1 text-xs font-semibold text-sub [animation-duration:200ms] motion-reduce:animate-none" data-notice-draft="restored" aria-live="polite">
+            <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded bg-bg text-[11px] leading-none">
+              ↩
+            </span>
+            <span className="min-w-0 truncate">쓰던 공지를 불러왔어요</span>
+            <button
+              type="button"
+              onClick={clearDraft}
+              data-notice-draft-clear
+              className="-my-1 ml-auto shrink-0 rounded-full px-2.5 py-1.5 font-bold text-brand-600 transition active:scale-95 active:bg-brand-50 motion-reduce:transition-none"
+            >
+              지우기
+            </button>
+          </div>
+        ) : null}
         <textarea
           ref={bodyRef}
           name="body"
@@ -311,7 +467,15 @@ export default function Announce({
             e.currentTarget.removeAttribute('data-filled')
             e.currentTarget.classList.remove('animate-shake', '[animation-duration:250ms]') // ✏️ 정기 개선 2026-12-10 12:35
           }}
-          onInput={() => bare && setBare(null) /* ✏️ 정기 개선 2026-12-10 12:35 */}
+          // ✏️ 정기 개선 2027-01-01 20:35: 쓸 때마다 남기기(0.3초 모아서) + 줄 수만큼 입력칸 늘리기(3~8줄) + 다 지우면 '불러왔어요' 줄 닫기
+          //   예전: onInput={() => bare && setBare(null) /* ✏️ 정기 개선 2026-12-10 12:35 */}
+          onInput={(e) => {
+            if (bare) setBare(null) /* ✏️ 정기 개선 2026-12-10 12:35 */
+            const el = e.currentTarget
+            fitRows(el)
+            if (!el.value.trim()) setRestored(false)
+            saveSoon()
+          }}
           placeholder="예) 내일 집결이 08:30 촉석문 앞 운영본부로 바뀌었어요."
         />
         {/* ✏️ 정기 개선 2026-12-10 12:35: 첫머리만 넣고 보내려 할 때 (보내지 않음) */}

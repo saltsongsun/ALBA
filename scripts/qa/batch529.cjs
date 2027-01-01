@@ -167,6 +167,7 @@ const PEOPLE = [
 
   // 집결만 있고 나머지는 빈 칸이면 그 줄만
   await rest(`jobs?id=eq.${J}`, 'PATCH', { dress_code: '', supplies: null, manager_name: null, manager_phone: null })
+  await body.fill('') // ✏️ 정기 개선 2027-01-01 20:35 — 쓰던 공지는 이제 다시 열면 불러와져서, 비우고 떠나요 (batch749)
   await open(ad)
   await fill.click()
   await ad.waitForTimeout(60)
