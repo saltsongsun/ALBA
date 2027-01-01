@@ -22,6 +22,7 @@ import { companyJob, jobInMyOtherCompany } from '@/lib/company'
 import OtherCompanyJob from '@/components/OtherCompanyJob'
 import { copiedToOf } from '@/lib/copiedTo' // ✏️ 정기 개선 2027-01-01 12:35: 이미 복사한 회사 (새로 더함)
 import { CopiedRows, CopyToPick } from '@/components/CopiedTo' // ✏️ 정기 개선 2027-01-01 12:35 (새로 더함)
+import { noticeLeftOn } from '@/lib/noticeNext' // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함): 공지 다음 공고로 이어 보내기
 import { db, must } from '@/lib/db'
 import { withWeeklyPay } from '@/lib/weekly'
 import { workOver } from '@/lib/pay'
@@ -267,6 +268,10 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
 
   // 시나리오: 행사 전날 밤 '확정자가 진짜 올까?' → 전날 안내(⏰ 내일 근무 안내)를 읽었는지, 안 읽은 사람에게 바로 전화
   const tomorrowKst = kstDate(new Date(Date.now() + 86_400_000))
+  // ✏️ 정기 개선 2027-01-01 22:35 — 새로 추가: 대시보드 '공지 안 보냄 · 내일 근무'(fill=1)에서 내일 시작 공고로 왔을 때만
+  //   같은 날 시작하는 이 회사 다른 공고 중 확정자 있고 '📢 공지' 안 보낸 것 (보낸 뒤 '다음 공고' 링크 · 못 읽으면 줄 없음)
+  const noticeLeftP = showAnnounce && sp.fill === '1' && job.start_date === tomorrowKst ? noticeLeftOn(admin.companyId, tomorrowKst, job.id) : Promise.resolve(undefined)
+  noticeLeftP.catch(() => {})
   const remindReadP =
     ['open', 'closed'].includes(job.status) && (job.start_date === today || job.start_date === tomorrowKst)
       ? db()
@@ -330,6 +335,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   // ✏️ 정기 개선 2026-12-10 21:35: '일정 변경 확인 n/m' 칸 (위에서 함께 출발한 조회) — 새로 추가
   //   안 읽은 사람이 있거나, 모두 읽었어도 보낸 지 하루 안이면 보임 · 바뀐 것 이름은 알림 글에서 ('장소: 광장 → 체육관' 줄)
   const changeRead = await changeReadP
+  const noticeLeft = await noticeLeftP // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함)
   const changeAgo = nudgeAgo(changeRead?.n.at)
   const changeBox =
     changeRead && changeAgo && (changeRead.unread.length > 0 || Date.now() - Date.parse(changeRead.n.at) < 24 * 3600_000)
@@ -707,6 +713,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           company={admin.companyName}
           open={sp.notice === '1'}
           fill={sp.fill === '1'} // ✏️ 정기 개선 2027-01-01 21:35 (새로 더함): 대시보드 '공지 안 보냄 · 내일 근무'에서 오면 '📋 공고 내용 넣기'를 짚어 줌
+          next={noticeLeft ? { to: noticeLeft.left[0] ? { id: noticeLeft.left[0].id, title: noticeLeft.left[0].title } : null, left: noticeLeft.left.length, total: noticeLeft.total } : undefined} // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함): 보낸 뒤 다음 공고 + 진행 점 (못 읽었거나 대시보드에서 안 왔으면 줄 없음)
           last={lastNotice && lastNoticeAgo ? { body: lastNotice.body, when: lastNoticeAgo.when, recent: lastNoticeAgo.recent, reads: noticeReads } : null}
           recipients={approved.map((a) => ({ phone: a.user.phone, dates: a.available_dates, position: a.position, name: a.user.name }))} // ✏️ 정기 개선 2026-12-10 12:35: name 추가 (받는 사람 이름 한 줄) · 예전: phone, dates, position
           dates={dates.map((d) => ({ value: d, label: fmtDate(d) }))}

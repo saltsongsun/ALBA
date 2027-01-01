@@ -7,6 +7,7 @@ import { announceToJob } from '@/app/actions/chat'
 import Fold from './Fold'
 import { GroupContact } from './GroupContact'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
+import Link from 'next/link' // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함): 보낸 뒤 '다음 공고' 링크
 
 export type Recipient = { phone: string; dates: string[] | null; position: string | null; name?: string } // ✏️ 정기 개선 2026-12-10 12:35: name 추가 (받는 사람 이름 한 줄) · 예전: phone, dates, position
 
@@ -39,6 +40,7 @@ export default function Announce({
   facts = null,
   today = '',
   fill = false, // ✏️ 정기 개선 2027-01-01 21:35 (새로 더함)
+  next, // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함)
 }: {
   jobId: string
   jobTitle: string
@@ -63,6 +65,10 @@ export default function Announce({
   today?: string
   /** ✏️ 정기 개선 2027-01-01 21:35: 대시보드 '공지 안 보냄 · 내일 근무'에서 왔으면 '📋 공고 내용 넣기' 버튼을 주황 테두리로 짚어 줌 (누르면 사라짐) */
   fill?: boolean
+  /** ✏️ 정기 개선 2027-01-01 22:35 — 새로 추가: 대시보드 '공지 안 보냄 · 내일 근무'에서 왔을 때만 — 보낸 뒤 같은 날 시작하는 이 회사 다음 공고
+   *  (undefined: 대시보드에서 안 왔거나 못 읽음 → 줄 없음 · to null: 다 보냄 → '다 보냈어요 · 홈으로')
+   *  left: 지금 공고 빼고 남은 공고 수 · total: 그날 확정자 있는 공고 수 (지금 공고 포함 · 진행 점) */
+  next?: { to: { id: string; title: string } | null; left: number; total: number }
 }) {
   const [state, action] = useActionState(announceToJob.bind(null, jobId), null)
   const [target, setTarget] = useState('all')
@@ -518,8 +524,64 @@ export default function Announce({
             label={`같은 내용 문자로 보내기 (${pick(sent.target).length}명)`}
             body={`${smsHead(company, jobTitle)} ${sent.body}`}
           />
+          {/* ✏️ 정기 개선 2027-01-01 22:35 — 새로 추가: 대시보드 '공지 안 보냄'에서 왔으면 다음 공고로 바로 (공고마다 홈으로 돌아가지 않게)
+              · 같은 날 시작 · 확정자 있음 · 공지 한 번도 안 보냄 (대시보드 할 일과 같은 규칙, 이 회사 것만) · 다 보냈으면 '홈으로'
+              · 0.25초 올라옴 · 움직임 줄이기면 없음
+              ✏️ 정기 개선 2027-01-01 23:35: '내일 근무 공지 n/m 보냄' + 진행 점(방금 보낸 칸 튀어나옴) · 다 보냈으면 체크가 그려짐 (22:35 첫 모양: 'n개 더' 글자 · ✓ 글자) */}
+          {next !== undefined && (
+            <Link
+              href={next.to ? `/admin/jobs/${next.to.id}?tab=apps&notice=1&fill=1#announce` : '/admin'}
+              className={`tap mt-2 flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 font-semibold animate-[rise_0.25s_var(--ease-spring)_both] motion-reduce:animate-none ${next.to ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'}`}
+              data-notice-next={next.to ? 'next' : 'done'}
+            >
+              {next.to ? (
+                <>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-amber-800">
+                      <span data-notice-progress>
+                        내일 근무 공지 {Math.max(0, next.total - next.left)}/{next.total} 보냄
+                      </span>
+                      <NoticeDots done={Math.max(0, next.total - next.left)} total={next.total} tone="amber" />
+                    </span>
+                    <span className="block truncate">다음: ‘{next.to.title}’</span>
+                  </span>
+                  <span aria-hidden className="shrink-0 text-base">›</span>
+                </>
+              ) : (
+                <>
+                  <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} className="check-draw motion-reduce:animate-none motion-reduce:[stroke-dashoffset:0]" />
+                  </svg>
+                  <span className="min-w-0 flex-1">
+                    내일 근무 공고에 공지를 다 보냈어요
+                    {next.total > 1 && <NoticeDots done={next.total} total={next.total} tone="emerald" className="mt-1" />}
+                  </span>
+                  <span className="shrink-0 text-xs font-medium">홈으로 ›</span>
+                </>
+              )}
+            </Link>
+          )}
         </div>
       )}
     </Fold>
+  )
+}
+
+/** ✏️ 정기 개선 2027-01-01 23:35 — 새로 추가: '내일 근무 공지 n/m 보냄' 진행 점 (보낸 칸은 색 · 방금 보낸 칸은 0.25초 튀어나옴 · 움직임 줄이기면 없음)
+ *  1개뿐이거나 9개부터는 점을 안 그림 (글자만) */
+function NoticeDots({ done, total, tone, className = '' }: { done: number; total: number; tone: 'amber' | 'emerald'; className?: string }) {
+  if (total < 2 || total > 8) return null
+  const on = tone === 'amber' ? 'bg-amber-500' : 'bg-emerald-500'
+  const off = tone === 'amber' ? 'bg-white ring-1 ring-inset ring-amber-300' : 'bg-white ring-1 ring-inset ring-emerald-300'
+  return (
+    <span className={`flex items-center gap-1 ${className}`} aria-hidden data-notice-dots>
+      {Array.from({ length: total }, (_, i) => (
+        <span
+          key={i}
+          data-dot={i < done ? 'on' : 'off'}
+          className={`size-1.5 shrink-0 rounded-full ${i < done ? on : off} ${i === done - 1 ? 'animate-[pop_0.25s_var(--ease-spring)_0.15s_both] motion-reduce:animate-none' : ''}`}
+        />
+      ))}
+    </span>
   )
 }
