@@ -174,7 +174,8 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
           따로 읽어서 늦게 와도 이 화면은 먼저 뜸 · 지난달 지급액이 없거나 못 읽으면 칸 없음 (PrevDue.tsx 설명) */}
       {isThisMonth && (
         <Suspense fallback={null}>
-          <PrevDue companyId={admin.companyId} prev={shiftMonth(thisMonth, -1)} today={today} />
+          {/* ✏️ 정기 개선 2027-01-02 05:35: admin 넘김 — 내 다른 회사도 남은 신고가 있으면 아래에 회사별 한 줄 (예전: <PrevDue companyId={admin.companyId} prev={shiftMonth(thisMonth, -1)} today={today} />) */}
+          <PrevDue companyId={admin.companyId} prev={shiftMonth(thisMonth, -1)} today={today} admin={admin} />
         </Suspense>
       )}
       {/* 달 고르기: 양쪽 화살표 칸 · 가운데 '2026년 11월' (주간 화면과 같은 모양 · 영어 달 이름 없음) */}
