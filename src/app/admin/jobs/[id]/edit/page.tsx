@@ -14,6 +14,7 @@ import { otherCompanyContracts } from '@/lib/otherTemplates'
 import { recentJobValues } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-26 08:35: 집결 장소가 비었을 때 '최근' 칩 (새로 추가)
 import { requireAdmin } from '@/lib/session'
 import { isUuid } from '@/lib/validate'
+import CopyOrigin from '@/components/CopyOrigin' // ✏️ 정기 개선 2027-01-01 11:35: 다른 회사로 복사한 뒤 '지금 ‘둘째’ 화면 · ‹ 본사 원래 공고' (새 파일)
 
 export const metadata: Metadata = { title: '공고 수정' }
 
@@ -78,12 +79,37 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
             ).meetings ?? [],
           () => [],
         )
+  // ✏️ 정기 개선 2027-01-01 11:35 — 새로 추가: '다른 회사로 복사'로 막 온 화면(?from=원래 공고)이면 원래 공고의 회사를 서버에서 다시 읽음
+  //   내가 대표·관리자인 다른 회사(최고 관리자 권한으로만 보이는 회사·지금 회사 제외) 공고일 때만 줄을 그림 · 주소를 고쳐 넣은 번호·남의 회사 공고는 아무것도 안 보임 (못 읽어도 없음)
+  const fromId = typeof sp.from === 'string' && isUuid(sp.from) && sp.from !== id ? sp.from : null
+  const mineOther = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  const origin =
+    fromId && mineOther.length
+      ? await db()
+          .from('jobs')
+          .select('id, company_id')
+          .eq('id', fromId)
+          .in(
+            'company_id',
+            mineOther.map((c) => c.id),
+          )
+          .maybeSingle()
+          .then(
+            (r) => {
+              const row = r.data as { id: string; company_id: string } | null
+              const co = row && mineOther.find((c) => c.id === row.company_id)
+              return row && co ? { jobId: row.id, companyId: co.id, companyName: co.name } : null
+            },
+            () => null,
+          )
+      : null
   return (
     <div className="mx-auto max-w-3xl">
       <Flash m={sp.m} />
       <Link href={`/admin/jobs/${id}`} className="tap text-sm font-semibold text-sub" transitionTypes={['nav-back']}>
         ← 공고로 돌아가기
       </Link>
+      {origin && <CopyOrigin now={admin.companyName} from={origin} />}
       <h1 className="mt-2 mb-4 text-2xl font-extrabold">공고 수정</h1>
       <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} sameDay={job.status === 'cancelled' ? [] : sameDay /* ✏️ 정기 개선 2026-12-18 21:35 */} meetingRecent={meetingRecent /* ✏️ 정기 개선 2026-12-26 08:35 */} />
     </div>

@@ -44,7 +44,7 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   // 공고 J를 복사해 이 묶음만 쓰는 공고 J2 (다른 묶음의 J를 건드리지 않게)
   const [base] = await rest(`jobs?id=eq.${J}`)
   const { applications: _a, ...seed } = base
-  await rest('jobs', 'POST', { ...seed, id: J2, title: '변경 미리보기 공고', start_date: today, end_date: today, start_time: '09:00:00', end_time: '18:00:00', meeting_point: '정문 A게이트 앞', dress_code: '검은 바지', supplies: '신분증', status: 'open', pay_type: 'hourly', hourly_wage: 10320 })
+  await rest('jobs', 'POST', { ...seed, id: J2, title: '변경 미리보기 공고', start_date: today, end_date: today, start_time: '09:00:00', end_time: '18:00:00', meeting_point: '정문 A게이트 앞', dress_code: '검은 바지', supplies: '신분증', status: 'open', pay_type: 'hourly', hourly_wage: 10800 }) // 2027-01-01부터 최저 10,700원 — 오늘 공고는 그 위 시급으로 (예전 10320)
   const open = async (p, id = J2) => {
     await p.goto(`${D}/admin/jobs/${id}/edit`)
     await p.locator('#job-form').waitFor({ timeout: 15000 }).catch(() => {})
@@ -92,14 +92,14 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   ok("한 줄 숫자 2개로 · 다시 톡", one(await pill.innerText()) === '📣 바뀐 것 2개 · 2명에게 알려요 ›' && (await pill.evaluate((el) => getComputedStyle(el).animationName)) === 'pop')
 
   // 급여·복장·준비물·장소·날짜
-  await field('hourly_wage').fill('10500')
+  await field('hourly_wage').fill('11000')
   await field('dress_code').fill('')
   await field('supplies').fill('신분증, 보조배터리')
   await field('location_name').fill('체육관')
   await field('end_date').fill(kday(1))
   await ad.waitForTimeout(150)
   const rowText = async (k) => one(await ad.locator(`[data-change-row="${k}"]`).innerText().catch(() => ''))
-  ok("급여 '시급 10,320원 → 시급 10,500원'", (await rowText('pay')) === '급여 시급 10,320원 → 시급 10,500원', await rowText('pay'))
+  ok("급여 '시급 10,800원 → 시급 11,000원'", (await rowText('pay')) === '급여 시급 10,800원 → 시급 11,000원', await rowText('pay'))
   ok("복장을 비우면 '검은 바지 → 없음'", (await rowText('dress')) === '복장 검은 바지 → 없음', await rowText('dress'))
   ok("준비물 '신분증 → 신분증, 보조배터리'", (await rowText('supplies')) === '준비물 신분증 → 신분증, 보조배터리')
   ok("장소 '광장 서울 중구 → 체육관 서울 중구'", (await rowText('place')) === '장소 광장 서울 중구 → 체육관 서울 중구', await rowText('place'))
@@ -111,7 +111,7 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   // 되돌리면 그 줄이 빠짐
   await field('end_date').fill('')
   await field('location_name').fill('광장')
-  await field('hourly_wage').fill('10320')
+  await field('hourly_wage').fill('10800')
   await field('dress_code').fill('검은 바지')
   await field('supplies').fill('신분증')
   await ad.waitForTimeout(150)

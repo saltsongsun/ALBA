@@ -803,7 +803,10 @@ export default function JobForm({
   const ed = fd ? v('end_date') : job && job.end_date !== job.start_date ? job.end_date : ''
   const st = fd ? v('start_time') : (job?.start_time.slice(0, 5) ?? '09:00')
   const et = fd ? v('end_time') : (job?.end_time.slice(0, 5) ?? '18:00')
-  const pastStart = !!fd && !!sd && sd < kstDate() && (isNew || sd !== job?.start_date)
+  // ✏️ 정기 개선 2027-01-01 11:35 — 새로 추가: 복사해서 막 만든 임시 공고(?open=schedule · 아직 '임시 저장') — 날짜 빠른 고르기 칩을 새 공고처럼 보여 주고, 옛 날짜 그대로면 '지난 날짜'로 알림
+  const copyDraft = openSchedule && job?.status === 'draft'
+  // ✏️ 정기 개선 2027-01-01 11:35: copyDraft면 복사해 온 옛 날짜도 '지난 날짜'로 알림 (저장은 그대로 · 예전: (isNew || sd !== job?.start_date))
+  const pastStart = !!fd && !!sd && sd < kstDate() && (isNew || copyDraft || sd !== job?.start_date)
   const endBefore = !!sd && !!ed && ed < sd
   const spanDays = sd && ed && !endBefore ? Math.round((Date.parse(ed) - Date.parse(sd)) / 86_400_000) + 1 : 1
   // ✏️ 정기 개선 2026-12-27 04:35 (새로 추가): '날짜마다 시간 다르게' 숨은 칸 값 (기본 시간과 다른 날만) → '같은 날 다른 행사'가 그날 시간으로 견줌 · 못 읽으면 없음
@@ -1020,8 +1023,9 @@ export default function JobForm({
             <input type="date" name="end_date" className="input" defaultValue={job && job.end_date !== job.start_date ? job.end_date : ''} data-missing={endBefore ? '' : undefined} />
           </Field>
           {/* ✏️ 정기 개선 2026-12-13 07:35: 새 공고만 — 날짜 칸 바로 아래 한 줄 전체에 '오늘·내일·토·일' + '하루·2일·3일' 칩 (넓은 화면은 맨 아래 줄) · 공고 수정에는 없음 (확정자가 있을 수 있어서) (새로 추가) */}
-          {isNew && (
-            <div className="col-span-2 sm:order-last sm:col-span-5">
+          {/* ✏️ 정기 개선 2027-01-01 11:35: 복사해서 막 만든 임시 공고(copyDraft)에도 보임 — 옛 날짜를 칩 한 번으로 바꾸게 (확정자 없는 임시 공고만 · 예전: {isNew && (…)}) */}
+          {(isNew || copyDraft) && (
+            <div className="col-span-2 sm:order-last sm:col-span-5" data-date-quick-copy={copyDraft || undefined}>
               {/* ✏️ 정기 개선 2026-12-18 21:35: busy 추가 — 이미 행사가 있는 날 칸에 작은 점 (예전: sd·ed·onPick만) */}
               <DateQuick sd={sd} ed={ed} onPick={put} busy={sameDay} />
             </div>

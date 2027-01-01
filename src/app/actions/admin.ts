@@ -658,7 +658,9 @@ export async function copyJobToCompany(jobId: string, form: FormData) {
     path: '/',
     maxAge: 60 * 60 * 24 * 365,
   })
-  redirect(`/admin/jobs/${r.id}/edit?open=schedule&m=${encodeURIComponent(copyNotes(`${target.name}${roJosa(target.name)} 복사했어요 · 날짜를 바꾸고 공개로 저장하세요`, r))}`)
+  // ✏️ 정기 개선 2027-01-01 11:35: 주소에 &from=원래 공고 번호 추가 → 수정 화면 맨 위 '지금 ‘둘째’ 화면 · ‹ 본사 원래 공고' 줄 (화면이 서버에서 다시 확인 · 권한·복사는 그대로)
+  //   예전: redirect(`/admin/jobs/${r.id}/edit?open=schedule&m=${encodeURIComponent(copyNotes(…, r))}`)
+  redirect(`/admin/jobs/${r.id}/edit?open=schedule&from=${jobId}&m=${encodeURIComponent(copyNotes(`${target.name}${roJosa(target.name)} 복사했어요 · 날짜를 바꾸고 공개로 저장하세요`, r))}`)
 }
 
 /**
