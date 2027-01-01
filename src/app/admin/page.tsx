@@ -2033,7 +2033,10 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             <form key={c.id} action={switchCompany} className="max-w-full">
               <input type="hidden" name="company" value={c.id} />
               {/* 누르면 그 회사로: 새 문의 n · 확정을 기다리는 지원자 n (있는 것만) */}
-              <SubmitButton className={`chip max-w-full${c.joined ? ' relative' : ''}`} pendingText="바꾸는 중…" track="다른 회사 문의로 바꾸기">
+              {/* ✏️ 정기 개선 2027-01-01 14:35: 360px에서 숫자 칩이 많으면 회사 이름이 '테...'로 잘리던 것 → 칩이 두 줄로 늘어나 숫자들이 둘째 줄로 내려감 (이름은 그대로 다 보임)
+                  한 줄에 다 들어가면 예전과 같은 알약 모양·높이 36px (줄 높이 22px + 위아래 7px · 모서리 18px = 반지름 그대로) · 두 줄이면 모서리 둥근 상자
+                  글·숫자·순서·누르는 동작은 그대로 · 예전: className={`chip max-w-full${c.joined ? ' relative' : ''}`} */}
+              <SubmitButton className={`chip h-auto min-h-9 max-w-full flex-wrap content-center gap-y-0.5 rounded-[18px] py-[7px] leading-[22px]${c.joined ? ' relative' : ''}`} pendingText="바꾸는 중…" track="다른 회사 문의로 바꾸기">
                 {/* ✏️ 정기 개선 2026-12-03 13:36: 360px에서 '주식회사 테...'처럼 정작 이름이 잘리던 것 → 화면엔 부르는 이름만 굵게 (뒤 숫자들과 구분 · 주식회사·㈜는 읽어 주기에만 · 길게 누르면 전체 이름)
                     예전: <span className="min-w-0 truncate">{c.name}</span>
                     법인 표시는 1px 안쪽에 숨김 (sr-only는 따로 떨어진 덩어리가 되어 복사·읽기에서 '주식회사↵테스트'로 끊김 → 한 줄 '주식회사 테스트' 그대로) */}
@@ -2223,11 +2226,13 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     다른 칩과 같은 꼴로 짧게 '🎌 1/1 n' (날짜는 공휴일 날 · 요일 빼서) · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻
                     가장 덜 급한 칩이라 맨 끝 · 360px에서 자리가 모자라면 이 칩이 먼저 비켜서 회사 이름·다른 칩은 예전 그대로 (바깥 칸이 먼저 줄고, 칩이 다 안 들어가면 보이지 않는 둘째 줄로 넘어감)
                     -ml-1/pl-1: 칩 사이 간격(gap-1)을 안쪽으로 옮겨 비켜섰을 때 빈 간격도 남지 않게 */}
+                {/* ✏️ 정기 개선 2027-01-01 14:35: 칩이 두 줄로 늘어날 수 있게 되어 높이를 한 줄 높이(22px)에 맞춤 — 자리가 모자라면 이제 숨지 않고 둘째 줄로 내려가 다 보임 (그래도 한 줄에 안 들어가면 예전처럼 비켜섬)
+                    예전: 바깥 칸·빈 칸·칩 'h-9' · 칩 'leading-9' */}
                 {c.hol > 0 && c.holDate && (
-                  <span className="-ml-1 flex h-9 min-w-0 shrink-[100000] flex-wrap overflow-hidden" data-other-hol-fit>
-                    <span aria-hidden className="h-9 w-0" />
+                  <span className="-ml-1 flex h-[22px] min-w-0 shrink-[100000] flex-wrap overflow-hidden" data-other-hol-fit>
+                    <span aria-hidden className="h-[22px] w-0" />
                     <span
-                      className="h-9 shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] pl-1 leading-9 whitespace-nowrap motion-reduce:animate-none"
+                      className="h-[22px] shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] pl-1 leading-[22px] whitespace-nowrap motion-reduce:animate-none"
                       title={`${fmtDate(c.holDate)} ${c.holName ?? '공휴일'}에 근무하는 확정자 ${c.hol}명 · 5인 이상은 휴일 가산 50%를 직접 넣어요`}
                       data-other-hol={c.hol}
                     >

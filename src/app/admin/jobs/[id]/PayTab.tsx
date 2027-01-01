@@ -39,6 +39,7 @@ import { newAccountDate } from '@/lib/newAccount'
 // ✏️ 정기 개선 2026-12-12 01:35: 계좌번호와 은행이 엇갈려 보이는 사람 '⚠ 은행 확인' 칩
 import BankCheck from '@/components/BankCheck'
 import { holidayExtra, holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 10:35: 공휴일 근무 · 가산 안 넣음 (새로 추가)
+import { low2027, WAGE_2027_FROM } from '@/lib/wage2027' // ✏️ 정기 개선 2027-01-01 14:35: 최저임금보다 낮게 계산되는 근무 (새로 추가)
 import { numFit } from '@/lib/numFit' // ✏️ 정기 개선 2026-12-12 14:35: 큰 금액이 칸에서 잘리지 않게 글자 크기 맞춤
 import { arriveFar, distText } from '@/lib/coords' // ✏️ 정기 개선 2026-12-16 10:35: 현장에서 먼 곳에서 누른 출퇴근 (새로 추가)
 import { DISMISS_NOTE, sickOf } from '@/lib/signals' // ✏️ 정기 개선 2026-12-20 08:35: 일찍 끝난 근무에서 먼저 귀가·귀가 조치 기록은 빼려고 (새로 추가)
@@ -331,6 +332,16 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
     : []
   const holiWon = job.pay_type === 'hourly' && holi[0] ? holidayExtra(holi[0].min, job.hourly_wage, job.premium_enabled) : 0
   const holiHref = holi[0] ? `/admin/jobs/${job.id}?tab=att&date=${holi[0].a.work_date}&fix=${holi[0].a.user_id}&from=pay#att-${holi[0].a.user_id}` : null
+  // ✏️ 정기 개선 2027-01-01 14:35: 1/1부터 최저임금(시급 10,700원)보다 낮은 공고 급여로 계산되는 근무 (새로 추가 · 알리기만 · 급여 계산 규칙·금액은 그대로)
+  //   12/30 전에 저장된 공고는 급여가 예전 그대로일 수 있음 → 2027년 날의 근무가 생기면 지급 전에 한 번 보게 (공고 급여 칸 #wage-2027로 바로)
+  //   대상: 공고 급여가 low2027(저장할 때 서버 검사와 같은 셈법)에 걸림 · 근무일 2027-01-01부터 · 근무 시작 있음 · 지급 전 · 날짜 → 이름 순
+  const w27 = low2027(job)
+  const w27Recs = w27
+    ? atts
+        .filter((a) => a.clock_in && !a.paid && a.work_date && a.work_date >= WAGE_2027_FROM)
+        .sort((x, y) => x.work_date.localeCompare(y.work_date) || nameOf(x.user_id).localeCompare(nameOf(y.user_id)))
+    : []
+  const w27Href = w27 && w27Recs[0] ? `/admin/jobs/${job.id}/edit#wage-2027` : null
 
   // 한눈에: 지급할 사람 중 몇 명에게 보냈는지 · 남은 금액 (계산은 위 정산과 같은 값 — 규칙은 그대로)
   const payable = rows.filter((r) => r.done > 0)
@@ -358,6 +369,8 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
       late.length > 0 && lateHref ? { t: `늦게 시작한 근무 ${late.length}건`, n: late.length, tone: 'amber' } : null,
       // ✏️ 정기 개선 2026-12-31 10:35: 공휴일 근무 · 가산 안 넣음 (새로 추가)
       holi.length > 0 && holiHref ? { t: `공휴일 근무 ${holi.length}건`, n: holi.length, tone: 'amber' } : null,
+      // ✏️ 정기 개선 2027-01-01 14:35: 최저임금보다 낮게 계산되는 근무 (새로 추가 · 빨강이라 버튼 둘째 줄에 먼저)
+      w27Recs.length > 0 && w27Href ? { t: `최저임금보다 낮은 근무 ${w27Recs.length}건`, n: w27Recs.length, tone: 'rose' } : null,
     ] as ({ t: string; n: number; tone: SitTone } | null)[]
   )
     .filter((x): x is { t: string; n: number; tone: SitTone } => !!x)
@@ -486,6 +499,34 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                 '계약 종료 시각 이후 근무 n건은 아직 서로 확인되지 않아 종료 시각까지만 계산돼 있어요.' (바로 가기 없음)
                 '퇴근 기록이 없는 근무 n건은 금액에서 빠져 있어요. 출퇴근에서 고치기 →'
                 '아직 확정하지 않은 근무 n건이 있어요. 출퇴근 탭에서 확인해 주세요.' (바로 가기 없음) */}
+          {/* ✏️ 정기 개선 2027-01-01 14:35: 1/1부터 최저임금보다 낮은 공고 급여로 계산되는 근무 → 공고 급여 칸으로 바로 (새로 추가 · 맨 위 · 아래 상자들과 같은 두 줄 모양 · 빨강)
+              윗줄: 몇 건 + '급여 고치기 ›' · 아랫줄: 첫 사람 · 날짜 (외 n건) · 공고 시급(일급) → 최저 · 지급 전에 고쳐요
+              0.25초 떠오름 · 누름 0.15초 · 움직임 줄이기면 멈춤 · 급여 계산 규칙·금액은 그대로 (알리기만) */}
+          {w27 && w27Recs.length > 0 && w27Href && (
+            <Link
+              href={w27Href}
+              className="block animate-rise rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-900 transition duration-150 [animation-duration:250ms] active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-none"
+              data-pay-w27={w27Recs.length}
+              data-pay-w27-kind={w27.kind}
+            >
+              <span className="flex items-center gap-2">
+                <span aria-hidden className="shrink-0 leading-none">📅</span>
+                <b className="min-w-0 flex-1 truncate">최저임금보다 낮은 근무 {w27Recs.length}건</b>
+                <span className="shrink-0 font-bold whitespace-nowrap" data-pay-w27-go>
+                  급여 고치기 ›
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs break-keep text-pretty text-rose-800/90" data-pay-w27-top>
+                {nameOf(w27Recs[0].user_id)} · {md(w27Recs[0].work_date)}
+                {w27Recs.length > 1 && ` (외 ${w27Recs.length - 1}건)`}
+                {'\u00a0·'}{' '}
+                <span className="whitespace-nowrap" data-pay-w27-wage>
+                  {w27.kind === 'hourly' ? '시급' : '일급'} <b className="tabular-nums">{won(w27.now)}</b> → 최저 <b className="tabular-nums">{won(w27.min)}</b>
+                </span>
+                {'\u00a0·'} <span className="whitespace-nowrap">지급 전에 고쳐요</span>
+              </span>
+            </Link>
+          )}
           {(missing.length > 0 || unconfirmed > 0 || otWaiting > 0) && (
             <div className="divide-y divide-amber-200/70 overflow-hidden rounded-xl bg-amber-50 text-sm text-amber-900" data-pay-warn>
               {otWaiting > 0 && otFirst && otHref && (
@@ -783,8 +824,12 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                     // 연장 확인·퇴근 기록·계좌가 덜 정리됐으면 한 번 더 알려 줌 (금액이 빠졌거나 입금을 못 했을 수 있어서)
                     // ✏️ 2026-11-27 03:36: 시작보다 한참 일찍 찍힌 출근(그대로 급여에 들어감)도 함께
                     // ✏️ 2026-12-16 10:35: 먼 곳에서 누른 출퇴근(farRecs)도 함께 (예전: … || early.length > 0 || 계좌 없음)
+                    // ✏️ 정기 개선 2027-01-01 14:35: 최저임금보다 낮게 계산되는 근무가 있으면 그것도 알려 줌 (새로 추가 · 예전 두 문구는 그대로)
+                    //   예전 '정리 안 된 근무·계좌' 문구가 먼저 (계좌 없으면 입금을 못 해서) · 그게 없을 때만 '최저임금 미달 n건' · 최저임금 상자는 '지급 전 확인' 맨 위에 늘 보임
                     otWaiting || incomplete || early.length > 0 || farRecs.length > 0 || unpaid.some((r) => !r.user?.bank_account_enc)
                       ? `정리 안 된 근무·계좌가 있어요 · ${unpaid.length}명 지급 완료?`
+                      : w27Recs.length > 0
+                      ? `최저임금 미달 ${w27Recs.length}건 · ${unpaid.length}명 지급 완료?`
                       : `${unpaid.length}명 지급 완료로 바꾸고 알릴까요?`
                   }
                 >

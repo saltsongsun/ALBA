@@ -53,6 +53,9 @@ const d27 = addDays(today, 2) >= '2027-01-01' ? addDays(today, 2) : '2027-01-04'
   for (const [i, [co, cname, title, status, p]] of jobs.entries()) {
     await rest('jobs', 'POST', { ...jb, ...pay, ...p, id: JOBS[i], company_id: co, company: { company_name: cname }, title, status, start_date: d27, end_date: d27, start_time: '09:00:00', end_time: '18:00:00', break_minutes: 60, event_name: null, created_at: at })
   }
+  // ✏️ 정기 개선 2027-01-01 14:35: 기본 공고(오늘 하루 · 시급 10,320원)가 1/1부터 2027년 공고가 돼서 같이 세어짐 → 이 테스트 동안만 10,700원 (끝나면 되돌림 · 테스트 자료만)
+  const seedWage = base.hourly_wage
+  await rest(`jobs?id=eq.${J}`, 'PATCH', { hourly_wage: 10700 })
   const before = JSON.stringify((await Promise.all(JOBS.map((x) => rest(`jobs?id=eq.${x}`)))).map(([j]) => [j?.hourly_wage, j?.daily_wage, j?.status]))
 
   const b = await chromium.launch()
@@ -190,6 +193,7 @@ const d27 = addDays(today, 2) >= '2027-01-01' ? addDays(today, 2) : '2027-01-04'
     for (const [co, uid] of members) await rest(`company_members?company_id=eq.${co}&user_id=eq.${uid}`, 'DELETE')
     for (const u of [N, M]) await rest(`users?id=eq.${u}`, 'DELETE')
     await rest(`companies?id=eq.${C2}`, 'DELETE')
+    await rest(`jobs?id=eq.${J}`, 'PATCH', { hourly_wage: seedWage }) // ✏️ 정기 개선 2027-01-01 14:35: 기본 공고 시급 되돌림
     console.log(fails ? `${fails} FAILED` : 'ALL PASSED')
     process.exit(fails ? 1 : 0)
   }

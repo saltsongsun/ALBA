@@ -56,6 +56,9 @@ const d26 = day(1) < '2027-01-01' ? day(1) : null
     await rest('jobs', 'POST', { ...jb, ...pay, ...p, id: JOBS[i], company_id: co, company: { company_name: cname }, title, status: 'open', start_date: date, end_date: date, start_time: '09:00:00', end_time: '18:00:00', day_times: null, conditions: [], headcount: 5, pay_day: null, required_docs: [], applications: [], attendance: [], meeting_point: '정문687', created_at: at })
   }
   await rest(`companies?id=eq.${C1}`, 'PATCH', { default_hourly_wage: 10500 })
+  // ✏️ 정기 개선 2027-01-01 14:35: 기본 공고(오늘 하루 · 시급 10,320원)가 1/1부터 2027년 공고가 돼서 같이 세어짐 → 이 테스트 동안만 10,700원 (끝나면 되돌림 · 테스트 자료만)
+  const seedWage = base.hourly_wage
+  await rest(`jobs?id=eq.${J}`, 'PATCH', { hourly_wage: 10700 })
 
   const b = await chromium.launch()
   const errs = []
@@ -219,6 +222,7 @@ const d26 = day(1) < '2027-01-01' ? day(1) : null
     for (const u of [N, M]) await rest(`users?id=eq.${u}`, 'DELETE')
     await rest(`companies?id=eq.${C2}`, 'DELETE')
     await rest(`companies?id=eq.${C1}`, 'PATCH', { default_hourly_wage: c1Wage })
+    await rest(`jobs?id=eq.${J}`, 'PATCH', { hourly_wage: seedWage }) // ✏️ 정기 개선 2027-01-01 14:35: 기본 공고 시급 되돌림
     const left = [
       ...((await rest(`jobs?id=in.(${JOBS.join(',')})`)) ?? []),
       ...((await rest(`users?id=in.(${[N, M].join(',')})`)) ?? []),
