@@ -3,7 +3,8 @@ import { deleteMessage } from '@/app/actions/chat'
 import { approveArrival, decideFix } from '@/app/actions/admin'
 import { declineInvite } from '@/app/actions/worker' // ✏️ 정기 개선 2027-01-01 07:35: '📣 새 모집'에 '이번엔 어려워요' 답 (새로 추가)
 import { deletedText, isDeleted } from '@/lib/deleted'
-import { ARRIVE_OK, fixDateOf, isAutoNotice, isFullTimeAsk, parseFix, pendingFix, SIGNAL, signalOf } from '@/lib/signals'
+// ✏️ 정기 개선 2027-01-01 09:35: SICK_TELL_HEAD 더함 (먼저 귀가 안내 아래 '그날 기록 보기 ›') — 예전: { ARRIVE_OK, fixDateOf, isAutoNotice, isFullTimeAsk, parseFix, pendingFix, SIGNAL, signalOf }
+import { ARRIVE_OK, fixDateOf, isAutoNotice, isFullTimeAsk, parseFix, pendingFix, SICK_TELL_HEAD, SIGNAL, signalOf } from '@/lib/signals'
 import { plainBody, stickerOf } from '@/lib/stickers'
 import { splitButtons, type ChatButton } from '@/lib/chatButtons'
 import { DONE_TEXT, type DoneKey } from '@/lib/chatDone' // ✏️ 정기 개선 2026-12-18 06:35: 이미 한 일 버튼 '✓' (새로 추가)
@@ -254,6 +255,17 @@ export function ChatMessages({
               {/* ✏️ 정기 개선 2026-12-18 06:35: done 추가 (이미 한 일 '✓') · 예전: done 없음 */}
               {buttons.length > 0 && <ChatButtons buttons={buttons} live={viewer === 'worker'} clock={i === clockAt ? clock : undefined} done={done} />}
               {inv && m.job && <InviteAction jobId={m.job.id} state={inv} coHref={coHref ?? '/'} />}{/* ✏️ 정기 개선 2027-01-01 05:35: '📣 새 모집' 아래 버튼 (새로 추가) */}
+              {/* ✏️ 정기 개선 2027-01-01 09:35 (새로 추가): 근무자 화면 — 담당자가 보낸 '🏠 귀가 조치 안내'·'🤒 먼저 귀가로 기록했어요' 아래
+                  '그날 기록 보기 ›' → 지난 근무의 그날 줄(#hd-공고-날짜)로 바로 (접힌 기록을 펼치고 테두리) · 사유·점수 영향·문의를 한 곳에서 */}
+              {viewer === 'worker' && m.from_admin && m.job && !isDeleted(m.body) && (m.body.startsWith('🏠 귀가 조치 안내') || m.body.startsWith(SICK_TELL_HEAD)) && (
+                <Link
+                  href={`/me/history#hd-${m.job.id}-${day}`}
+                  className="mt-1.5 inline-flex h-8 animate-[pop_0.25s_var(--ease-spring)_both] items-center rounded-full bg-white px-3 text-xs font-semibold text-brand-600 ring-1 ring-line transition active:scale-95 motion-reduce:animate-none"
+                  data-end-record={m.body.startsWith(SICK_TELL_HEAD) ? 'sick' : 'dismiss'}
+                >
+                  그날 기록 보기 ›
+                </Link>
+              )}
               {/* 근무자의 현장 알림·요청: 대화에서 바로 처리 (정정·출근 확인) · 그 밖은 처리할 화면으로 */}
               {viewer === 'admin' &&
                 (() => {

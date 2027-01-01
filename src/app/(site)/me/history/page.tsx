@@ -236,6 +236,13 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
             const pct = end > start ? Math.max(0, Math.min(100, Math.round(((end - t.start.getTime()) / (end - start)) * 100))) : 0
             return { min, start: hhmm(sh.start_time), pct }
           })(),
+          // ✏️ 정기 개선 2027-01-01 09:35 (새로 추가): 귀가 조치·먼저 귀가로 끝난 날 — 사유 한 줄 (보여 주기만 · 점수 규칙·계산 그대로)
+          //   귀가 조치 메모 '귀가 조치(사유) · 메모' → 사유만 (메모는 안내 문자에 이미 있음) · 먼저 귀가 '아파서 먼저 귀가 · …' → 아파서
+          end: r.note?.startsWith(DISMISS_NOTE)
+            ? { kind: 'dismiss' as const, reason: r.note.match(/^귀가 조치\(([^)]*)\)/)?.[1] ?? '' }
+            : sickOf(r.note)
+              ? { kind: 'sick' as const, reason: sickOf(r.note) as string }
+              : null,
         }
       }),
   }))
@@ -538,6 +545,8 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
           {/* ✏️ 정기 개선 2026-12-21 20:35 (새로 추가): 후기 화면 '지난 근무에서 보기'처럼 앱 안에서 넘어오면 브라우저가 :target을 안 걸어 줌 → 기존 HashFocus가 data-hash-focus를 달아 같은 테두리 (0.3초 뒤 0.3초 · 움직임 줄이기면 없음)
               주소로 바로 열 때는 위 data-target-land(:target)가 그대로 함 */}
           {reviewTodo.length > 0 && <HashFocus prefix="review-todo" />}
+          {/* ✏️ 정기 개선 2027-01-01 09:35 (새로 추가): 대화의 '그날 기록 보기 ›'(#hd-공고-날짜) → 접힌 날짜별 기록을 펼치고 그 줄로 */}
+          <HashFocus prefix="hd-" />
           {/* ✏️ 정기 개선 2026-12-25 02:35 (새로 추가): '이 회사 근무확인서' 줄 — 한 회사에서 한 해 동안 일한 행사를 한 장으로 (/print/certs · 본인 기록만)
               회사 하나만 일했거나 위 회사 칩으로 한 곳을 골랐을 때 · 그해 마친 행사 2개 이상일 때만 · 아이콘 0.25초 톡 (움직임 줄이기면 없음) · 누르면 살짝 눌림 */}
           {certCo && certY && certY.jobs.length >= 2 && (
@@ -875,11 +884,25 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                             · 늦게 시작 {days.filter((d) => d.fix && !d.fix.sent && d.late).length}일
                           </span>
                         )}
+                        {/* ✏️ 정기 개선 2027-01-01 09:35 (새로 추가): 귀가 조치로 끝난 날 — 접힌 채로도 알게 (먼저 귀가는 점수와 상관없어 숫자 안 씀) */}
+                        {days.some((d) => d.end?.kind === 'dismiss') && (
+                          <span className="text-rose-700" data-history-dismiss-count>
+                            {' '}
+                            · 귀가 조치 {days.filter((d) => d.end?.kind === 'dismiss').length}
+                          </span>
+                        )}
                       </summary>
                       {/* ✏️ 2026-11-27 05:36: 펼치면 목록이 위에서 짧게 내려옴 (0.25초 · 움직임 줄이기면 바로 — globals.css 전체 규칙) */}
                       <ul className="mt-1.5 space-y-1 text-[13px] tabular-nums group-open:animate-slide-down group-open:[animation-duration:250ms]">
                         {days.map((d) => (
-                          <li key={d.id} className="space-y-1" data-history-day={d.date}>
+                          // ✏️ 정기 개선 2027-01-01 09:35: id·테두리 더함 — 대화의 귀가 조치·먼저 귀가 안내 '그날 기록 보기 ›'로 오면 이 줄로 내려가 0.3초 테두리 (아래 HashFocus · 움직임 줄이기면 없음)
+                          //   예전: <li key={d.id} className="space-y-1" data-history-day={d.date}>
+                          <li
+                            key={d.id}
+                            id={`hd-${job.id}-${d.date}`}
+                            className="scroll-mt-24 space-y-1 rounded-md data-[hash-focus]:animate-[flash-ring_0.3s_ease-out_0.3s_1] motion-reduce:data-[hash-focus]:animate-none"
+                            data-history-day={d.date}
+                          >
                             <div className="flex items-baseline justify-between gap-3">
                               <span className="min-w-0 truncate">
                                 <b className="font-semibold">{fmtDate(d.date)}</b>
@@ -897,6 +920,36 @@ export default async function HistoryPage(props: PageProps<'/me/history'>) {
                               <p className="text-xs break-keep text-sub" data-history-fixed>
                                 <span className="rounded-full bg-amber-50 px-1.5 py-px text-[11px] font-semibold text-amber-700">담당자가 고침</span>{' '}
                                 {d.fixedBy}
+                              </p>
+                            )}
+                            {/* ✏️ 정기 개선 2027-01-01 09:35 (새로 추가): 귀가 조치·먼저 귀가로 끝난 날 — 칩 + 사유 + 성실 점수 영향 한 줄 (펼칠 때 칩 0.25초 톡 · 움직임 줄이기면 없음)
+                                귀가 조치: '점수 −10' + 이의가 있으면 그 회사 대화로 '문의 ›' · 먼저 귀가(아파서·다쳐서·개인 사정): '점수 그대로' */}
+                            {d.end && (
+                              <p
+                                className={`flex min-w-0 items-center gap-1.5 text-xs ${d.end.kind === 'dismiss' ? 'text-rose-900' : 'text-sky-900'}`}
+                                data-history-end={d.end.kind}
+                                title={d.end.reason || undefined}
+                              >
+                                <span
+                                  className={`shrink-0 rounded-full px-1.5 py-px text-[11px] font-semibold group-open:animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:group-open:animate-none ${d.end.kind === 'dismiss' ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'}`}
+                                >
+                                  {d.end.kind === 'dismiss' ? '귀가 조치' : '먼저 귀가'}
+                                </span>{' '}
+                                {d.end.reason && (
+                                  <span className="min-w-0 truncate" data-history-end-reason>
+                                    {d.end.reason}
+                                  </span>
+                                )}{' '}
+                                <span className={`shrink-0 whitespace-nowrap ${d.end.kind === 'dismiss' ? 'font-semibold text-rose-700' : 'text-sub'}`} data-history-end-score>
+                                  {d.end.kind === 'dismiss' ? '· 점수 −10' : '· 점수 그대로'}
+                                </span>
+                                {/* 띄어쓰기 칸은 화면에 안 보이고 (flex) 읽어 주기에서만 낱말을 나눔 */}
+                                {d.end.kind === 'dismiss' && ' '}
+                                {d.end.kind === 'dismiss' && (
+                                  <Link href={`/me/chat?job=${job.id}`} className="ml-auto shrink-0 font-semibold whitespace-nowrap text-brand-600" data-history-end-ask>
+                                    문의 ›
+                                  </Link>
+                                )}
                               </p>
                             )}
                             {/* ✏️ 정기 개선 2026-12-20 17:35 (새로 추가): 예정보다 일찍 끝난 날 — '예정 18:00 · 4시간 일찍' + 예정 시간 중 일한 만큼 막대

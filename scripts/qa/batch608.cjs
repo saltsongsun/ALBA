@@ -162,7 +162,8 @@ const kmin = () => Math.floor(((Date.now() + 9 * 3600e3) % 864e5) / 60e3)
     // 접힌 줄
     ok("접힌 줄 (JA): '날짜별 기록 2일 · 일찍 끝남 2일'", (await sumText(p, JA)) === '날짜별 기록 2일 · 일찍 끝남 2일', await sumText(p, JA))
     ok("접힌 줄 (JB): '· 일찍 끝남 1일' (5분 일찍은 안 셈)", (await sumText(p, JB)) === '날짜별 기록 2일 · 일찍 끝남 1일', await sumText(p, JB))
-    ok('접힌 줄 (JC 먼저 귀가·귀가 조치): 일찍 끝남 없음', (await sumText(p, JC)) === '날짜별 기록 2일' && (await card(p, JC).locator('[data-history-short-count]').count()) === 0, await sumText(p, JC))
+    // ✏️ 정기 개선 2027-01-01 09:35: 접힌 줄에 '· 귀가 조치 n'이 새로 붙음 (예전: === '날짜별 기록 2일') — 일찍 끝남은 여전히 안 셈
+    ok('접힌 줄 (JC 먼저 귀가·귀가 조치): 일찍 끝남 없음', (await sumText(p, JC)) === '날짜별 기록 2일 · 귀가 조치 1' && (await card(p, JC).locator('[data-history-short-count]').count()) === 0, await sumText(p, JC))
     ok('접힌 줄 (JD 지급 끝남·요청 보냄): 안 셈', (await sumText(p, JD)) === '날짜별 기록 2일' && (await card(p, JD).locator('[data-history-short-count]').count()) === 0, await sumText(p, JD))
     ok("접힌 줄 (JE 밤샘): '· 일찍 끝남 1일'", (await sumText(p, JE)) === '날짜별 기록 1일 · 일찍 끝남 1일', await sumText(p, JE))
     ok("접힌 줄 (JF): '· 고친 날 1 · 일찍 끝남 1일'", (await sumText(p, JF)) === '날짜별 기록 2일 · 고친 날 1 · 일찍 끝남 1일', await sumText(p, JF))
