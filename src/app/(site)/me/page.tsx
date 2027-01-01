@@ -84,6 +84,7 @@ import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-
 import { DayTimesMark, DayTimesRows } from '@/components/DayTimesNote' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜별 시간 칩·목록 (새 부품)
 import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정기 개선 2026-12-27 12:35: 내 근무일 그날 시간 (예정 근무 카드 칩·첫날 줄 · 새로 추가)
 import { holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 11:35: 주간 칸 빨간 날 (새로 추가)
+import LandOn from '@/components/LandOn' // ✏️ 정기 개선 2027-01-02 06:35 (새로 추가): ?land=open-work
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -2166,6 +2167,10 @@ export default async function MePage(props: PageProps<'/me'>) {
           )
         ) : (
           <div className="stagger space-y-3">
+            {/* ✏️ 정기 개선 2027-01-02 06:35 (새로 추가): 채팅 등에서 '근무 시작'이 '아직 종료하지 않은 근무'에 막혀 넘어오면(?land=open-work) 그 근무 칸 가운데로 + 둘레 한 번 (내 기록만) */}
+            {sp.land === 'open-work' && openAtt && todayApps.some((x) => x.job_id === openAtt.job_id) && (
+              <LandOn id={`today-${todayApps.find((x) => x.job_id === openAtt.job_id)!.id}`} />
+            )}
             {[...todayApps]
               // 오늘 근무가 여럿이면 (예: 낮엔 A회사, 밤엔 B회사) 지금 할 근무가 맨 위:
               // 근무 중 → 아직 남은 근무 → 마친 근무 → 기록 없이 시간이 지난 근무 (지난 근무가 다음 근무를 아래로 밀지 않게)
@@ -2187,7 +2192,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               const otherApp = otherOpen ? (todayApps.find((x) => x.job_id === otherOpen.job_id) ?? null) : null
               return (
                 // ✏️ 정기 개선 2026-12-16 18:35: 카드마다 id(today-…) + 눌러 내려오면 테두리 한 번 (data-target-land · 움직임 줄이기면 없음) — 예전: id·scroll-mt-24·data-target-land 없음
-                <div key={a.id} id={`today-${a.id}`} data-target-land className={`card relative scroll-mt-24 space-y-4 ring-1 ${over ? 'ring-line' : 'ring-brand-100'}`} data-today-card={over ? 'over' : ''}>
+                // ✏️ 정기 개선 2027-01-02 06:35: data-open-work (종료 안 한 근무 칸 표시 · '근무 시작'이 막혔을 때 이 칸으로 데려감) — 그 밖엔 그대로
+                <div key={a.id} id={`today-${a.id}`} data-target-land className={`card relative scroll-mt-24 space-y-4 ring-1 ${over ? 'ring-line' : 'ring-brand-100'}`} data-today-card={over ? 'over' : ''} data-open-work={open ? job.id : undefined}>
                   <div>
                     {/* ✏️ 정기 개선 2026-12-09 02:35: 회사는 첫 글자 표시 + 부르는 이름, 행사 이름은 그 뒤 (길면 행사 이름부터 줄어듦)
                         예전: <p className="truncate text-xs font-semibold text-mute">{['🏢 회사 이름', job.event_name].join(' · ')}</p> */}

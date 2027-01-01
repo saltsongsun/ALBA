@@ -34,6 +34,7 @@ import { onPhoneInput, phoneShown } from './phoneTyping'
 import Fold from './Fold'
 import BigSign, { type BigInk } from './BigSign' // ✏️ 정기 개선 2026-12-30 09:35: 서명란 '크게 쓰기' (새로 추가)
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
+import OpenWorkJump from './OpenWorkJump' // ✏️ 정기 개선 2027-01-02 06:35 (새로 추가): 출근이 막혔을 때 종료할 근무로
 import type { BreakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
 
 type GeoProblem = 'denied' | 'failed'
@@ -676,7 +677,8 @@ export function ClockPanel({
             근무 중 · {open.startText} 시작
           </span>
           {/* 분이 바뀔 때마다 숫자가 살짝 톡 (지금도 세고 있다는 느낌) */}
-          <span key={elapsedText(open.clock_in, now)} className="shrink-0 animate-pop text-sm font-bold tabular-nums" data-elapsed>
+          {/* ✏️ 정기 개선 2027-01-02 06:35: 막 시작해 '0분'이면 흐리게 (1분부터 또렷 · 글자는 그대로) — 예전 className="shrink-0 animate-pop text-sm font-bold tabular-nums" */}
+          <span key={elapsedText(open.clock_in, now)} className={`shrink-0 animate-pop text-sm font-bold tabular-nums transition-opacity duration-200 motion-reduce:transition-none ${now - new Date(open.clock_in).getTime() < 60_000 ? 'opacity-45' : ''}`} data-elapsed>
             {elapsedText(open.clock_in, now)}
           </span>
         </div>
@@ -910,6 +912,8 @@ export function ClockPanel({
       {/* ✏️ 정기 개선 2027-01-01 17:35: 누르고 기다리는 동안엔 위 안내(ClockWait)가 대신 보여서 숨김 (예전: {useLocation && !result && !geo && <p …>버튼을 누르면 현장 위치도 함께 기록돼요.</p>}) */}
       {useLocation && !result && !geo && !(pending && !stuck && (step === LOCATING || step === RECORDING)) && <p className="text-center text-xs text-mute">버튼을 누르면 현장 위치도 함께 기록돼요.</p>}
       <FormMessage state={result} />
+      {/* ✏️ 정기 개선 2027-01-02 06:35 (새로 추가): '아직 종료하지 않은 근무'에 막혔으면 그 근무로 바로 가는 한 줄 (같은 화면이면 그 칸으로 · 아니면 내 근무로) */}
+      {!open && !pending && !result?.ok && result?.openJob && <OpenWorkJump job={result.openJob} day={result.openDay} />}
       {/* ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): '멀어서' 막혔으면 바로 아래 거리 막대 + 다음에 할 일 (근무 시작 전 · 처리 중엔 숨김) — 예전: 빨간 글 한 줄만 */}
       {!open && !pending && result?.gps && result.dist != null && result.radius != null && (
         <GpsGauge dist={result.dist} radius={result.radius} acc={acc} routeHref={routeHref} />

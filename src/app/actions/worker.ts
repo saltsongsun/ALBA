@@ -343,7 +343,9 @@ export async function changeDates(appId: string, form: FormData) {
  * 근무자 화면에 행사장까지 거리 막대·남은 거리를 그리는 데만 씀 (막는 규칙·오류 문구는 예전 그대로)
  * 예전: { ok, error, gps }만
  */
-export type ClockResult = { ok?: string; error?: string; gps?: boolean; dist?: number; radius?: number }
+// ✏️ 정기 개선 2027-01-02 06:35: openJob·openDay — '아직 종료하지 않은 근무'에 막혔을 때 그 근무의 공고·날짜 (내 기록만 · 화면의 '종료하러 가기' 길 안내용, 막는 규칙·문구는 그대로)
+//   예전: export type ClockResult = { ok?: string; error?: string; gps?: boolean; dist?: number; radius?: number }
+export type ClockResult = { ok?: string; error?: string; gps?: boolean; dist?: number; radius?: number; openJob?: string; openDay?: string }
 
 function distanceM(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6_371_000
@@ -388,7 +390,9 @@ export async function clockIn(jobId: string, lat: number | null, lng: number | n
     revalidatePath(`/jobs/${job.id}`)
   }
   if (pendingDocs || fresh.length) return { error: '근로계약서 등 서류에 먼저 서명해 주세요.' }
-  if (open?.length) return { error: '아직 종료하지 않은 근무가 있습니다. 먼저 근무 종료를 눌러 주세요.' }
+  // ✏️ 정기 개선 2027-01-02 06:35: 막힌 근무(내 기록)의 공고·날짜도 함께 돌려줌 — 화면이 그 근무 칸으로 데려가게 (문구·규칙은 그대로)
+  //   예전: if (open?.length) return { error: '아직 종료하지 않은 근무가 있습니다. 먼저 근무 종료를 눌러 주세요.' }
+  if (open?.length) return { error: '아직 종료하지 않은 근무가 있습니다. 먼저 근무 종료를 눌러 주세요.', openJob: open[0].job_id, openDay: open[0].work_date }
 
   const pos = coords(lat, lng)
   let distance: number | null = null
