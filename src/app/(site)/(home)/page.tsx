@@ -197,6 +197,19 @@ export default async function HomePage(props: PageProps<'/'>) {
   // 예전: myLive.filter((r) => r.status === 'applied').length (오늘 끝난 행사 지원도 '대기'로 셈)
   const hereWaiting = company ? myLive.filter((r) => r.status === 'applied' && !lapsedToday(r)).length : 0
   const hereLapsed = company ? myLive.filter(lapsedToday).length : 0
+  // ✏️ 정기 개선 2027-01-02 00:35 — 새로 추가: 확정된 내 근무(끝나지 않은 것)에 담당자가 보낸 '📢 공지' 중 아직 안 읽은 것 → 인사 줄 '새 공지 n건'
+  //   내 대화방(thread_user_id = 나) · 담당자가 보낸 것 · 안 읽은 것 · 그 공고 것만(job_id) · 글의 회사 = 그 공고 회사 (아래에서 한 번 더) · 못 읽으면 없는 셈
+  //   다른 읽기와 함께 돌고 인사 줄을 만들 때 기다림
+  type NoticeNew = { job_id: string | null; company_id: string | null; created_at: string; body: string | null }
+  const noticeJobIds = user ? myLive.filter((r) => r.status === 'approved').map((r) => r.job_id) : []
+  const noticeNewP = noticeJobIds.length
+    ? byIds<NoticeNew>(noticeJobIds, (part) =>
+        db().from('messages').select('job_id, company_id, created_at, body').eq('thread_user_id', user!.id).eq('from_admin', true).is('read_at', null).like('body', '📢 공지%').in('job_id', part),
+      ).then(
+        (r) => (r.error ? [] : r.data),
+        () => [],
+      )
+    : Promise.resolve([] as NoticeNew[])
   // 회사 공고 모음: 이 회사 담당자가 보낸 답장 가운데 아직 안 읽은 것 ('문의' 버튼에 숫자로)
   const coUnread =
     // ✏️ 정기 개선 2026-12-03 22:36: 오늘 끝난 행사 지원(결과)만 있어도 '문의' 버튼이 그대로 보여서 답장 수도 셈 (예전: hereApproved + hereWaiting > 0)
@@ -523,7 +536,15 @@ export default async function HomePage(props: PageProps<'/'>) {
   //   예전: const helloHref = otWait > 0 && (!todayJob || todayState === 'done') ? '/me#ot-confirm' : '/me'
   const roleWait = await roleWaitP
   const free = !todayJob || todayState === 'done'
-  const helloHref = otWait > 0 && free ? '/me#ot-confirm' : roleWait > 0 && free ? '/me#role-offer' : '/me'
+  // ✏️ 정기 개선 2027-01-02 00:35: 안 읽은 '📢 공지' — 글의 회사가 그 공고 회사와 같은 것만 · 본문이 '📢 공지'로 시작하는 것만 (새것 먼저)
+  const jobCo = new Map(myLive.map((r) => [r.job_id, r.job!.company_id]))
+  const noticeNew = (await noticeNewP)
+    .filter((m) => !!m.job_id && !!m.company_id && (m.body ?? '').startsWith('📢 공지') && jobCo.get(m.job_id) === m.company_id)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+  // ✏️ 정기 개선 2027-01-02 00:35: 연장 확인·역할 제안이 없고 오늘 할 일도 없으면, 새 공지가 온 회사 문의함으로 바로 (내 근무의 공지 칸을 누른 것과 같은 곳 · 열면 읽음)
+  //   예전: const helloHref = otWait > 0 && free ? '/me#ot-confirm' : roleWait > 0 && free ? '/me#role-offer' : '/me'
+  const helloHref =
+    otWait > 0 && free ? '/me#ot-confirm' : roleWait > 0 && free ? '/me#role-offer' : noticeNew.length > 0 && free ? `/me/chat?co=${noticeNew[0].company_id}` : '/me'
   // ✏️ 정기 개선 2026-12-13 01:35 (새로 추가): 오늘 나에게 적용되는 근무시간 — 내 근무의 오늘 카드와 같은 기준
   //   (출퇴근 기록에 묶인 시간 → 오늘 동의한 변경 → 공고 시간). 담당자가 공고 시간을 바꿔 내 답을 기다리면 기록은 예전 시간이라,
   //   예전엔 카드에 공고(바뀐) 시간이 보이고 시작까지 남은 시간·'시간 지남'도 공고 시간으로 셌음
@@ -659,6 +680,8 @@ export default async function HomePage(props: PageProps<'/'>) {
       otWait > 0 && { key: 'ot', text: `연장 확인 ${otWait}건`, dot: 'bg-amber-400' },
       // ✏️ 정기 개선 2026-12-23 07:35 (새로 추가): 답할 역할 제안 — 내가 답해야 하는 일이라 확정·대기보다 앞 (파란 점 · 처음 보일 때 0.25초 톡)
       roleWait > 0 && { key: 'role', text: `역할 제안 ${roleWait}건`, dot: 'bg-brand-500', pop: true },
+      // ✏️ 정기 개선 2027-01-02 00:35 (새로 추가): 확정된 근무에 담당자가 보낸 '📢 공지'를 아직 안 읽었으면 — 읽어야 하는 것이라 확정·대기보다 앞 (주황 점 · 처음 보일 때 0.25초 톡)
+      noticeNew.length > 0 && { key: 'notice', text: `새 공지 ${noticeNew.length}건`, dot: 'bg-amber-500', pop: true },
       upcomingCount > 0 && { key: 'approved', text: `확정 ${upcomingCount}건`, dot: 'bg-emerald-500' },
       waitingCount > 0 && { key: 'waiting', text: `확정 대기 ${waitingCount}건`, dot: 'bg-amber-400' },
       lapsedCount > 0 && { key: 'result', text: `지원 결과 ${lapsedCount}건`, dot: 'bg-gray-400' },

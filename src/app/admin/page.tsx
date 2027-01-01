@@ -1110,7 +1110,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       // ✏️ 정기 개선 2026-12-26 08:35: meet: 0, meetToday: 0 추가 (예전: … vpay: 0, vpaySum: 0, joined: true)
       // ✏️ 정기 개선 2026-12-30 07:35: w27: 0 추가 (예전: … meet: 0, meetToday: 0, joined: true)
       // ✏️ 정기 개선 2026-12-31 12:35: hol: 0, holDate·holName: null 추가 (예전: … meetToday: 0, w27: 0, joined: true)
-      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, meet: 0, meetToday: 0, w27: 0, hol: 0, holDate: null as string | null, holName: null as string | null, joined: true })),
+      // ✏️ 정기 개선 2027-01-02 00:35: notice: 0 추가 (예전: … holDate: null, holName: null, joined: true)
+      .map((c) => ({ id: c.id, name: c.name, n: 0, waiting: 0, today: 0, tomorrow: 0, unsigned: 0, lapsed: 0, payLate: 0, join: 0, worked: 0, nodoc: 0, absent: 0, overEnd: 0, change: 0, changeToday: 0, sick: 0, ot: 0, arrive: 0, vpay: 0, vpaySum: 0, meet: 0, meetToday: 0, w27: 0, hol: 0, holDate: null as string | null, holName: null as string | null, notice: 0, joined: true })),
   ]
   // 지금 회사에 새로 합류했으면: 대표 관리자 이름 (관리자 목록에서 연락처를 보도록 · 못 읽으면 이름 없이)
   const joinedHere = joined.includes(admin.companyId)
@@ -2142,6 +2143,19 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     집결 없음 <b className={c.meetToday > 0 ? 'text-rose-600' : 'text-amber-600'}>{c.meet}</b>
                   </span>
                 )}
+                {/* ✏️ 정기 개선 2027-01-02 00:35 — 새로 추가: 그 회사 내일 시작하는 공고 중 확정자가 있는데 '📢 공지'를 한 번도 안 보낸 공고 수
+                    (회사를 바꾸면 '공지 안 보냄 · 내일 근무' 할 일 → 그 공고 공지 칸 · 전날 밤 '내일 어디로 몇 시까지?' 문의 줄이기)
+                    그 회사 할 일과 같은 규칙(noticeLeftOn · 그 회사 공고·그 회사 문의함만) · 내일 일이라 주황 · 알려 주기만 (보내는 규칙 그대로)
+                    다른 칩과 같은 꼴로 짧게 · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻 */}
+                {c.notice > 0 && (
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] whitespace-nowrap motion-reduce:animate-none"
+                    title={`내일 근무 확정자가 있는데 '📢 공지'를 한 번도 안 보낸 공고 ${c.notice}개`}
+                    data-other-notice={c.notice}
+                  >
+                    공지 안 보냄 <b className="text-amber-600">{c.notice}</b>
+                  </span>
+                )}
                 {/* ✏️ 정기 개선 2026-12-30 07:35 — 새로 추가: 그 회사 진행·예정 공고 중 1/1부터 2027년 최저임금(시급 10,700원)보다 낮아지는 공고 수 (회사를 바꾸면 '2027년 최저임금보다 낮은 공고' 할 일)
                     새해 전에 고칠 공고가 있는 회사를 회사를 바꾸지 않고 알게 · 급하지 않으니 주황 · 알려 주기만 (저장 기준·급여 계산은 그대로)
                     다른 칩과 같은 꼴로 짧게 · 처음 보일 때 톡 (0.25초 · 움직임 줄이기면 끔) · 길게 누르면 전체 뜻 */}
@@ -2254,7 +2268,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                 ) : (
                   c.tomorrow > 0 &&
                   c.change === 0 &&
-                  c.meet === 0 && ( // ✏️ 정기 개선 2026-12-11 00:35: 'c.change === 0 &&' 추가 · ✏️ 정기 개선 2026-12-26 08:35: 'c.meet === 0 &&' 추가
+                  c.meet === 0 && // ✏️ 정기 개선 2026-12-11 00:35: 'c.change === 0 &&' 추가 · ✏️ 정기 개선 2026-12-26 08:35: 'c.meet === 0 &&' 추가
+                  c.notice === 0 && ( // ✏️ 정기 개선 2027-01-02 00:35: 'c.notice === 0 &&' 추가 ('공지 안 보냄'이 보이면 내일 근무가 있다는 뜻이라 '내일 행사'를 줄임 · 예전: c.meet === 0 && ( …)
                     <span className="shrink-0 whitespace-nowrap" data-other-tomorrow>
                       내일 행사 <b className="text-brand-600">{c.tomorrow}</b>
                     </span>
