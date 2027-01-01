@@ -6,7 +6,7 @@
 // · CopyToPick: 회사가 여러 곳일 때 고르는 칸 — 이미 복사한 회사는 ' · 복사함'을 붙이고, 처음엔 아직 안 한 회사를 고름
 //   이미 복사한 회사를 고르면 '복사' 버튼이 두 번 눌러 확인으로 (한 번 더 누르면 예전처럼 복사 · 서버의 복사 규칙은 그대로)
 // · 움직임: 줄은 더보기 목록과 함께 차례로 떠오름(.stagger) · 버튼 0.15초 눌림 · 바꾸는 중 도는 고리 · 움직임 줄이기면 모두 없음
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react' // ✏️ 정기 개선 2027-01-01 13:35: useEffect·useRef 더함 · 예전: import { useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import { switchCompany } from '@/app/actions/company'
 import { companyParts } from './CompanyMark'
@@ -78,9 +78,17 @@ export function CopyToPick({ companies, copied }: { companies: { id: string; nam
   const done = new Set(copied)
   const [pick, setPick] = useState(() => (companies.find((c) => !done.has(c.id)) ?? companies[0]).id)
   const again = done.has(pick)
+  // ✏️ 정기 개선 2027-01-01 13:35 (새로 추가): 고른 회사의 '‘둘째’에 복사함' 줄에 표시(data-again-pick)를 달아 둠 — '또 복사?'를 한 번 누르면 그 줄만 테두리 + 짧게 흔들림(globals.css)
+  //   같은 더보기 목록 안의 줄만 · 회사 번호는 위 companies(서버가 준 내 다른 회사)에서 고른 값 그대로 비교 · 움직임 줄이기면 테두리만
+  const selRef = useRef<HTMLSelectElement>(null)
+  useEffect(() => {
+    const list = selRef.current?.closest('[data-more-list]')
+    list?.querySelectorAll('form[data-copied-to]').forEach((f) => f.toggleAttribute('data-again-pick', f.getAttribute('data-copied-to') === pick))
+  }, [pick])
   return (
     <>
-      <select name="company" className="input min-w-0 flex-1 py-2 text-sm" aria-label="복사할 회사" value={pick} onChange={(e) => setPick(e.target.value)}>
+      {/* ✏️ 정기 개선 2027-01-01 13:35: ref={selRef} 더함 (나머지 그대로) */}
+      <select ref={selRef} name="company" className="input min-w-0 flex-1 py-2 text-sm" aria-label="복사할 회사" value={pick} onChange={(e) => setPick(e.target.value)}>
         {companies.map((c) => (
           <option key={c.id} value={c.id}>
             {c.name}

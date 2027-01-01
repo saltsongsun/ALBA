@@ -5,7 +5,7 @@ import Flash from '@/components/Flash'
 import Fold from '@/components/Fold'
 import JobForm from '@/components/JobForm'
 import OneAtATime from '@/components/OneAtATime'
-import { SubmitButton } from '@/components/ui'
+import { ConfirmSubmit, SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2027-01-01 13:35: ConfirmSubmit 더함 (이미 가져온 공고는 두 번 눌러 확인) · 예전: import { SubmitButton } from '@/components/ui'
 import { importJobFromCompany } from '@/app/actions/admin'
 import { fmtDate } from '@/lib/time'
 import { getSettings, hasSeal } from '@/lib/data'
@@ -17,9 +17,13 @@ import { otherCompanyContracts } from '@/lib/otherTemplates'
 import { missingSetup } from '@/lib/setup'
 import { recentJobValues, recentTimes } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-30 14:35: recentTimes 더함 (예전: recentJobValues만)
 import NewJobCoSwitch from '@/components/NewJobCoSwitch' // ✏️ 정기 개선 2027-01-01 10:35: '다른 회사에 올리나요?' 칩 (새 파일)
+import { importedHereOf } from '@/lib/copiedTo' // ✏️ 정기 개선 2027-01-01 13:35: 이미 이 회사로 가져온 공고 (새로 더함)
 import { sameDayJobs } from '@/lib/sameDayJobs' // ✏️ 정기 개선 2026-12-18 21:35: 같은 날 다른 행사 (새로 추가)
 
 export const metadata: Metadata = { title: '새 공고' }
+
+// ✏️ 정기 개선 2027-01-01 13:35 (새로 추가): 가져온 공고 상태 글자 (공고 화면 '더보기'의 복사한 회사 줄과 같은 말)
+const IMPORT_STATUS: Record<string, string> = { draft: '임시 저장', open: '모집 중', closed: '마감', done: '끝남', cancelled: '취소' }
 
 export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   const admin = await requireAdmin()
@@ -74,6 +78,9 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   // ✏️ 정기 개선 2026-12-31 06:35: 이 회사에 장소가 적힌 지난 공고가 없을 때도 같은 내 다른 회사 공고에서 장소 2개 ('최근 장소' 칩 자리에 '내 다른 회사')
   //   장소명·주소·좌표·반경만 넘김 (제목·회사 이름·사람 정보 없음) · 시간과 장소는 따로: 이 회사 값이 있으면 그 값 그대로 · 못 읽으면 칩 없이 그대로
   //   예전: !recent0.times?.length 일 때만 읽고 select('start_time, end_time, conditions, company_id, status, created_at') · times만 채움
+  // ✏️ 정기 개선 2027-01-01 13:35 (새로 추가): '내 다른 회사 공고로 시작' 목록의 공고를 이미 이 회사로 가져왔거나 복사해 왔는지 (같은 공고가 겹으로 생기는 실수 막기)
+  //   지금 회사(admin.companyId)가 받은 기록만 · 가져온 공고가 지금도 이 회사에 있을 때만 · 못 읽으면 표시 없이 예전처럼
+  const importedHere = others.length ? await importedHereOf(others.map((j) => j.id), admin.companyId).catch(() => new Map<string, never>()) : new Map<string, never>()
   const needTimes = !recent0.times?.length
   const needPlaces = !recent0.places.length
   // ✏️ 정기 개선 2026-12-31 07:35 (새로 추가): 지급일 안내·복장·준비물도 이 회사 지난 공고에 없으면 같은 내 다른 회사 공고에서 2개씩 (칸마다 따로 · 글자만 넘김 · 현장 담당자처럼 사람 정보는 안 가져옴)
@@ -170,10 +177,40 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
                       {mine.find((c) => c.id === j.company_id)?.name} · {fmtDate(j.start_date)}
                     </span>
                     <span className="block truncate text-sm font-semibold">{j.title}</span>
+                    {/* ✏️ 정기 개선 2027-01-01 13:35 (새로 추가): 이미 이 회사로 가져온 공고면 '✓ 1/1 가져옴 · 2번 · 임시 저장 · 보기 ›' 한 줄 (가져온 공고로 바로 · 임시 저장이면 고치기 화면)
+                        같은 회사 공고라 회사 바꾸기 없이 바로 이동 · 나타날 때 0.25초 pop · '또 가져오기?'를 한 번 누르면 이 줄에 테두리 + 짧게 흔들림(globals.css) · 움직임 줄이기면 없음 */}
+                    {importedHere.get(j.id) &&
+                      (() => {
+                        const h = importedHere.get(j.id)!
+                        return (
+                          <Link
+                            href={h.status === 'draft' ? `/admin/jobs/${h.jobId}/edit` : `/admin/jobs/${h.jobId}`}
+                            className="mt-1 flex w-fit max-w-full min-w-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 rounded-full bg-emerald-50 py-0.5 pr-2 pl-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 transition active:scale-[0.98] motion-reduce:animate-none motion-reduce:transition-none"
+                            title={`${h.md}에 이 회사로 가져온 공고${h.count > 1 ? ` (모두 ${h.count}번)` : ''} 보기`}
+                            data-imported-line={h.jobId}
+                          >
+                            <span aria-hidden className="grid size-3.5 shrink-0 place-items-center rounded-full bg-emerald-500 text-[9px] text-white">
+                              ✓
+                            </span>
+                            <span className="min-w-0 truncate">
+                              {h.md} 가져옴{h.count > 1 ? ` · ${h.count}번` : ''} · {IMPORT_STATUS[h.status] ?? h.status}
+                            </span>
+                            <span className="shrink-0 whitespace-nowrap text-emerald-700">보기 ›</span>
+                          </Link>
+                        )
+                      })()}
                   </span>
-                  <SubmitButton className="btn-soft btn-sm shrink-0 whitespace-nowrap" pendingText="가져오는 중…" track="다른 회사 공고 가져오기">
-                    가져오기
-                  </SubmitButton>
+                  {/* ✏️ 정기 개선 2027-01-01 13:35: 이미 가져온 공고면 두 번 눌러 확인 ('또 가져오기?' · 4초 안에 한 번 더 누르면 예전처럼 가져옴 · 서버 규칙은 그대로) · 아니면 예전 버튼 그대로
+                      예전: <SubmitButton className="btn-soft btn-sm shrink-0 whitespace-nowrap" pendingText="가져오는 중…" track="다른 회사 공고 가져오기">가져오기</SubmitButton> 만 */}
+                  {importedHere.has(j.id) ? (
+                    <ConfirmSubmit className="btn-soft btn-sm shrink-0 whitespace-nowrap" confirmText="또 가져오기?" track="다른 회사 공고 다시 가져오기">
+                      가져오기
+                    </ConfirmSubmit>
+                  ) : (
+                    <SubmitButton className="btn-soft btn-sm shrink-0 whitespace-nowrap" pendingText="가져오는 중…" track="다른 회사 공고 가져오기">
+                      가져오기
+                    </SubmitButton>
+                  )}
                 </form>
               ))}
             </OneAtATime>

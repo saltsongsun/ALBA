@@ -586,7 +586,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
                   </form>
                   {/* 내가 맡은 다른 회사로 복사 (정기 개선 2026-11-24 11:35 · 대표·관리자로 있는 회사만 · 서버가 다시 확인) */}
                   {copyTo.length === 1 && (
-                    <form action={copyJobToCompany.bind(null, job.id)} data-copy-to>
+                    // ✏️ 정기 개선 2027-01-01 13:35: data-copy-one 더함 (회사 한 곳일 때 '또 복사'를 한 번 누르면 복사함 줄 강조 · globals.css) · 예전: <form action={…} data-copy-to>
+                    <form action={copyJobToCompany.bind(null, job.id)} data-copy-to data-copy-one>
                       <input type="hidden" name="company" value={copyTo[0].id} />
                       {/* ✏️ 정기 개선 2027-01-01 12:35: 이미 이 회사로 복사했으면 두 번 눌러 확인 (한 번 더 누르면 예전처럼 복사) · 아니면 예전 버튼 그대로
                           예전: <SubmitButton className={MENU_ROW} pendingText="복사하는 중…">…</SubmitButton> 만 */}
