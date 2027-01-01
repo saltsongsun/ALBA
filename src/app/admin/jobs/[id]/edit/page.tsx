@@ -103,6 +103,9 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
             () => null,
           )
       : null
+  // ✏️ 정기 개선 2027-01-01 15:35 (새로 추가): 현장 담당자 '나로 채우기'에 쓸 내 이름·번호 (새 공고 화면과 같은 규칙 · 운영자가 둘러볼 때·번호 없으면 없음)
+  const myRole = admin.companies.find((c) => c.id === admin.companyId)?.role
+  const myFill = myRole && myRole !== 'super' && admin.phone ? { name: admin.name, phone: admin.phone } : undefined
   return (
     <div className="mx-auto max-w-3xl">
       <Flash m={sp.m} />
@@ -111,7 +114,8 @@ export default async function EditJobPage(props: PageProps<'/admin/jobs/[id]/edi
       </Link>
       {origin && <CopyOrigin now={admin.companyName} from={origin} />}
       <h1 className="mt-2 mb-4 text-2xl font-extrabold">공고 수정</h1>
-      <JobForm job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} sameDay={job.status === 'cancelled' ? [] : sameDay /* ✏️ 정기 개선 2026-12-18 21:35 */} meetingRecent={meetingRecent /* ✏️ 정기 개선 2026-12-26 08:35 */} />
+      {/* ✏️ 정기 개선 2027-01-01 15:35: me 추가 (현장 담당자 두 칸이 비었을 때 '나로 채우기' · 이 회사 관리자로 들어온 경우만) — 나머지 속성은 예전 그대로 */}
+      <JobForm me={myFill} job={job} templates={templates} otherTpls={otherTpls} defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }} approved={approved} applied={applied /* ✏️ 정기 개선 2026-12-10 15:35 */} fallbackContact={contactLabel(settings)} openSchedule={sp.open === 'schedule'} sameDay={job.status === 'cancelled' ? [] : sameDay /* ✏️ 정기 개선 2026-12-18 21:35 */} meetingRecent={meetingRecent /* ✏️ 정기 개선 2026-12-26 08:35 */} />
     </div>
   )
 }

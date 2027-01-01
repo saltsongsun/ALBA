@@ -667,6 +667,7 @@ export default function JobForm({
   openSchedule = false,
   sameDay = [], // ✏️ 정기 개선 2026-12-18 21:35: 새로 추가
   meetingRecent = [], // ✏️ 정기 개선 2026-12-26 08:35: 새로 추가
+  me, // ✏️ 정기 개선 2027-01-01 15:35: 새로 추가 — 현장 담당자 두 칸이 비었을 때 '나로 채우기'
 }: {
   job: Job | null
   templates: Tpl[]
@@ -689,10 +690,14 @@ export default function JobForm({
   sameDay?: DayJob[]
   /** ✏️ 정기 개선 2026-12-26 08:35 (새로 추가): 공고 수정 · 집결 장소가 비어 있을 때 이 회사 지난 공고에 쓴 집결 장소 (최근 2개 · 눌러서 넣음) */
   meetingRecent?: string[]
+  /** ✏️ 정기 개선 2027-01-01 15:35 (새로 추가): 지금 관리자 본인 이름·번호 (이 회사 관리자로 들어온 경우만 · 운영자가 둘러볼 때·번호 없으면 없음) — 현장 담당자 두 칸이 다 비면 한 번에 채우는 칩 */
+  me?: { name: string; phone: string }
 }) {
   const [state, action] = useActionState(saveJob.bind(null, job?.id ?? null), null)
   // 현장 담당 번호를 썼는지 (비우면 근무자에게 무엇이 보이는지 바로 아래에 알려 줌 · 최근 담당 칩으로 채워도 같게)
   const [mgrPhone, setMgrPhone] = useState(() => !!job?.manager_phone)
+  // ✏️ 정기 개선 2027-01-01 15:35: '나로 채우기'를 눌렀는지 (눌렀으면 칩 대신 '✓ 내 이름·번호를 넣었어요' 한 줄 · 새로 추가)
+  const [meDone, setMeDone] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const [est, setEst] = useState(() => (job ? estimateDay(job) : null))
   // ✏️ 정기 개선 2026-11-27 13:36: 새 공고도 처음부터 '공고 시간대로 일하면 하루 …원' (기본 시간·시급으로 · 예전엔 한 칸을 고쳐야 나타났음 · 계산은 그대로)
@@ -794,6 +799,8 @@ export default function JobForm({
   }, [])
 
   const v = (k: string) => String(fd?.get(k) ?? '').trim()
+  // ✏️ 정기 개선 2027-01-01 15:35 (새로 추가): 현장 담당자 이름·번호가 둘 다 비었는지 ('나로 채우기' 칩 · 다시 다 지우면 칩이 다시 나옴)
+  const mgrEmpty = !!fd && !v('manager_name') && !v('manager_phone').replace(/\D/g, '')
   const brief = (text: string) => (fd ? text : '\u00a0')
   // ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 저장된 공고와 지금 입력값이 다른 항목 (서버가 알림으로 보내는 7가지만) · 보내는지(서버 조건 그대로) · 시간이 바뀌면 확정자에게 동의를 묻는지
   const changes = job && job.status !== 'cancelled' ? changesOf(job, fd) : []
@@ -1492,8 +1499,16 @@ export default function JobForm({
       </Fold>
 
       {/* ✏️ 정기 개선 2026-12-31 07:35: 다 비어 있고 내 다른 회사 복장·준비물 칩이 있으면 접힌 요약 끝에 '· 내 다른 회사 값 있음' (펼치기 전에 보이게 · 예전: 늘 '복장·준비물·현장 담당자') */}
+      {/* ✏️ 정기 개선 2027-01-01 15:35: 현장 담당 번호가 비었고 대신 보일 회사 번호도 없으면 접힌 제목 옆에 '📞 연락처 없음' (펼치지 않아도 보이게 · 아래 칸의 안내와 같은 조건 · 채우면 사라짐 · 톡 0.25초, 움직임 줄이기면 그냥) · 예전: badge 없음 */}
       <Fold
         title="근무 안내"
+        badge={
+          !mgrPhone && !fallbackContact ? (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-amber-700 ring-1 ring-amber-200 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-contact-badge>
+              📞 연락처 없음
+            </span>
+          ) : undefined
+        }
         summary={brief(
           [v('dress_code') && `복장 ${v('dress_code')}`, v('supplies') && `준비물 ${v('supplies')}`, v('manager_name') && `담당 ${v('manager_name')}`]
             .filter(Boolean)
@@ -1545,6 +1560,29 @@ export default function JobForm({
             items={recent.managers.map((m) => ({ key: `${m.name}|${m.phone}`, text: [m.name, phoneShown(m.phone)].filter(Boolean).join(' ') }))}
             onPick={(i) => put({ manager_name: recent.managers[i].name, manager_phone: phoneShown(recent.managers[i].phone) })}
           />
+        )}
+        {/* ✏️ 정기 개선 2027-01-01 15:35 (새로 추가): 현장 담당자 이름·번호가 둘 다 비어 있으면 '나로 채우기' 칩 (내 이름·번호를 두 칸에 넣기만 · 저장은 그대로 '등록/저장'을 눌러야 · 최근 담당에 내 번호가 있으면 없음)
+            넣은 뒤엔 '✓ 내 이름·번호를 넣었어요 · 현장 담당이 따로 있으면 고쳐 주세요' 한 줄 (톡 0.25초 · 움직임 줄이기면 그냥 나타남) */}
+        {me && mgrEmpty && !(recent?.managers ?? []).some((m) => m.phone.replace(/\D/g, '') === me.phone.replace(/\D/g, '')) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-me-fill>
+            <span className="shrink-0 text-xs font-semibold text-mute">바로 넣기</span>
+            <button
+              type="button"
+              className="max-w-[15rem] truncate rounded-full border border-line px-3 py-1.5 text-[13px] font-semibold text-sub transition hover:border-brand-500 hover:text-brand-700 active:scale-95"
+              onClick={() => {
+                put({ manager_name: me.name, manager_phone: phoneShown(me.phone) })
+                setMgrPhone(true)
+                setMeDone(true)
+              }}
+            >
+              🙋 나 · {me.name} {phoneShown(me.phone)}
+            </button>
+          </div>
+        )}
+        {me && meDone && !mgrEmpty && (
+          <p className="mt-1.5 text-xs text-emerald-700" data-me-filled>
+            <span className="inline-block animate-[pop_0.25s_var(--ease-spring)_both] font-bold motion-reduce:animate-none">✓</span> 내 이름·번호를 넣었어요 · 현장 담당이 따로 있으면 고쳐 주세요
+          </p>
         )}
       </Fold>
 

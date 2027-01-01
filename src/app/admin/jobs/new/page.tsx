@@ -123,6 +123,9 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   // 이 회사의 계약서·명세서에 들어갈 정보가 비어 있으면 올리기 전에 알려 줌 (막지는 않음)
   const missing = missingSetup(settings, sealSet)
   const multi = admin.companies.length > 1
+  // ✏️ 정기 개선 2027-01-01 15:35 (새로 추가): 현장 담당자 '나로 채우기' 칩에 쓸 내 이름·번호 — 이 회사 관리자(대표·관리자)로 들어온 경우만 (운영자가 둘러볼 때·번호 없으면 없음 · 회사 설정 '내 이름·번호로 채우기'와 같은 규칙)
+  const myRole = admin.companies.find((c) => c.id === admin.companyId)?.role
+  const myFill = myRole && myRole !== 'super' && admin.phone ? { name: admin.name, phone: admin.phone } : undefined
   // ✏️ 정기 개선 2027-01-01 10:35 (새로 추가): 방금 위 회사 고르기·아래 칩으로 이 회사로 바꿨는지 (switchCompany 안내 '○○ 화면으로 바꿨어요' · 회사 이름 줄을 한 번 강조할 때만 씀)
   const justSwitched = typeof sp.m === 'string' && sp.m.startsWith(admin.companyName) && sp.m.includes('화면으로 바꿨어요')
   return (
@@ -240,6 +243,7 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
         company={multi ? admin.companyName : undefined}
         fallbackContact={contactLabel(settings)}
         sameDay={sameDay /* ✏️ 정기 개선 2026-12-18 21:35 */}
+        me={myFill /* ✏️ 정기 개선 2027-01-01 15:35: 새로 추가 — 현장 담당자 '나로 채우기' */}
       />
     </div>
   )
