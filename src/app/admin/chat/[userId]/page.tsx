@@ -41,6 +41,8 @@ import { todayWorkLine, type WorkApp } from '@/lib/todayWork' // ✏️
 import TodayWorkLine from '@/components/TodayWorkLine' // ✏️
 import { dayStartTime } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가)
+import { companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2027-01-01 18:35: '최근 문의는 ‘둘째’로 왔어요' 짧은 이름 (새로 추가)
+import { roJosa } from '@/lib/format' // ✏️ 정기 개선 2027-01-01 18:35: ‘둘째’로 / ‘한강’으로 (새로 추가)
 
 export const metadata: Metadata = { title: '문의 대화' }
 
@@ -634,6 +636,18 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
   }
   const chatDone = await chatDoneP // ✏️ 정기 개선 2026-12-18 06:35 (새로 추가)
   const sibWork = await sibP // ✏️ 정기 개선 2026-12-23 16:35 (새로 추가): 위에서 이미 출발해 있음
+  // ✏️ 정기 개선 2027-01-01 18:35 (새로 추가 · 예전: 없음): 이 사람이 가장 최근에 보낸 문의가 내가 함께 맡은 다른 회사(소속된 회사만 · 최고 관리자로 둘러보는 회사는 빼고)로 왔으면
+  //   입력칸 위에 '최근 문의는 ‘둘째’로 왔어요 · ‘둘째’로 답하기 ›' — 지금 회사 이름으로 엉뚱하게 답하지 않게 (7일 안 · 이 회사로 온 문의가 더 최근이면 없음)
+  //   위에서 이미 읽은 다른 회사 글(회사·보낸 쪽·시각만)을 다시 씀 · 회사 바꾸기는 예전 '다른 회사로 온 새 문의'와 같은 switchCompany (서버가 맡은 회사인지 다시 확인)
+  const lastHereAsk = [...messages].reverse().find((m) => !m.from_admin)?.created_at ?? ''
+  const lastSibAsk = otherMsgs
+    .filter((m) => !m.from_admin && sibCos.some((c) => c.id === m.company_id))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  const replyElsewhere =
+    lastSibAsk && lastSibAsk.created_at > lastHereAsk && Date.now() - Date.parse(lastSibAsk.created_at) < 7 * 86_400_000
+      ? (sibCos.find((c) => c.id === lastSibAsk.company_id) ?? null)
+      : null
+  const elseName = replyElsewhere ? companyParts(replyElsewhere.name).core.trim() : ''
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -768,7 +782,26 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
         <ChatMessages messages={messages} viewer="admin" viewerId={admin.id} resolve={resolve} done={chatDone} />
       )}
       <div data-vv="end" className="sticky bottom-[calc(var(--tabbar-space)+6px-var(--vv,0px))] z-10 pt-2 sm:bottom-4">
-        <ChatComposer buttons={ADMIN_CHAT_BUTTONS} action={replyInquiry.bind(null, worker.id)} placeholder={`${worker.name}님에게 답장`} quickReplies={[...new Set([...(payReply ? [payReply] : []), ...(infoReply ? [infoReply] : []), ...repliesFor(askOpen), ...QUICK_REPLIES])]}
+        {/* ✏️ 정기 개선 2027-01-01 18:35 — 새로 추가: 최근 문의가 내 다른 회사로 왔으면 입력칸 바로 위에서 그 회사로 바꿔 답하기 (0.25초 톡 · 움직임 줄이기면 없음) */}
+        {replyElsewhere && (
+          <form
+            action={switchCompany}
+            className="mb-2 flex animate-pop items-center gap-2 rounded-2xl bg-amber-50 py-1.5 pr-1.5 pl-3 text-xs ring-1 ring-amber-200 [animation-duration:250ms] motion-reduce:animate-none"
+            data-reply-elsewhere={elseName}
+            title={replyElsewhere.name}
+          >
+            <input type="hidden" name="company" value={replyElsewhere.id} />
+            <input type="hidden" name="open" value={`/admin/chat/${worker.id}`} />
+            <span className="min-w-0 flex-1 truncate font-semibold text-amber-900">
+              최근 문의는 &lsquo;<b className="font-bold">{elseName}</b>&rsquo;{roJosa(elseName)} 왔어요
+            </span>
+            <SubmitButton className="chip h-8 shrink-0 bg-white px-3 text-xs font-bold text-amber-800" pendingText="바꾸는 중…" track="다른 회사로 답하기">
+              그 회사로 답하기 ›
+            </SubmitButton>
+          </form>
+        )}
+        {/* ✏️ 정기 개선 2027-01-01 18:35: sendAs 더함 — 내가 맡은 다른 회사가 있을 때만 글을 쓰면 '‘본사’ 이름으로 보내요' (예전: 없음 · 한 회사만 맡은 관리자는 그대로) */}
+        <ChatComposer sendAs={sibCos.length ? admin.companyName : undefined} buttons={ADMIN_CHAT_BUTTONS} action={replyInquiry.bind(null, worker.id)} placeholder={`${worker.name}님에게 답장`} quickReplies={[...new Set([...(payReply ? [payReply] : []), ...(infoReply ? [infoReply] : []), ...repliesFor(askOpen), ...QUICK_REPLIES])]}
           leadNote={infoReply && !payReply ? '공고에 적힌 대로' : undefined}
           suggest={suggest ?? undefined} /* ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 지금 보낼 버튼 */
         />

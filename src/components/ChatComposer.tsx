@@ -9,21 +9,27 @@ import Icon from './Icon'
 import StickerPicker, { StickerToggle } from './StickerPicker'
 import { FormMessage, haptic, keepInputs } from './ui'
 import { phoneFmt } from '@/lib/format' // ✏️ 정기 개선 2026-12-06 14:35: 빠른 질문 답의 현장 담당 번호
+import CompanyMark, { companyParts } from './CompanyMark' // ✏️ 정기 개선 2027-01-01 18:35: '‘본사’ 이름으로 보내요' 줄 (새로 추가)
 
-function SendButton() {
+// ✏️ 정기 개선 2027-01-01 18:35: ready 더함 — 입력칸이 비어 있으면 연한 버튼(눌러도 보낼 글이 없음), 글을 쓰면 진한 파란 버튼 + 화살표 0.2초 톡
+//   (움직임 줄이기면 톡 없음 · 색만 바뀜 · disabled는 그대로 보내는 중일 때만 · 넘기지 않으면 예전과 같음)
+//   예전: function SendButton() { … className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-600 text-white shadow-md shadow-brand-600/30 transition active:scale-90 disabled:opacity-60" … <svg … className="size-5 -translate-x-px translate-y-px" …>
+function SendButton({ ready = true }: { ready?: boolean }) {
   const { pending } = useFormStatus()
+  const on = ready || pending
   return (
     <button
       type="submit"
       disabled={pending}
       aria-label="보내기"
       data-track="메시지 보내기"
-      className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-600 text-white shadow-md shadow-brand-600/30 transition active:scale-90 disabled:opacity-60"
+      data-send-ready={on ? '1' : '0'}
+      className={`grid size-11 shrink-0 place-items-center rounded-full transition duration-200 active:scale-90 disabled:opacity-60 ${on ? 'bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'bg-brand-100 text-brand-500 shadow-none'}`}
     >
       {pending ? (
         <span aria-hidden className="inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
       ) : (
-        <svg viewBox="0 0 24 24" className="size-5 -translate-x-px translate-y-px" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg viewBox="0 0 24 24" className={`size-5 -translate-x-px translate-y-px${ready ? ' animate-pop [animation-duration:200ms] motion-reduce:animate-none' : ''}`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
         </svg>
       )}
@@ -59,7 +65,13 @@ export default function ChatComposer({
   leadNote,
   answers,
   suggest,
+  sendAs,
 }: {
+  /**
+   * ✏️ 정기 개선 2027-01-01 18:35 — 새로 추가: 여러 회사를 맡은 관리자의 문의 답장에서 '지금 어느 회사 이름으로 보내는지'
+   * name = 지금 보는 회사 (보내면 근무자 앱의 그 회사 대화에 들어감) · 넘기지 않으면(한 회사만 맡은 관리자·근무자 화면) 예전과 같음
+   */
+  sendAs?: string
   /**
    * ✏️ 정기 개선 2026-12-18 02:35 — 새로 추가: 오늘 근무 줄로 고른 '지금 보낼 버튼' (관리자 문의 대화)
    * key = 보낼 버튼 · label = 칩 글자 · lead = 입력칸이 비었을 때 함께 보낼 한 줄 · sent = 오늘 그 시각 뒤에 이미 보냈으면 보낸 시각·읽음
@@ -511,6 +523,9 @@ export default function ChatComposer({
           </div>
         </div>
       )}
+      {/* ✏️ 정기 개선 2027-01-01 18:35 — 새로 추가: 여러 회사를 맡은 관리자가 글을 쓰기 시작하거나 버튼을 고를 때만 입력칸 바로 위에 한 줄
+          '[본] ‘본사’ 이름으로 보내요' (회사를 잘못 고른 채 답장하지 않게 · 쓰기 전·다 지우면 숨김 · 0.2초 톡 · 움직임 줄이기면 없음) */}
+      {sendAs && (typed.trim() || btnPicker) && <SendAsLine name={sendAs} />}
       <div className="flex items-end gap-1.5 rounded-3xl bg-white p-1.5 pl-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)] ring-1 ring-line">
         {compact ? (
           <button
@@ -569,7 +584,8 @@ export default function ChatComposer({
           }}
           className="max-h-32 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-ink outline-none placeholder:text-mute"
         />
-        <SendButton />
+        {/* ✏️ 정기 개선 2027-01-01 18:35: ready 더함 (글이 있으면 진한 버튼) · 예전: <SendButton /> */}
+        <SendButton ready={!!typed.trim()} />
       </div>
       {extra}
     </form>
@@ -641,5 +657,32 @@ export function ScrollToEnd({ count }: { count: number }) {
     >
       새 메시지 {fresh}개 ↓
     </button>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2027-01-01 18:35 (새로 추가 · 예전: 없음)
+ * 관리자 문의 답장 입력칸 위 한 줄: 첫 글자 표시 + '‘본사’ 이름으로 보내요' — 부르는 이름만 굵게 (법인 표시는 1px 안쪽 · 길게 누르면 전체 이름)
+ * 360px에서 한 줄 (이름만 줄어듦) · 0.2초 톡 · 움직임 줄이기면 없음
+ */
+function SendAsLine({ name }: { name: string }) {
+  const p = companyParts(name)
+  const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+  return (
+    <p
+      className="flex min-w-0 animate-pop items-center gap-1.5 px-1 text-xs font-semibold text-sub [animation-duration:200ms] motion-reduce:animate-none"
+      data-send-as={p.core.trim()}
+      title={name}
+    >
+      <CompanyMark name={name} className="size-4 rounded text-[10px]" />
+      <span className="min-w-0 truncate">
+        &lsquo;
+        {p.pre && <span className={legal}>{p.pre}</span>}
+        <b className="font-bold text-ink">{p.core}</b>
+        {p.post && <span className={legal}>{p.post}</span>}
+        &rsquo;
+      </span>
+      <span className="shrink-0">이름으로 보내요</span>
+    </p>
   )
 }
