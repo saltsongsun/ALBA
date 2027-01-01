@@ -7,10 +7,12 @@ import Icon from './Icon'
 export type ReportFile = { key: string; href: string; label: string; note?: string; count?: number; dday?: number | null }
 
 /** 기한까지 남은 날 칩: 3일 안이면 빨강 · 7일 안이면 주황 · 그 밖은 회색 (짧게 한 마디) */
-export function DdayChip({ n }: { n: number }) {
+// ✏️ 정기 개선 2027-01-02 04:35: prev 옵션 추가 — 정산 화면 '12월분 신고' 카드(PrevDue)의 칩은 data-prev-due-dday로 따로 표시
+//   (예전: export function DdayChip({ n }: { n: number }) … data-report-dday={n} — 기본 동작·모양은 그대로)
+export function DdayChip({ n, prev }: { n: number; prev?: boolean }) {
   const tone = n <= 3 ? 'bg-rose-50 text-rose-600' : n <= 7 ? 'bg-amber-50 text-amber-700' : 'bg-bg text-sub'
   return (
-    <span className={`inline-block shrink-0 animate-pop rounded px-1 text-[11px] font-bold tabular-nums [animation-duration:250ms] motion-reduce:animate-none ${tone}`} data-report-dday={n}>
+    <span className={`inline-block shrink-0 animate-pop rounded px-1 text-[11px] font-bold tabular-nums [animation-duration:250ms] motion-reduce:animate-none ${tone}`} data-report-dday={prev ? undefined : n} data-prev-due-dday={prev ? n : undefined}>
       {n === 0 ? '오늘까지' : `D-${n}`}
     </span>
   )

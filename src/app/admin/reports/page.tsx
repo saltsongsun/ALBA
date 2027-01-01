@@ -18,6 +18,8 @@ import SettleNow from './SettleNow' // ✏️ 사용자 요청 2026-12-02
 import { SwipePeriod } from '@/components/SwipePeriod' // ✏️ 정기 개선 2026-12-06 08:35: 달 칸 옆으로 밀기
 import { Suspense } from 'react' // ✏️ 정기 개선 2026-12-19 11:35: 다른 회사 칸은 따로 늦게 와도 화면이 먼저 뜨게
 import OtherCoUnpaid from './OtherCoUnpaid' // ✏️ 정기 개선 2026-12-19 11:35: '내 다른 회사 · 지급 전'
+import PrevDue from './PrevDue' // ✏️ 정기 개선 2027-01-02 04:35: 이번 달을 볼 때 '12월분 신고' 남은 기한 (새 파일)
+import LandOn from '@/components/LandOn' // ✏️ 정기 개선 2027-01-02 04:35: 그 카드를 누르고 오면 '신고자료 내려받기' 칸으로
 
 export const metadata: Metadata = { title: '정산 · 신고자료' }
 
@@ -168,6 +170,13 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
         </section>
       ) : (
       <>
+      {/* ✏️ 정기 개선 2027-01-02 04:35 — 새로 추가: 이번 달을 볼 때 지난달분 신고 기한이 남았으면 한 칸 (원천세 10일 · 근로내용확인신고 15일 · 일용근로소득 지급명세 말일)
+          따로 읽어서 늦게 와도 이 화면은 먼저 뜸 · 지난달 지급액이 없거나 못 읽으면 칸 없음 (PrevDue.tsx 설명) */}
+      {isThisMonth && (
+        <Suspense fallback={null}>
+          <PrevDue companyId={admin.companyId} prev={shiftMonth(thisMonth, -1)} today={today} />
+        </Suspense>
+      )}
       {/* 달 고르기: 양쪽 화살표 칸 · 가운데 '2026년 11월' (주간 화면과 같은 모양 · 영어 달 이름 없음) */}
       {/* ✏️ 정기 개선 2026-12-06 08:35: 이 칸을 손가락으로 옆으로 밀어도 지난 달·다음 달로 (오른쪽 → 지난 달 · 왼쪽 → 다음 달 · ← → 키도) — 화살표·달 버튼은 예전 그대로 (예전: 감싸는 칸 없음) */}
       <SwipePeriod prev="[data-month-prev]" next="[data-month-next]" label="[data-month-label]">
@@ -279,7 +288,9 @@ export default async function ReportsPage(props: PageProps<'/admin/reports'>) {
         </p>
       )}
 
-      <section className="card space-y-3" data-report-downloads>
+      {/* ✏️ 정기 개선 2027-01-02 04:35: id="report-downloads" 더함 ('12월분 신고' 카드에서 오면 이 칸으로 · 예전: id 없음) */}
+      <section id="report-downloads" className="card space-y-3" data-report-downloads>
+        {sp.land === 'downloads' && <LandOn id="report-downloads" />}
         <h2 className="font-bold">신고자료 내려받기</h2>
         {/* 잠금을 푼 동안: 남은 시간 한 줄 + 줄어드는 막대 (다 되면 자물쇠로 · 정기 개선 2026-11-26 01:35) */}
         {filesOpen && <RosterOpenBar seconds={filesLeft} label="파일 열림" lockable={false} />}
