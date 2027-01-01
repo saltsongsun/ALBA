@@ -1562,7 +1562,7 @@ export default function JobForm({
           />
         )}
         {/* ✏️ 정기 개선 2027-01-01 15:35 (새로 추가): 현장 담당자 이름·번호가 둘 다 비어 있으면 '나로 채우기' 칩 (내 이름·번호를 두 칸에 넣기만 · 저장은 그대로 '등록/저장'을 눌러야 · 최근 담당에 내 번호가 있으면 없음)
-            넣은 뒤엔 '✓ 내 이름·번호를 넣었어요 · 현장 담당이 따로 있으면 고쳐 주세요' 한 줄 (톡 0.25초 · 움직임 줄이기면 그냥 나타남) */}
+            넣은 뒤엔 '✓ 내 이름·번호를 넣었어요 · 다른 분이면 고쳐 주세요' 한 줄 (처음엔 '· 현장 담당이 따로 있으면 고쳐 주세요') (톡 0.25초 · 움직임 줄이기면 그냥 나타남) */}
         {me && mgrEmpty && !(recent?.managers ?? []).some((m) => m.phone.replace(/\D/g, '') === me.phone.replace(/\D/g, '')) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-me-fill>
             <span className="shrink-0 text-xs font-semibold text-mute">바로 넣기</span>
@@ -1581,7 +1581,9 @@ export default function JobForm({
         )}
         {me && meDone && !mgrEmpty && (
           <p className="mt-1.5 text-xs text-emerald-700" data-me-filled>
-            <span className="inline-block animate-[pop_0.25s_var(--ease-spring)_both] font-bold motion-reduce:animate-none">✓</span> 내 이름·번호를 넣었어요 · 현장 담당이 따로 있으면 고쳐 주세요
+            {/* ✏️ 정기 개선 2027-01-01 15:35 (같은 회차 다듬기): 360px에서 '있으면 / 고쳐 주세요'로 어색하게 끊겨서 뒷말을 짧게 · 두 덩어리로 묶어 '·' 에서만 줄이 바뀜
+                예전 글: ✓ 내 이름·번호를 넣었어요 · 현장 담당이 따로 있으면 고쳐 주세요 */}
+            <span className="whitespace-nowrap"><span className="inline-block animate-[pop_0.25s_var(--ease-spring)_both] font-bold motion-reduce:animate-none">✓</span> 내 이름·번호를 넣었어요 ·</span> <span className="whitespace-nowrap">다른 분이면 고쳐 주세요</span>
           </p>
         )}
       </Fold>
