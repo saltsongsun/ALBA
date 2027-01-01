@@ -45,6 +45,8 @@ function SendButton({ ready = true }: { ready?: boolean }) {
 /** 쓰던 글을 넣어 두는 이름 (대화 주소를 뒤에 붙임) · 보관 시간 */
 export const DRAFT_PREFIX = 'chat-draft:'
 const DRAFT_TTL = 30 * 60_000
+/** ✏️ 정기 개선 2027-01-01 19:35 (새로 추가): 불러온 글을 '지우기'한 뒤 되돌릴 수 있는 시간 */
+const DRAFT_UNDO_MS = 5000
 /** 이보다 긴 첫 빠른 답장(준비해 둔 글)은 칩 줄 위에 한 줄 전체로 (360px 칩 줄에서 뒤가 잘리지 않게) */
 const LEAD_MIN = 20
 
@@ -275,27 +277,77 @@ export default function ChatComposer({
   // 쓰던 글: 보내기 전에 다른 화면에 다녀오거나 화면이 새로 열려도(휴대폰이 탭을 닫았다 다시 열 때) 남게
   // — 이 탭 안에서만 · 대화마다 따로 · 30분 지나면 버림 · 보내면 지움 (로그아웃할 때도 지움: LogoutButton)
   const draftKey = useRef('')
+  // ✏️ 정기 개선 2027-01-01 19:35 — 새로 추가: 불러온 글 알림 줄 · 지운 뒤 5초 되돌리기
+  //   restored = 방금 불러온 글 (from = 그 글을 쓰던 회사 이름 · 여러 회사를 맡은 관리자만 넣어 둠)
+  //   cleared = '지우기'로 지운 글 (5초 안에 되돌리기 · 그사이 새로 쓴 글이 있으면 덮지 않음)
+  const [restored, setRestored] = useState<{ from?: string } | null>(null)
+  const [cleared, setCleared] = useState<{ v: string; r: { from?: string } | null } | null>(null)
+  const sendAsRef = useRef(sendAs)
+  useEffect(() => {
+    sendAsRef.current = sendAs
+  }, [sendAs])
   useEffect(() => {
     const el = textRef.current
     if (!el) return
     const key = `${DRAFT_PREFIX}${location.pathname}${location.search}`
     draftKey.current = key
     try {
-      const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { t: number; v: string } | null
+      // ✏️ 정기 개선 2027-01-01 19:35: co 더함 (쓰던 회사 이름 · 관리자 문의 답장만) · 예전: { t: number; v: string }
+      const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { t: number; v: string; co?: string } | null
       if (saved && typeof saved.v === 'string' && Date.now() - saved.t < DRAFT_TTL && !el.value) {
         el.value = saved.v.slice(0, 2000)
         el.dispatchEvent(new Event('input', { bubbles: true })) // 높이·보내기 버튼 상태를 맞춤
+        // ✏️ 정기 개선 2027-01-01 19:35 — 새로 추가: '쓰던 글을 불러왔어요 · 지우기' 줄 (예전: 말없이 채우기만)
+        if (saved.v.trim()) setRestored({ from: typeof saved.co === 'string' ? saved.co.slice(0, 80) : undefined })
       } else if (saved) sessionStorage.removeItem(key)
     } catch {}
     const save = () => {
       try {
-        if (el.value.trim()) sessionStorage.setItem(key, JSON.stringify({ t: Date.now(), v: el.value }))
+        // ✏️ 정기 개선 2027-01-01 19:35: co 더함 (지금 보는 회사 이름 · 넘기지 않는 화면은 예전과 같음)
+        //   예전: sessionStorage.setItem(key, JSON.stringify({ t: Date.now(), v: el.value }))
+        if (el.value.trim()) sessionStorage.setItem(key, JSON.stringify({ t: Date.now(), v: el.value, ...(sendAsRef.current ? { co: sendAsRef.current } : {}) }))
         else sessionStorage.removeItem(key)
       } catch {}
+      // ✏️ 정기 개선 2027-01-01 19:35 — 새로 추가: 직접 쓰기 시작하면 '불러왔어요' 줄은 닫음
+      //   (다른 회사에서 쓰던 글이라는 주황 줄은 글을 다 지우거나 보낼 때까지 남김)
+      setRestored((r) => (r && (!el.value.trim() || !r.from || !sendAsRef.current || r.from === sendAsRef.current) ? null : r))
     }
     el.addEventListener('input', save)
     return () => el.removeEventListener('input', save)
   }, [])
+  // ✏️ 정기 개선 2027-01-01 19:35 — 새로 추가: '지우기' (불러온 글만 · 5초 안에 되돌리기)
+  const clearDraft = () => {
+    const el = textRef.current
+    if (!el) return
+    haptic(8)
+    const v = el.value
+    const r = restored
+    el.value = ''
+    el.dispatchEvent(new Event('input', { bubbles: true })) // 높이·보내기 버튼 · 보관 글 지움
+    setRestored(null)
+    if (v.trim()) setCleared({ v, r })
+  }
+  const undoClear = () => {
+    const el = textRef.current
+    if (!el || !cleared) return
+    haptic(8)
+    if (!el.value.trim()) {
+      el.value = cleared.v
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      setRestored(cleared.r)
+      // 다른 회사에서 쓰던 글이었으면 보관할 때도 그 회사 이름을 그대로 둠 (다시 열어도 주황 줄이 나오게)
+      if (cleared.r?.from)
+        try {
+          sessionStorage.setItem(draftKey.current, JSON.stringify({ t: Date.now(), v: cleared.v, co: cleared.r.from }))
+        } catch {}
+    }
+    setCleared(null)
+  }
+  useEffect(() => {
+    if (!cleared) return
+    const t = window.setTimeout(() => setCleared(null), DRAFT_UNDO_MS)
+    return () => window.clearTimeout(t)
+  }, [cleared])
 
   // 버튼이 접히거나 펼쳐지면 입력 칸 너비가 달라지니 높이를 다시 맞춤
   useEffect(() => {
@@ -322,6 +374,9 @@ export default function ChatComposer({
       sessionStorage.removeItem(draftKey.current)
     } catch {}
     setMq(null)
+    // ✏️ 정기 개선 2027-01-01 19:35 — 새로 추가: 보냈으면 불러온 글·지운 글 줄도 닫음
+    setRestored(null)
+    setCleared(null)
     // 보낸 뒤에는 '공지로 고정' 같은 체크도 풀어 둠 (다음 글이 실수로 고정되지 않게)
     formRef.current?.querySelectorAll<HTMLInputElement>('input[type=checkbox]').forEach((c) => (c.checked = false))
     fit()
@@ -525,6 +580,14 @@ export default function ChatComposer({
       )}
       {/* ✏️ 정기 개선 2027-01-01 18:35 — 새로 추가: 여러 회사를 맡은 관리자가 글을 쓰기 시작하거나 버튼을 고를 때만 입력칸 바로 위에 한 줄
           '[본] ‘본사’ 이름으로 보내요' (회사를 잘못 고른 채 답장하지 않게 · 쓰기 전·다 지우면 숨김 · 0.2초 톡 · 움직임 줄이기면 없음) */}
+      {/* ✏️ 정기 개선 2027-01-01 19:35 — 새로 추가: 화면을 다시 열어 쓰던 글을 채웠으면 '↩ 쓰던 글을 불러왔어요 · 지우기'
+          (여러 회사를 맡은 관리자가 다른 회사 화면에서 쓰던 글이면 주황 '‘본사’ 화면에서 쓰던 글이에요' — 아래 '‘둘째’ 이름으로 보내요'와 함께)
+          지우면 '쓰던 글을 지웠어요 · 되돌리기' 5초 (줄어드는 막대) · 0.2초 톡 · 움직임 줄이기면 없음 */}
+      {cleared ? (
+        <DraftCleared onUndo={undoClear} />
+      ) : restored && typed.trim() ? (
+        <DraftRestored from={restored.from && sendAs && restored.from !== sendAs ? restored.from : undefined} onClear={clearDraft} />
+      ) : null}
       {sendAs && (typed.trim() || btnPicker) && <SendAsLine name={sendAs} />}
       <div className="flex items-end gap-1.5 rounded-3xl bg-white p-1.5 pl-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)] ring-1 ring-line">
         {compact ? (
@@ -684,5 +747,75 @@ function SendAsLine({ name }: { name: string }) {
       </span>
       <span className="shrink-0">이름으로 보내요</span>
     </p>
+  )
+}
+
+/**
+ * ✏️ 정기 개선 2027-01-01 19:35 (새로 추가 · 예전: 없음)
+ * 다시 연 대화에 쓰던 글을 채웠을 때 입력칸 위 한 줄: '↩ 쓰던 글을 불러왔어요 · 지우기'
+ * from = 다른 회사 화면에서 쓰던 글이면 그 회사 이름 → 주황 '‘본사’ 화면에서 쓰던 글이에요' (부르는 이름만 굵게 · 법인 표시는 1px 안쪽)
+ * 360px에서 한 줄 (이름만 줄어듦) · 0.2초 톡 · 움직임 줄이기면 없음
+ */
+function DraftRestored({ from, onClear }: { from?: string; onClear: () => void }) {
+  const p = from ? companyParts(from) : null
+  const legal = 'inline-block size-px -mr-px overflow-hidden whitespace-pre'
+  return (
+    <div
+      className={`flex min-w-0 animate-pop items-center gap-1.5 pl-1 text-xs font-semibold [animation-duration:200ms] motion-reduce:animate-none ${p ? 'text-amber-700' : 'text-sub'}`}
+      data-chat-draft={p ? 'elsewhere' : 'restored'}
+      aria-live="polite"
+      title={from}
+    >
+      {p ? (
+        <>
+          <CompanyMark name={from!} className="size-4 rounded text-[10px]" />
+          <span className="min-w-0 truncate">
+            &lsquo;
+            {p.pre && <span className={legal}>{p.pre}</span>}
+            <b className="font-bold">{p.core}</b>
+            {p.post && <span className={legal}>{p.post}</span>}
+            &rsquo;
+          </span>
+          <span className="shrink-0">화면에서 쓰던 글이에요</span>
+        </>
+      ) : (
+        <>
+          <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded bg-bg text-[11px] leading-none">
+            ↩
+          </span>
+          <span className="min-w-0 truncate">쓰던 글을 불러왔어요</span>
+        </>
+      )}
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onClear}
+        data-chat-draft-clear
+        className="-my-1 ml-auto shrink-0 rounded-full px-2.5 py-1.5 font-bold text-brand-600 transition active:scale-95 active:bg-brand-50 motion-reduce:transition-none"
+      >
+        지우기
+      </button>
+    </div>
+  )
+}
+
+/** ✏️ 정기 개선 2027-01-01 19:35 (새로 추가): '쓰던 글을 지웠어요 · 되돌리기' — 5초 줄어드는 막대 (FormDraft와 같은 모양 · 움직임 줄이기면 막대 없음) */
+function DraftCleared({ onUndo }: { onUndo: () => void }) {
+  return (
+    <div className="relative overflow-hidden rounded-xl bg-ink py-1.5 pl-3 pr-1.5 text-xs text-white animate-pop [animation-duration:200ms] motion-reduce:animate-none" data-chat-draft="cleared" aria-live="polite">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate">쓰던 글을 지웠어요</span>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onUndo}
+          data-chat-draft-undo
+          className="shrink-0 rounded-full px-2.5 py-1 font-bold text-amber-300 transition active:scale-95 motion-reduce:transition-none"
+        >
+          되돌리기
+        </button>
+      </div>
+      <span aria-hidden className="flash-timer absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/40 motion-reduce:hidden" style={{ animationDuration: `${DRAFT_UNDO_MS}ms` }} />
+    </div>
   )
 }
