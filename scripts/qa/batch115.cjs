@@ -33,20 +33,24 @@ const ok = (l, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAI
   // 급여 칸이 접혀 있으면 펼침
   if (!(await a.locator('input[name=hourly_wage]').isVisible())) await a.locator('summary', { hasText: '시급' }).first().click().catch(() => {})
   const hh = hintAfter('input[name=hourly_wage]')
+  // ✏️ 정기 개선 2027-01-02 03:35: 가짜 DB의 공고 날짜(오늘)가 2027년으로 넘어가면 칸 안내가 2027년 기준 (시험 기대값만 · 예전: '최저 10,320원 미만' / '2026년 최저 10,320원' / '최저 82,560원 …')
+  const sdv = await a.locator('input[name=start_date]').inputValue().catch(() => '')
+  const y27 = !sdv || sdv >= '2027-01-01'
+  const mw = y27 ? '10,700' : '10,320', md = y27 ? '85,600' : '82,560', yr = y27 ? '2027' : '2026'
   await typeIn('input[name=hourly_wage]', 9000)
-  ok("시급 9,000원: '최저 10,320원 미만' (주황 · 한 줄)", (await hh.innerText()).trim() === '최저 10,320원 미만' && (await hh.getAttribute('data-warn')) !== null && (await hh.evaluate((el) => el.getClientRects().length === 1)), await hh.innerText())
+  ok("시급 9,000원: '최저 10,320원 미만' (주황 · 한 줄)", (await hh.innerText()).trim() === `최저 ${mw}원 미만` && (await hh.getAttribute('data-warn')) !== null && (await hh.evaluate((el) => el.getClientRects().length === 1)), await hh.innerText())
   ok('시급 칸 노란 테두리', (await a.locator('input[name=hourly_wage]').getAttribute('data-missing')) !== null)
   await typeIn('input[name=hourly_wage]', 12000)
-  ok("시급 12,000원: '2026년 최저 10,320원' (안내만)", (await hh.innerText()).trim() === '2026년 최저 10,320원' && (await hh.getAttribute('data-warn')) === null)
+  ok("시급 12,000원: '2026년 최저 10,320원' (안내만)", (await hh.innerText()).trim() === `${yr}년 최저 ${mw}원` && (await hh.getAttribute('data-warn')) === null)
   await a.locator('select[name=pay_type]').selectOption('daily')
   await a.waitForTimeout(250)
   const dh = hintAfter('input[name=daily_wage]')
   await typeIn('input[name=daily_wage]', 50000)
   const d1 = (await dh.innerText().catch(() => '')).trim()
-  ok("일급 5만원 (9~18시 · 8시간): '최저 82,560원 미만'", d1 === '최저 82,560원 미만' && (await dh.getAttribute('data-warn')) !== null && (await dh.evaluate((el) => el.getClientRects().length === 1)), d1)
+  ok("일급 5만원 (9~18시 · 8시간): '최저 82,560원 미만'", d1 === `최저 ${md}원 미만` && (await dh.getAttribute('data-warn')) !== null && (await dh.evaluate((el) => el.getClientRects().length === 1)), d1)
   await typeIn('input[name=daily_wage]', 100000)
   const d2 = (await dh.innerText().catch(() => '')).trim()
-  ok("일급 10만원: '최저 82,560원 (8시간)' (안내만)", d2 === '최저 82,560원 (8시간)' && (await dh.getAttribute('data-warn')) === null, d2)
+  ok("일급 10만원: '최저 82,560원 (8시간)' (안내만)", d2 === `최저 ${md}원 (8시간)` && (await dh.getAttribute('data-warn')) === null, d2)
   ok('360px: 옆으로 안 밀림 (공고 고치기)', await wide())
   if (SHOTS) await a.locator('input[name=daily_wage]').locator('xpath=..').screenshot({ path: `${SHOTS}/daily-hint.png` }).catch(() => {})
 

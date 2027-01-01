@@ -7,7 +7,8 @@ import JobForm from '@/components/JobForm'
 import OneAtATime from '@/components/OneAtATime'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2027-01-01 13:35: ConfirmSubmit 더함 (이미 가져온 공고는 두 번 눌러 확인) · 예전: import { SubmitButton } from '@/components/ui'
 import { importJobFromCompany } from '@/app/actions/admin'
-import { fmtDate } from '@/lib/time'
+import { fmtDate, kstDate } from '@/lib/time' // ✏️ 정기 개선 2027-01-02 03:35: kstDate 더함 (새해 최저임금으로 시급 기본값 올려 넣기) · 예전: import { fmtDate } from '@/lib/time'
+import { minWageOn } from '@/lib/wage2027' // ✏️ 정기 개선 2027-01-02 03:35: 오늘 기준 최저 시급 (새로 더함)
 import { getSettings, hasSeal } from '@/lib/data'
 import { db, must } from '@/lib/db'
 import { withTplGaps } from '@/lib/docs' // ✏️ 정기 개선 2026-12-09 14:35: 서식에 빠진 꼭 넣을 칸 (새로 추가)
@@ -246,7 +247,13 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
         job={null}
         templates={templates}
         otherTpls={otherTpls}
-        defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }}
+        // ✏️ 정기 개선 2027-01-02 03:35: 회사 기본 시급이 오늘 최저(2027년 10,700원)보다 낮으면 최저로 올려 넣고, 원래 값은 raisedFrom으로 알려 줌 (저장 규칙·회사 설정은 그대로)
+        //   예전: defaults={{ hourly_wage: settings.default_hourly_wage, premium: settings.workplace_5plus }}
+        defaults={{
+          hourly_wage: Math.max(settings.default_hourly_wage, minWageOn(kstDate())),
+          premium: settings.workplace_5plus,
+          raisedFrom: settings.default_hourly_wage < minWageOn(kstDate()) ? settings.default_hourly_wage : undefined,
+        }}
         recent={recent}
         company={multi ? admin.companyName : undefined}
         fallbackContact={contactLabel(settings)}

@@ -5,7 +5,7 @@ import { copyTemplateHere, restoreDefaultTemplatesHere, saveJob } from '@/app/ac
 import type { OtherTpl } from '@/lib/otherTemplates'
 import { won } from '@/lib/format'
 import { estimateDay, MIN_WAGE_2026, type PayRule } from '@/lib/pay'
-import { MIN_WAGE_2027, reaches2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 안내 (새 파일 · 저장 막는 기준은 그대로)
+import { MIN_WAGE_2027, reaches2027, WAGE_2027_FROM } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 안내 (새 파일 · 저장 막는 기준은 그대로) · ✏️ 2027-01-02 03:35: WAGE_2027_FROM 더함 (예전: { MIN_WAGE_2027, reaches2027 })
 // ✏️ 사용자 요청 2026-12-30 ("그렇게 바꾸자"): 이제 서버도 2027년 근무일이 있으면 10,700원 기준으로 저장을 막아요 — 위 줄의 '저장 막는 기준은 그대로'는 예전 설명
 import { fmtDate, kstDate, minutesText } from '@/lib/time'
 import { headcountTbd, JOB_FIELDS, shows } from '@/lib/jobFields'
@@ -317,6 +317,21 @@ function Wage27Line({ low, daily, onFix }: { low: { name: string; to: number; la
       </p>
     )
   return null
+}
+
+// ✏️ 정기 개선 2027-01-02 03:35 — 새 부품: 새 공고 시급을 회사 기본값 대신 오늘 최저로 올려 넣었다는 한 줄
+//   '✓ 2027년 최저 10,700원으로 넣었어요 ·' + '회사 기본 10,320원' (두 덩이 · 360px에서는 덩이 사이에서만 줄바꿈 · '·'는 앞 덩이 끝에 붙어 줄 맨 앞에 안 옴)
+//   시급을 고치면 사라짐 (부모가 값 비교) · 나올 때 pop 0.25초 · 움직임 줄이기면 움직임 없이 · 회사 설정은 그대로 (관리자 홈 '회사 기본 시급' 할 일이 안내)
+function WageRaisedLine({ to, from }: { to: number; from: number }) {
+  return (
+    <p role="status" data-wage-raised className="mt-2 text-xs leading-snug text-emerald-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">
+      {/* 360px에서 두 줄이 되면 '·'가 줄 맨 앞에 오지 않게 앞 덩이 끝에 붙임 */}
+      <span className="whitespace-nowrap font-semibold">
+        ✓ {to === MIN_WAGE_2027 ? '2027년 ' : ''}최저 {to.toLocaleString()}원으로 넣었어요<span className="font-normal text-sub"> ·</span>
+      </span>{' '}
+      <span className="whitespace-nowrap text-sub">회사 기본 {from.toLocaleString()}원</span>
+    </p>
+  )
 }
 
 // ✏️ 정기 개선 2026-12-30 21:35 — 새 부품: 저장이 '2027년 최저임금'으로 막혔을 때 오류 상자 바로 아래에서 고치기
@@ -685,7 +700,8 @@ export default function JobForm({
   templates: Tpl[]
   /** 내 다른 회사의 계약서 서식 (이 회사에 계약서 서식이 없을 때 바로 가져오기 · 정기 개선 2026-11-25 12:35) */
   otherTpls?: OtherTpl[]
-  defaults: { hourly_wage: number; premium: boolean }
+  // ✏️ 정기 개선 2027-01-02 03:35: raisedFrom 더함 — 새 공고에서 회사 기본 시급이 오늘 최저보다 낮아 최저로 올려 넣었을 때 원래 값 (예전: { hourly_wage: number; premium: boolean })
+  defaults: { hourly_wage: number; premium: boolean; raisedFrom?: number }
   /** 새 공고: 이 회사의 지난 공고에서 가져올 수 있는 값 (장소·지급일 안내·현장 담당자) */
   recent?: RecentJobValues
   /** 공고 수정: 지금 확정된 인원 (모집 인원을 그보다 줄이면 안내) */
@@ -867,6 +883,8 @@ export default function JobForm({
       : payType === 'daily' && !dailyLow && minDaily27 > 0 && dailyNow > 0 && dailyNow < minDaily27
         ? { name: 'daily_wage', to: Math.ceil(minDaily27 / 1000) * 1000, label: `일급 ${(Math.ceil(minDaily27 / 1000) * 1000).toLocaleString()}원` }
         : null
+  // ✏️ 정기 개선 2027-01-02 03:35 — 새로 추가: 칸 아래 안내 글만 올해 기준으로 (날짜를 아직 안 고른 새 공고도 오늘이 2027년이면 2027년 기준 · in2027·low27·빨간 표시 기준은 그대로)
+  const hint27 = in2027 || (!sd && !ed && kstDate() >= WAGE_2027_FROM)
   const contractMethod = (fd ? v('contract_method') : job?.contract_method) || 'app'
   const CONTRACT_TEXT: Record<string, string> = { app: '', paper: '종이', external: '다른 서비스' }
   const docTitles = tpls
@@ -1380,7 +1398,9 @@ export default function JobForm({
           {/* 최저임금보다 적으면 저장 전에 바로 (저장하면 서버가 막음 · 일급은 근무시간 기준) */}
           <Field
             label="시급(원)"
-            hint={hourlyLow ? `최저 ${MIN_WAGE_2026.toLocaleString()}원 미만` : `2026년 최저 ${MIN_WAGE_2026.toLocaleString()}원`}
+            // ✏️ 정기 개선 2027-01-02 03:35: 근무일이 2027년이면(날짜 안 고른 새 공고는 오늘 기준 · hint27) 안내 글을 2027년 기준으로 (빨간 표시 기준 hourlyLow는 그대로)
+            //   예전: hint={hourlyLow ? `최저 ${MIN_WAGE_2026.toLocaleString()}원 미만` : `2026년 최저 ${MIN_WAGE_2026.toLocaleString()}원`}
+            hint={hourlyLow ? `최저 ${(hint27 ? MIN_WAGE_2027 : MIN_WAGE_2026).toLocaleString()}원 미만` : hint27 ? `2027년 최저 ${MIN_WAGE_2027.toLocaleString()}원` : `2026년 최저 ${MIN_WAGE_2026.toLocaleString()}원`}
             warn={hourlyLow}
             className={payType === 'hourly' ? '' : 'hidden'}
           >
@@ -1388,7 +1408,9 @@ export default function JobForm({
           </Field>
           <Field
             label="일급(원)"
-            hint={minDaily ? (dailyLow ? `최저 ${minDaily.toLocaleString()}원 미만` : `최저 ${minDaily.toLocaleString()}원 (${hoursOf(est?.paidMin ?? 0)})`) : undefined}
+            // ✏️ 정기 개선 2027-01-02 03:35: 근무일이 2027년이면(hint27) 글 속 최저 일급을 2027년 기준(minDaily27)으로 (빨간 표시 기준 dailyLow는 그대로)
+            //   예전: hint={minDaily ? (dailyLow ? `최저 ${minDaily.toLocaleString()}원 미만` : `최저 ${minDaily.toLocaleString()}원 (${hoursOf(est?.paidMin ?? 0)})`) : undefined}
+            hint={minDaily ? (dailyLow ? `최저 ${(hint27 ? minDaily27 : minDaily).toLocaleString()}원 미만` : `최저 ${(hint27 ? minDaily27 : minDaily).toLocaleString()}원 (${hoursOf(est?.paidMin ?? 0)})`) : undefined}
             warn={dailyLow}
             className={payType === 'daily' ? '' : 'hidden'}
           >
@@ -1427,6 +1449,8 @@ export default function JobForm({
             관리자 홈 '2027년 최저임금보다 낮은 공고'에서 #wage-2027로 오면 이 줄로 내려가 테두리 (기존 HashFocus) */}
         <HashFocus prefix="wage-2027" />
         <Wage27Line low={low27} daily={payType === 'daily' ? minDaily27 : 0} onFix={(name, to) => put({ [name]: String(to) })} />
+        {/* ✏️ 정기 개선 2027-01-02 03:35 — 새로 추가: 회사 기본 시급이 오늘 최저보다 낮아 최저로 올려 넣었으면 한 줄로 알림 (새 공고 · 시급제 · 그 값 그대로일 때만) */}
+        {!job && defaults.raisedFrom != null && payType === 'hourly' && !low27 && hourlyNow === defaults.hourly_wage && <WageRaisedLine to={defaults.hourly_wage} from={defaults.raisedFrom} />}
         {breakMode === 'fixed' && (
           <Field label="근무시간 절사" hint={roundHint} className="sm:w-1/4">
             {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): 위와 같음 — 예전: 늘 고르는 칸 */}
