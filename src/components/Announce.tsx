@@ -38,6 +38,7 @@ export default function Announce({
   last = null,
   facts = null,
   today = '',
+  fill = false, // ✏️ 정기 개선 2027-01-01 21:35 (새로 더함)
 }: {
   jobId: string
   jobTitle: string
@@ -60,6 +61,8 @@ export default function Announce({
   facts?: { time: string; meeting?: string | null; dress?: string | null; supplies?: string | null; manager?: string | null } | null
   /** ✏️ 정기 개선 2026-12-10 12:35: 오늘 (공고 내용 첫 줄에 '오늘'·'내일'을 붙이려고) */
   today?: string
+  /** ✏️ 정기 개선 2027-01-01 21:35: 대시보드 '공지 안 보냄 · 내일 근무'에서 왔으면 '📋 공고 내용 넣기' 버튼을 주황 테두리로 짚어 줌 (누르면 사라짐) */
+  fill?: boolean
 }) {
   const [state, action] = useActionState(announceToJob.bind(null, jobId), null)
   const [target, setTarget] = useState('all')
@@ -68,6 +71,8 @@ export default function Announce({
   const lastBody = useRef('')
   // ✏️ 정기 개선 2026-12-10 12:35: 자주 쓰는 첫머리만 넣고 보내려 할 때 (뒤 내용을 안 씀) — 그 첫머리 · 입력칸을 한 번 흔듦
   const [bare, setBare] = useState<string | null>(null)
+  // ✏️ 정기 개선 2027-01-01 21:35 — 새로 추가: '공고 내용 넣기' 짚어 주기 (대시보드에서 fill=1로 왔을 때 · 한 번 누르면 끝)
+  const [nudgeFill, setNudgeFill] = useState(fill)
   // ✏️ 정기 개선 2027-01-01 20:35 — 새로 추가: 쓰던 공지 지키기 (restored = 다시 열어 채운 글이 입력칸에 있음 · cleared = 방금 지운 글, 5초 되돌리기)
   const draftKey = `announce-draft:${jobId}`
   const [restored, setRestored] = useState(false)
@@ -405,8 +410,14 @@ export default function Announce({
             <button
               type="button"
               data-fill-facts
+              // ✏️ 정기 개선 2027-01-01 21:35: 대시보드 '공지 안 보냄'에서 왔고 쓰던 글을 불러오지 않았으면 주황 테두리 + 두 번 퍼짐 (globals.css [data-fill-nudge]) · 누르면 끝
+              data-fill-nudge={nudgeFill && !restored ? '' : undefined}
               className="shrink-0 rounded-full bg-emerald-50 px-3 py-1.5 text-[13px] font-semibold text-emerald-700 transition active:scale-95"
-              onClick={fillFacts}
+              // ✏️ 정기 개선 2027-01-01 21:35: 누르면 짚어 주기 끝 · 예전: onClick={fillFacts}
+              onClick={() => {
+                setNudgeFill(false)
+                fillFacts()
+              }}
             >
               📋 공고 내용 넣기
             </button>

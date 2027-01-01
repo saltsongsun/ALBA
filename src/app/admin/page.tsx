@@ -690,6 +690,29 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       )
     : Promise.resolve([])
   noticeUnreadP.catch(() => {})
+  // ✏️ 정기 개선 2027-01-01 21:35: 내일 첫 근무인데 확정자에게 '📢 공지'를 한 번도 안 보낸 공고 — 새로 추가
+  //   (집결·복장·준비물 안내 없이 현장에 오는 일 줄이기 · 이 회사 문의함·이 공고 것만 (company_id·job_id) · 확정자 있는 공고만
+  //    · 조회 실패면 줄 없음 (안 보낸 걸로 잘못 알리지 않게) · 누르면 공고 공지 칸이 펼쳐지고 '📋 공고 내용 넣기'가 반짝)
+  const noticeNoneP: Promise<{ id: string; title: string; n: number }[]> = startTomorrow.length
+    ? Promise.resolve(
+        db()
+          .from('messages')
+          .select('job_id')
+          .eq('company_id', admin.companyId)
+          .in('job_id', startTomorrow.map((j) => j.id))
+          .eq('from_admin', true)
+          .like('body', '📢 공지%')
+          .limit(1000),
+      ).then(
+        (r) => {
+          if (r.error) return []
+          const sent = new Set(((r.data ?? []) as { job_id: string }[]).map((m) => m.job_id))
+          return startTomorrow.filter((j) => !sent.has(j.id)).map((j) => ({ id: j.id, title: j.title, n: counts[j.id] ?? 0 }))
+        },
+        () => [],
+      )
+    : Promise.resolve([])
+  noticeNoneP.catch(() => {})
   // ✏️ 정기 개선 2026-12-10 21:35: 오늘·내일 근무가 있는 공고를 고쳐 보낸 마지막 '🔔 일정 변경'을 아직 안 읽은 확정자 — 새로 추가
   //   (바뀐 장소·시간을 모른 채 현장에 오지 않게 · 누르면 공고 화면 '일정 변경 확인' 칸으로 · 이 회사 문의함·이 공고 것만 (lastNudge가 company_id·job_id로 좁힘)
   //    · 지금 확정자만 셈 · 근무가 다 끝난 날은 빼고 · 오늘 근무가 이미 끝났으면 내일 근무로 · 못 읽으면 줄 없음)
@@ -922,7 +945,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   // ✏️ 정기 개선 2026-12-09 17:35: tplGaps 추가 · 예전: const [lapsedJobs, noticeUnread] = await Promise.all([lapsedP, noticeUnreadP])
   // ✏️ 정기 개선 2026-12-10 21:35: changeUnread 추가 · 예전: const [lapsedJobs, noticeUnread, tplGaps] = await Promise.all([lapsedP, noticeUnreadP, tplGapP])
   // ✏️ 정기 개선 2026-12-30 05:35: 위 sibDblP(다른 회사 확정과 겹침)도 함께 기다림 (예전: const [lapsedJobs, noticeUnread, tplGaps, changeUnread] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP]))
-  const [lapsedJobs, noticeUnread, tplGaps, changeUnread, sibDbl] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP, sibDblP])
+  // ✏️ 정기 개선 2027-01-01 21:35: 위 noticeNoneP(내일 근무 · 공지 안 보냄)도 함께 기다림 (예전: const [lapsedJobs, noticeUnread, tplGaps, changeUnread, sibDbl] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP, sibDblP]))
+  const [lapsedJobs, noticeUnread, tplGaps, changeUnread, sibDbl, noticeNone] = await Promise.all([lapsedP, noticeUnreadP, tplGapP, changeUnreadP, sibDblP, noticeNoneP])
   const arrived = new Set(todayAtts.map((a) => `${a.job_id}|${a.user_id}`))
   const arriveMsgs = fieldMsgs.filter((m) => signalOf(m.body) === 'arrive')
   // 오늘 '늦어요'(도착 예정 시각) · '현장인데 위치 확인이 안 돼요'를 보낸 사람: 가장 최근 것 하나 (이 회사 · 오늘 행사 문의함에서만)
@@ -1310,6 +1334,21 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
       href: `/admin/jobs/${j.id}?tab=apps&notice=1#announce`,
       tone: 'text-amber-700',
     })),
+    // ✏️ 정기 개선 2027-01-01 21:35: 내일 첫 근무인데 공지를 한 번도 안 보낸 공고 — 한 줄로 묶음 (n = 확정자 수 · 여러 개면 '외 n개')
+    //   누르면 첫 공고의 공지 칸이 펼쳐진 채로 + fill=1이면 '📋 공고 내용 넣기'가 반짝 (한 번에 채우고 보내게)
+    ...(noticeNone.length
+      ? [
+          {
+            key: 'notice-none',
+            icon: 'megaphone' as const,
+            text: '공지 안 보냄 · 내일 근무',
+            n: noticeNone.reduce((a, j) => a + j.n, 0),
+            href: `/admin/jobs/${noticeNone[0].id}?tab=apps&notice=1&fill=1#announce`,
+            tone: 'text-amber-700',
+            sub: noticeNone.length > 1 ? `${noticeNone[0].title} 외 ${noticeNone.length - 1}개` : noticeNone[0].title,
+          },
+        ]
+      : []),
     // 오늘 근무인데 서명 전: 근무 시작이 막혀 있어서 빨갛게 · 누르면 서류 탭 '서명 안 한 n명'의 앱 알림 버튼이 번쩍
     ...group(unsignedBy.today, (a) => a.job_id).map((g) => ({
       key: `unsigned-today-${g[0].job_id}`,

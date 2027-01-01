@@ -1069,6 +1069,29 @@ html[data-text='lg'] [data-lg-wrap-row] {
   opacity: 0.4;
   pointer-events: none;
 }
+/* ✏️ 정기 개선 2027-01-01 21:35 — 새로 추가: 대시보드 '공지 안 보냄 · 내일 근무'에서 온 공지 칸의 '📋 공고 내용 넣기' 버튼
+   주황 테두리가 남아 있고, 칸이 펼쳐진 뒤(0.4초) 두 번 퍼짐 (0.3초씩) · 움직임 줄이기면 테두리만 */
+[data-fill-nudge] {
+  box-shadow: 0 0 0 2px rgb(251 191 36);
+  animation: fill-nudge 0.3s ease-out 0.4s 2;
+}
+@keyframes fill-nudge {
+  0% {
+    box-shadow:
+      0 0 0 2px rgb(251 191 36),
+      0 0 0 2px rgb(251 191 36 / 0.7);
+  }
+  100% {
+    box-shadow:
+      0 0 0 2px rgb(251 191 36),
+      0 0 0 12px rgb(251 191 36 / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-fill-nudge] {
+    animation: none;
+  }
+}
 /* 접은 칸을 열려고 다른 화면에서 왔을 때: 처음 그려지면서 테두리가 짧게 한 번 (대시보드 '확인할 일' → 공고의 그 칸) */
 [data-ring-once] {
   animation: flash-ring 0.3s ease-out 1;

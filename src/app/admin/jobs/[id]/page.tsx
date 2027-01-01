@@ -706,6 +706,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           jobTitle={job.title}
           company={admin.companyName}
           open={sp.notice === '1'}
+          fill={sp.fill === '1'} // ✏️ 정기 개선 2027-01-01 21:35 (새로 더함): 대시보드 '공지 안 보냄 · 내일 근무'에서 오면 '📋 공고 내용 넣기'를 짚어 줌
           last={lastNotice && lastNoticeAgo ? { body: lastNotice.body, when: lastNoticeAgo.when, recent: lastNoticeAgo.recent, reads: noticeReads } : null}
           recipients={approved.map((a) => ({ phone: a.user.phone, dates: a.available_dates, position: a.position, name: a.user.name }))} // ✏️ 정기 개선 2026-12-10 12:35: name 추가 (받는 사람 이름 한 줄) · 예전: phone, dates, position
           dates={dates.map((d) => ({ value: d, label: fmtDate(d) }))}
