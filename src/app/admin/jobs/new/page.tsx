@@ -16,6 +16,7 @@ import { requireAdmin } from '@/lib/session'
 import { otherCompanyContracts } from '@/lib/otherTemplates'
 import { missingSetup } from '@/lib/setup'
 import { recentJobValues, recentTimes } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-30 14:35: recentTimes 더함 (예전: recentJobValues만)
+import NewJobCoSwitch from '@/components/NewJobCoSwitch' // ✏️ 정기 개선 2027-01-01 10:35: '다른 회사에 올리나요?' 칩 (새 파일)
 import { sameDayJobs } from '@/lib/sameDayJobs' // ✏️ 정기 개선 2026-12-18 21:35: 같은 날 다른 행사 (새로 추가)
 
 export const metadata: Metadata = { title: '새 공고' }
@@ -115,6 +116,8 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   // 이 회사의 계약서·명세서에 들어갈 정보가 비어 있으면 올리기 전에 알려 줌 (막지는 않음)
   const missing = missingSetup(settings, sealSet)
   const multi = admin.companies.length > 1
+  // ✏️ 정기 개선 2027-01-01 10:35 (새로 추가): 방금 위 회사 고르기·아래 칩으로 이 회사로 바꿨는지 (switchCompany 안내 '○○ 화면으로 바꿨어요' · 회사 이름 줄을 한 번 강조할 때만 씀)
+  const justSwitched = typeof sp.m === 'string' && sp.m.startsWith(admin.companyName) && sp.m.includes('화면으로 바꿨어요')
   return (
     <div className="mx-auto max-w-3xl">
       <Flash m={sp.m} />
@@ -123,13 +126,22 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
       </Link>
       <h1 className={`mt-2 text-2xl font-extrabold ${multi ? 'mb-1' : 'mb-4'}`}>새 공고 등록</h1>
       {/* 여러 회사를 맡은 관리자: 어느 회사 공고로 올라가는지 (다른 회사면 위에서 바꾸면 이 화면에 그대로 남음) */}
+      {/* ✏️ 정기 개선 2027-01-01 10:35: 다른 회사 칩이 있으면 줄 아래 간격을 좁힘(mb-4 → mb-1.5 · 칩 줄이 mb-4) + 방금 회사를 바꿨으면(안내 '○○ 화면으로 바꿨어요') 회사 이름이 한 번 톡 0.25초 + 연한 파란 바탕 (톡은 움직임 줄이기면 없음 · 글자는 그대로)
+          예전: <p className="mb-4 flex min-w-0 items-center gap-1.5 text-sm text-sub" data-job-company> · <b className="min-w-0 truncate font-semibold text-ink">{admin.companyName}</b> */}
       {multi && (
-        <p className="mb-4 flex min-w-0 items-center gap-1.5 text-sm text-sub" data-job-company>
+        <p className={`${mine.length ? 'mb-1.5' : 'mb-4'} flex min-w-0 items-center gap-1.5 text-sm text-sub`} data-job-company data-just-switched={justSwitched || undefined}>
           <Icon name="building" className="shrink-0 text-brand-600" />
-          <b className="min-w-0 truncate font-semibold text-ink">{admin.companyName}</b>
+          <b
+            key={justSwitched ? `sw-${admin.companyId}` : undefined}
+            className={`min-w-0 truncate font-semibold ${justSwitched ? 'rounded-md bg-brand-50 px-1.5 text-brand-800 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none' : 'text-ink'}`}
+          >
+            {admin.companyName}
+          </b>
           <span className="shrink-0">공고로 올라가요</span>
         </p>
       )}
+      {/* ✏️ 정기 개선 2027-01-01 10:35 (새로 추가): 다른 회사에 올릴 거면 그 자리에서 바꾸기 — 내 다른 회사(위 mine: 최고 관리자 권한으로만 보이는 회사 빼고)만 · 서버가 다시 확인 */}
+      {multi && <NewJobCoSwitch companies={mine.map((c) => ({ id: c.id, name: c.name }))} />}
       {/* 내 다른 회사 공고로 시작 (정기 개선 2026-11-24 13:35): 내용을 이 회사로 가져와 임시 저장 → 고치기에서 날짜만 바꿈 · 서버가 회사를 다시 확인 */}
       {others.length > 0 && (
         <div className="mb-4" data-import-jobs>
