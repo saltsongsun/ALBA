@@ -38,6 +38,34 @@ import type { BreakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 
 
 type GeoProblem = 'denied' | 'failed'
 
+// ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 출퇴근 버튼이 기다리는 단계 글자 · 위치 찾기 최대 시간 (버튼 차오름 막대와 같게)
+const LOCATING = '위치 확인 중…'
+const RECORDING = '기록 중…'
+const GEO_TIMEOUT = 10_000
+
+/**
+ * ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 근무 시작·종료를 누르고 기다리는 동안 버튼 아래 한 줄
+ * - 위치 찾는 중: '📍 현장 위치를 찾는 중이에요 · 최대 10초' → 3초가 지나면 '실내라면 창가나 입구 쪽에서 잠시만요'
+ * - 기록 중: '기록하는 중이에요 · 화면을 닫지 마세요' (다 되기 전에 앱을 닫아 기록이 안 남는 일을 막음)
+ * 글이 바뀔 때 0.2초 톡 · 움직임 줄이기면 없음 · role=status가 아닌 aria-live (기존 결과 줄과 섞이지 않게)
+ */
+function ClockWait({ step }: { step: string }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (step !== LOCATING) return
+    const t = setTimeout(() => setSlow(true), 3000)
+    return () => clearTimeout(t)
+  }, [step])
+  const locating = step === LOCATING
+  return (
+    <p aria-live="polite" data-clock-wait={locating ? (slow ? 'slow' : 'locate') : 'record'} className="text-center text-xs font-semibold text-sub">
+      <span key={locating ? String(slow) : 'r'} className="inline-block animate-pop [animation-duration:200ms] motion-reduce:animate-none">
+        {locating ? (slow ? '실내라면 창가나 입구 쪽에서 잠시만요' : '📍 현장 위치를 찾는 중이에요 · 최대 10초') : '기록하는 중이에요 · 화면을 닫지 마세요'}
+      </span>
+    </p>
+  )
+}
+
 /**
  * 현재 위치. 못 얻으면 권한이 꺼진 것(denied)인지 잡지 못한 것(failed)인지 함께 알려 줌
  * ✏️ 정기 개선 2026-12-16 02:35: acc(위치 오차 m)도 함께 — 화면 안내에만 씀 (서버로 보내지 않음) · 예전: pos·problem만
@@ -48,7 +76,7 @@ function getPosition(): Promise<{ pos: { lat: number; lng: number } | null; prob
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ pos: { lat: p.coords.latitude, lng: p.coords.longitude }, problem: null, acc: Number.isFinite(p.coords.accuracy) ? Math.round(p.coords.accuracy) : null }),
       (e) => resolve({ pos: null, problem: e.code === 1 ? 'denied' : 'failed', acc: null }),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
+      { enableHighAccuracy: true, timeout: GEO_TIMEOUT, maximumAge: 60_000 }, // ✏️ 정기 개선 2027-01-01 17:35: 같은 10초를 상수로 (예전: timeout: 10_000)
     )
   })
 }
@@ -514,20 +542,24 @@ export function ClockPanel({
     run()
   }
 
-  const run = () =>
+  // ✏️ 정기 개선 2027-01-01 17:35: '위치 확인 중…'을 누르자마자 보이게 전환(start) 밖에서 먼저 바꿈
+  //   (전환 안에서 바꾼 값은 전환이 끝날 때까지 화면에 안 나와, 위치 찾는 동안 버튼이 '처리 중…'으로만 보였음)
+  //   예전: const run = () =>\n    start(async () => { … })  — 안쪽 내용은 그대로
+  const run = () => {
+    if (useLocation) setStep(LOCATING)
     start(async () => {
       setResult(null)
       setAsked(null)
       let pos: { lat: number; lng: number } | null = null
       if (useLocation) {
-        setStep('위치 확인 중…')
+        setStep(LOCATING) // ✏️ 정기 개선 2027-01-01 17:35: 같은 글을 상수로 (예전: setStep('위치 확인 중…'))
         const r = await getPosition()
         pos = r.pos
         setGeo(r.problem)
         setAcc(r.acc) // ✏️ 정기 개선 2026-12-16 02:35
       }
       lastPos.current = pos
-      setStep('기록 중…')
+      setStep(RECORDING) // ✏️ 정기 개선 2027-01-01 17:35: 같은 글을 상수로 (예전: setStep('기록 중…'))
       let res: ClockResult
       try {
         if (!navigator.onLine) throw new Error('offline')
@@ -550,6 +582,7 @@ export function ClockPanel({
         setTimeout(() => setCelebrate((c) => (c === id ? 0 : c)), 1500)
       }
     })
+  } // ✏️ 정기 개선 2027-01-01 17:35: 위 run 블록 닫음
 
   // 연결이 돌아오면 한 번 다시 시도 (계속 안 되면 다음 연결 때 또)
   const retry = useRef(run)
@@ -842,8 +875,19 @@ export function ClockPanel({
             style={{ animationDuration: `${open ? OUT_WAIT(outEarly) : EARLY_WAIT}ms` }}
           />
         )}
+        {/* ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 위치를 찾는 동안 버튼 아래가 왼쪽부터 10초(위치 찾기 최대 시간)에 걸쳐 차오름 — 얼마나 기다리면 되는지 보이게 · 움직임 줄이기면 없음 */}
+        {pending && step === LOCATING && (
+          <span
+            aria-hidden
+            data-locate-fill
+            className="absolute inset-x-0 bottom-0 h-1 origin-left animate-grow bg-white/70 [animation-delay:0ms] [animation-timing-function:linear] motion-reduce:hidden"
+            style={{ animationDuration: `${GEO_TIMEOUT}ms` }}
+          />
+        )}
       </button>
       )}
+      {/* ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 누른 뒤 기다리는 동안 한 줄 안내 — 위치 찾는 중(3초 지나면 '창가·입구 쪽에서') / 기록 중(화면을 닫지 마세요) */}
+      {!stuck && pending && (step === LOCATING || step === RECORDING) && <ClockWait key={step} step={step} />}
       {confirmOut && !pending && !outEarly && <p className="text-center text-sm font-semibold text-rose-600">실수로 끝나지 않도록 한 번 더 눌러야 종료돼요.</p>}
       {/* ✏️ 정기 개선 2026-11-30 14:36: 종료 시각보다 30분 넘게 일찍 누름 → 아직 종료 전 + 언제 눌러야 하는지 (남은 시간은 버튼 바로 위 줄 · 0.25초 톡 · 움직임 줄이기면 없음) */}
       {confirmOut && !pending && outEarly && (
@@ -863,7 +907,8 @@ export function ClockPanel({
           )}
         </p>
       )}
-      {useLocation && !result && !geo && <p className="text-center text-xs text-mute">버튼을 누르면 현장 위치도 함께 기록돼요.</p>}
+      {/* ✏️ 정기 개선 2027-01-01 17:35: 누르고 기다리는 동안엔 위 안내(ClockWait)가 대신 보여서 숨김 (예전: {useLocation && !result && !geo && <p …>버튼을 누르면 현장 위치도 함께 기록돼요.</p>}) */}
+      {useLocation && !result && !geo && !(pending && !stuck && (step === LOCATING || step === RECORDING)) && <p className="text-center text-xs text-mute">버튼을 누르면 현장 위치도 함께 기록돼요.</p>}
       <FormMessage state={result} />
       {/* ✏️ 정기 개선 2026-12-16 02:35 (새로 추가): '멀어서' 막혔으면 바로 아래 거리 막대 + 다음에 할 일 (근무 시작 전 · 처리 중엔 숨김) — 예전: 빨간 글 한 줄만 */}
       {!open && !pending && result?.gps && result.dist != null && result.radius != null && (

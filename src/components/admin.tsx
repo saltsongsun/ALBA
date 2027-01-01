@@ -851,6 +851,38 @@ type OtherDefaults = { id: string; name: string; contact_name: string | null; co
  */
 function FillFromCompany({ formId, others }: { formId: string; others: OtherDefaults[] }) {
   const [done, setDone] = useState<{ name: string; n: number } | null>(null)
+  // ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 잘못 누른 회사 칩을 되돌리기 — 처음 채우기 전 값(before)과 마지막에 채운 값(filled)을 칸 이름별로 기억
+  //   되돌리면 '지금도 채운 값 그대로인 칸'만 원래대로 (채운 뒤 손으로 고친 칸은 그대로) · 저장(제출)하면 잊음 (저장한 값을 되돌리지 않게)
+  const undoRef = useRef<{ before: Map<string, string>; filled: Map<string, string> } | null>(null)
+  const [canUndo, setCanUndo] = useState(false)
+  const [undone, setUndone] = useState(0)
+  useEffect(() => {
+    const f = document.getElementById(formId)
+    if (!f) return
+    const forget = () => {
+      undoRef.current = null
+      setCanUndo(false)
+    }
+    f.addEventListener('submit', forget)
+    return () => f.removeEventListener('submit', forget)
+  }, [formId])
+  const undo = () => {
+    const f = document.getElementById(formId) as HTMLFormElement | null
+    const u = undoRef.current
+    if (!f || !u) return
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    for (const [name, v] of u.before) {
+      const el = f.elements.namedItem(name)
+      if (!(el instanceof HTMLInputElement) || el.value !== u.filled.get(name)) continue
+      el.value = v
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      if (!still) el.animate?.([{ boxShadow: '0 0 0 3px rgb(100 116 139 / 0.45)' }, { boxShadow: '0 0 0 3px rgb(100 116 139 / 0)' }], { duration: 300, easing: 'ease-out' })
+    }
+    undoRef.current = null
+    setCanUndo(false)
+    setDone(null)
+    setUndone((n) => n + 1)
+  }
   const fill = (o: OtherDefaults) => {
     const f = document.getElementById(formId) as HTMLFormElement | null
     if (!f) return
@@ -860,14 +892,21 @@ function FillFromCompany({ formId, others }: { formId: string; others: OtherDefa
       ['contact_phone', o.contact_phone ? phoneShown(o.contact_phone) : null],
       ['default_hourly_wage', o.default_hourly_wage ? String(o.default_hourly_wage) : null],
     ]
+    // ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 되돌리기용 — 처음 채우기 전 값은 한 번만 기억 (다른 회사 칩을 이어 눌러도 맨 처음 값으로 돌아가게)
+    const u = undoRef.current ?? { before: new Map<string, string>(), filled: new Map<string, string>() }
     for (const [name, v] of pairs) {
       const el = f.elements.namedItem(name)
       if (v == null || !(el instanceof HTMLInputElement)) continue
+      if (el.value !== v && !u.before.has(name)) u.before.set(name, el.value) // ✏️ 정기 개선 2027-01-01 17:35 (새로 더함)
+      if (u.before.has(name)) u.filled.set(name, v) // ✏️ 정기 개선 2027-01-01 17:35 (새로 더함)
       el.value = v
       el.dispatchEvent(new Event('input', { bubbles: true }))
       if (!still) el.animate?.([{ boxShadow: '0 0 0 3px rgb(16 185 129 / 0.5)' }, { boxShadow: '0 0 0 3px rgb(16 185 129 / 0)' }], { duration: 300, easing: 'ease-out' })
     }
     setDone((d) => ({ name: o.name, n: (d?.n ?? 0) + 1 }))
+    // ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 실제로 바뀐 칸이 있을 때만 '되돌리기'
+    undoRef.current = u.before.size ? u : null
+    setCanUndo(u.before.size > 0)
   }
   return (
     <div className="space-y-1" data-fill-from>
@@ -885,9 +924,28 @@ function FillFromCompany({ formId, others }: { formId: string; others: OtherDefa
           </button>
         ))}
       </div>
+      {/* ✏️ 정기 개선 2027-01-01 17:35: ✓ 줄 옆에 '되돌리기' (예전: ✓ 줄만 — 글·톡은 그대로, 감싸는 줄만 더함) */}
       {done && (
-        <p key={done.n} className="animate-pop text-xs font-semibold text-emerald-700" data-fill-done>
-          ✓ {done.name} 값으로 채웠어요 · 저장해야 바뀌어요
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <p key={done.n} className="animate-pop text-xs font-semibold text-emerald-700" data-fill-done>
+            ✓ {done.name} 값으로 채웠어요 · 저장해야 바뀌어요
+          </p>
+          {canUndo && (
+            <button
+              type="button"
+              onClick={undo}
+              data-fill-undo
+              className="-my-1 shrink-0 rounded-full px-2 py-1 text-xs font-semibold text-sub underline decoration-line underline-offset-2 transition hover:text-ink active:scale-95"
+            >
+              ↩ 되돌리기
+            </button>
+          )}
+        </div>
+      )}
+      {/* ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 되돌린 뒤 한 줄 (0.25초 톡 · 움직임 줄이기면 없음) */}
+      {!done && undone > 0 && (
+        <p key={`u${undone}`} className="animate-pop text-xs font-semibold text-sub [animation-duration:250ms] motion-reduce:animate-none" data-fill-undone>
+          ↩ 원래 값으로 되돌렸어요
         </p>
       )}
     </div>

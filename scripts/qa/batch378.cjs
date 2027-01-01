@@ -152,7 +152,10 @@ const DAY = 82560 // 09:00~18:00 · 시급 10,320원 · 휴게 60분 → 8시간
   await open(a, `/admin/jobs/${JF}`)
   await a.locator('[data-more-toggle]').click()
   await a.locator('[data-more-panel] button', { hasText: '모집 마감' }).waitFor({ timeout: 5000 }).catch(() => {})
-  await Promise.all([a.waitForURL((u) => u.searchParams.has('m'), { timeout: 15000 }).catch(() => {}), a.locator('[data-more-panel] button', { hasText: '모집 마감' }).click()])
+  // ✏️ 정기 개선 2027-01-01 17:35 (테스트만): 주소의 m=은 안내를 띄운 뒤 곧바로 지워져 기다리다 안내가 사라질 때가 있음 → 3단계처럼 안내 글자를 기다림
+  //   예전: await Promise.all([a.waitForURL((u) => u.searchParams.has('m'), { timeout: 15000 }).catch(() => {}), a.locator('[data-more-panel] button', { hasText: '모집 마감' }).click()])
+  await a.locator('[data-more-panel] button', { hasText: '모집 마감' }).click()
+  await a.locator('[role=status]', { hasText: '모집을 마감했어요' }).first().waitFor({ timeout: 15000 }).catch(() => {})
   const f5 = await flash(a)
   ok("마감 안내: '모집을 마감했어요 · 확정 4명에게 서명할 서류를 보냈어요'", f5.includes('모집을 마감했어요 · 확정 4명에게 서명할 서류를 보냈어요'), f5)
   const d5 = await Promise.all([1, 2, 3, 4].map((n) => docsOf(JF, U(n))))
@@ -182,7 +185,11 @@ const DAY = 82560 // 09:00~18:00 · 시급 10,320원 · 휴게 60분 → 8시간
 
   // ── 8. '지금 보내기' (마감 전)
   await open(a, `/admin/jobs/${JG}?tab=docs`)
-  await Promise.all([a.waitForURL((u) => u.searchParams.has('m'), { timeout: 15000 }).catch(() => {}), a.locator('[data-docs-waiting] button', { hasText: '지금 보내기' }).click()])
+  // ✏️ 정기 개선 2027-01-01 17:35 (테스트만): 위 5단계와 같은 까닭 — 안내 글자와 '서류 기다림' 줄이 사라지는 것을 기다림
+  //   예전: await Promise.all([a.waitForURL((u) => u.searchParams.has('m'), { timeout: 15000 }).catch(() => {}), a.locator('[data-docs-waiting] button', { hasText: '지금 보내기' }).click()])
+  await a.locator('[data-docs-waiting] button', { hasText: '지금 보내기' }).click()
+  await a.locator('[role=status]', { hasText: '서명할 서류를 보냈어요' }).first().waitFor({ timeout: 15000 }).catch(() => {})
+  await a.locator('[data-docs-waiting]').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
   ok("'지금 보내기' → '확정 1명에게 서명할 서류를 보냈어요' · 서류 생김 · 줄은 사라짐", (await flash(a)).includes('확정 1명에게 서명할 서류를 보냈어요') && (await docsOf(JG, U(5))).length === 1 && (await a.locator('[data-docs-waiting]').count()) === 0, await flash(a))
 
   // ── 8-2. 관리자 서류 탭: 보낼 때가 지났는데 서류가 없는 확정자 → 주황 '아직 서류를 못 받았어요' + 지금 보내기
