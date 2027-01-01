@@ -45,6 +45,7 @@ import { ROSTER_MINUTES, rosterUnlockedFor } from '@/lib/rosterLock'
 import JobViewStats from '@/components/JobViewStats'
 import ViewerInvite from '@/components/ViewerInvite'
 import HashFocus from '@/components/HashFocus' // ✏️ 정기 개선 2026-12-02 10:36
+import LandOn from '@/components/LandOn' // ✏️ 정기 개선 2027-01-02 01:35: 회사를 바꿔 넘어오면 공지 칸으로 (새 파일)
 // ✏️ 정기 개선 2026-12-10 21:35: '일정 변경 확인 n/m' 칸 · 바뀐 것 읽기 · 문자 머리 · 급여 줄 짧게 — 새로 추가
 import ChangeReads from '@/components/ChangeReads'
 import { parseChanges } from '@/lib/signals'
@@ -272,6 +273,13 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   //   같은 날 시작하는 이 회사 다른 공고 중 확정자 있고 '📢 공지' 안 보낸 것 (보낸 뒤 '다음 공고' 링크 · 못 읽으면 줄 없음)
   const noticeLeftP = showAnnounce && sp.fill === '1' && job.start_date === tomorrowKst ? noticeLeftOn(admin.companyId, tomorrowKst, job.id) : Promise.resolve(undefined)
   noticeLeftP.catch(() => {})
+  // ✏️ 정기 개선 2027-01-02 01:35 — 새로 추가: 같은 때 '내 다른 회사'(최고 관리자 권한으로만 보이는 회사·지금 회사 제외 · 앞에서 4곳까지)도
+  //   내일 시작 · 확정자 있음 · '📢 공지' 안 보낸 공고를 회사마다 확인 (noticeLeftOn 그대로 · 그 회사 company_id로만) → 이 회사를 다 보냈을 때 '그 회사로' 줄
+  const sibNoticeCos = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').slice(0, 4)
+  const sibNoticeP = showAnnounce && sp.fill === '1' && job.start_date === tomorrowKst && sibNoticeCos.length
+    ? Promise.all(sibNoticeCos.map(async (c) => ({ c, r: await noticeLeftOn(c.id, tomorrowKst, '') })))
+    : Promise.resolve([])
+  sibNoticeP.catch(() => {})
   const remindReadP =
     ['open', 'closed'].includes(job.status) && (job.start_date === today || job.start_date === tomorrowKst)
       ? db()
@@ -336,6 +344,11 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   //   안 읽은 사람이 있거나, 모두 읽었어도 보낸 지 하루 안이면 보임 · 바뀐 것 이름은 알림 글에서 ('장소: 광장 → 체육관' 줄)
   const changeRead = await changeReadP
   const noticeLeft = await noticeLeftP // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함)
+  // ✏️ 정기 개선 2027-01-02 01:35 — 새로 추가: 이 회사에 남은 공고가 없을 때만 · 못 읽은 회사는 뺌 · 첫 회사 + 나머지 회사 수
+  const sibNotice = noticeLeft && !noticeLeft.left.length ? (await sibNoticeP.catch(() => [])).filter((x) => x.r && x.r.left.length) : []
+  const nextCo = sibNotice[0]?.r?.left[0]
+    ? { companyId: sibNotice[0].c.id, companyName: sibNotice[0].c.name, jobId: sibNotice[0].r.left[0].id, left: sibNotice[0].r.left.length, more: sibNotice.length - 1 }
+    : null
   const changeAgo = nudgeAgo(changeRead?.n.at)
   const changeBox =
     changeRead && changeAgo && (changeRead.unread.length > 0 || Date.now() - Date.parse(changeRead.n.at) < 24 * 3600_000)
@@ -706,6 +719,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
       {/* ✏️ 정기 개선 2026-12-02 10:36: 대시보드 '공지 안 읽음'(#announce)으로 오면 공지 칸을 화면 가운데로 (기존 HashFocus · 앱 안에서 넘어오면 브라우저가 내려 주지 않아
           위쪽 줄이 늘면 칸이 화면 밖에 있었음) */}
       {showAnnounce && <HashFocus prefix="announce" />}
+      {/* ✏️ 정기 개선 2027-01-02 01:35 (새로 추가): 다른 회사에서 '그 회사로'로 넘어오면 공지 칸까지 내려가 한 번 반짝임 (회사 바꾸기는 #이름을 못 넘겨 ?land=announce) */}
+      {showAnnounce && sp.land === 'announce' && <LandOn id="announce" />}
       {showAnnounce && (
         <Announce
           jobId={job.id}
@@ -714,6 +729,7 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
           open={sp.notice === '1'}
           fill={sp.fill === '1'} // ✏️ 정기 개선 2027-01-01 21:35 (새로 더함): 대시보드 '공지 안 보냄 · 내일 근무'에서 오면 '📋 공고 내용 넣기'를 짚어 줌
           next={noticeLeft ? { to: noticeLeft.left[0] ? { id: noticeLeft.left[0].id, title: noticeLeft.left[0].title } : null, left: noticeLeft.left.length, total: noticeLeft.total } : undefined} // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함): 보낸 뒤 다음 공고 + 진행 점 (못 읽었거나 대시보드에서 안 왔으면 줄 없음)
+          nextCo={nextCo} // ✏️ 정기 개선 2027-01-02 01:35 (새로 더함): 다 보낸 뒤 '내 다른 회사 ‘둘째’도 공지 안 보냄 n개 · 그 회사로 ›'
           last={lastNotice && lastNoticeAgo ? { body: lastNotice.body, when: lastNoticeAgo.when, recent: lastNoticeAgo.recent, reads: noticeReads } : null}
           recipients={approved.map((a) => ({ phone: a.user.phone, dates: a.available_dates, position: a.position, name: a.user.name }))} // ✏️ 정기 개선 2026-12-10 12:35: name 추가 (받는 사람 이름 한 줄) · 예전: phone, dates, position
           dates={dates.map((d) => ({ value: d, label: fmtDate(d) }))}

@@ -8,6 +8,7 @@ import Fold from './Fold'
 import { GroupContact } from './GroupContact'
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 import Link from 'next/link' // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함): 보낸 뒤 '다음 공고' 링크
+import NoticeNextCo, { type NextCo } from './NoticeNextCo' // ✏️ 정기 개선 2027-01-02 01:35 (새로 더함): 다 보낸 뒤 '내 다른 회사'도 이어서 (새 파일)
 
 export type Recipient = { phone: string; dates: string[] | null; position: string | null; name?: string } // ✏️ 정기 개선 2026-12-10 12:35: name 추가 (받는 사람 이름 한 줄) · 예전: phone, dates, position
 
@@ -41,6 +42,7 @@ export default function Announce({
   today = '',
   fill = false, // ✏️ 정기 개선 2027-01-01 21:35 (새로 더함)
   next, // ✏️ 정기 개선 2027-01-01 22:35 (새로 더함)
+  nextCo = null, // ✏️ 정기 개선 2027-01-02 01:35 (새로 더함)
 }: {
   jobId: string
   jobTitle: string
@@ -69,6 +71,9 @@ export default function Announce({
    *  (undefined: 대시보드에서 안 왔거나 못 읽음 → 줄 없음 · to null: 다 보냄 → '다 보냈어요 · 홈으로')
    *  left: 지금 공고 빼고 남은 공고 수 · total: 그날 확정자 있는 공고 수 (지금 공고 포함 · 진행 점) */
   next?: { to: { id: string; title: string } | null; left: number; total: number }
+  /** ✏️ 정기 개선 2027-01-02 01:35 — 새로 추가: 이 회사는 다 보냈을 때 '내 다른 회사'(최고 관리자 권한으로만 보이는 회사 제외) 중 내일 근무 공지를 안 보낸 첫 회사
+   *  (서버가 회사마다 noticeLeftOn으로 확인 · null이면 줄 없음 · 다 보냄 줄 아래에만) */
+  nextCo?: NextCo | null
 }) {
   const [state, action] = useActionState(announceToJob.bind(null, jobId), null)
   const [target, setTarget] = useState('all')
@@ -561,6 +566,9 @@ export default function Announce({
               )}
             </Link>
           )}
+          {/* ✏️ 정기 개선 2027-01-02 01:35 — 새로 추가: 이 회사는 다 보냈고 내 다른 회사에 아직 안 보낸 내일 근무 공고가 있으면 그 회사로 이어서
+              (위 '다 보냈어요 · 홈으로' 줄은 그대로 · 회사 바꾸기는 서버가 다시 확인) */}
+          {next !== undefined && !next.to && nextCo && <NoticeNextCo to={nextCo} />}
         </div>
       )}
     </Fold>
