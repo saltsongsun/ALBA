@@ -78,6 +78,8 @@ const noSide = (p) => p.evaluate(() => document.scrollingElement.scrollWidth <= 
   const ed = a.locator('#job-form input[name="end_date"]')
   if (await ed.count()) await ed.evaluate((el, v) => { if (!el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) } }, d7)
   await chip().click()
+  // ✏️ 정기 개선 2027-01-01 16:35: 시험 자료만 — 날짜가 2027년(1/1 지남)이라 2027 최저 10,700원보다 낮은 기본 시급이면 서버가 저장을 막음 → 시급 10,700원으로 맞춘 뒤 등록 (앱 동작은 그대로)
+  { const hw0 = a.locator('#job-form input[name="hourly_wage"]'); if (await hw0.count()) { const v = Number(await hw0.inputValue()); if (!v || v < 10700) await hw0.fill('10700') } }
   const before = new Set(((await rest('jobs?select=id')) ?? []).map((j) => j.id))
   await a.locator('#job-form button[type="submit"]').last().click()
   await a.waitForURL((u) => /\/admin\/jobs\/[0-9a-f-]{36}/.test(u.pathname) && !u.pathname.endsWith('/new'), { timeout: 15000 }).catch(() => {})

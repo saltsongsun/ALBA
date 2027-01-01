@@ -48,7 +48,8 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
       // ✏️ 정기 개선 2026-12-02 13:36: meeting_point · dress_code · supplies도 (집결·복장·준비물 '최근' 칩 · 이 회사 공고만은 그대로)
       // ✏️ 정기 개선 2026-12-25 20:35: title도 읽음 ('일 특징' 최근 칩 설명 · 이 회사 공고만은 그대로) · 예전: select('…, supplies, created_at')
       // ✏️ 정기 개선 2026-12-30 14:35: start_time · end_time도 읽음 ('최근 시간' 칩 · 이 회사 공고만은 그대로) · 예전: select('…, supplies, title, created_at')
-      .select('location_name, address, lat, lng, gps_radius_m, pay_day, manager_name, manager_phone, conditions, early_clamp, gps_required, auto_approve, meeting_point, dress_code, supplies, title, start_time, end_time, created_at').eq('company_id', admin.companyId)
+      // ✏️ 정기 개선 2027-01-01 16:35: pay_type · hourly_wage · daily_wage · allowance · allowance_label도 읽음 ('최근 급여' 칩 · 이 회사 공고만은 그대로) · 예전: select('…, title, start_time, end_time, created_at')
+      .select('location_name, address, lat, lng, gps_radius_m, pay_day, manager_name, manager_phone, conditions, early_clamp, gps_required, auto_approve, meeting_point, dress_code, supplies, title, start_time, end_time, pay_type, hourly_wage, daily_wage, allowance, allowance_label, created_at').eq('company_id', admin.companyId)
       .order('created_at', { ascending: false })
       .limit(20)
       .then(
@@ -87,12 +88,15 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
   const needPay = !recent0.payDays.length
   const needDress = !recent0.dresses?.length
   const needSupply = !recent0.supplyList?.length
+  // ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 급여도 이 회사 지난 공고에 없으면(새 회사) 같은 내 다른 회사 공고에서 2개 (형태·금액·1일 수당만 · 제목·회사 이름·사람 정보 없음)
+  const needPays = !recent0.pays?.length
   const recent =
     // ✏️ 정기 개선 2026-12-31 07:35: 지급일·복장·준비물이 없을 때도 읽음 · select에 pay_day, dress_code, supplies 더함 (예전: (needTimes || needPlaces) 일 때만 · select('start_time, end_time, conditions, location_name, address, lat, lng, gps_radius_m, company_id, status, created_at'))
-    (needTimes || needPlaces || needPay || needDress || needSupply) && mine.length
+    (needTimes || needPlaces || needPay || needDress || needSupply || needPays) && mine.length // ✏️ 정기 개선 2027-01-01 16:35: needPays 더함
       ? await db()
           .from('jobs')
-          .select('start_time, end_time, conditions, location_name, address, lat, lng, gps_radius_m, pay_day, dress_code, supplies, company_id, status, created_at')
+          // ✏️ 정기 개선 2027-01-01 16:35: 급여 칸(pay_type · hourly_wage · daily_wage · allowance · allowance_label)도 읽음 (이 회사 지난 공고에 급여가 없을 때 '내 다른 회사' 급여 칩 · 금액만 넘김) · 예전: select('…, supplies, company_id, status, created_at')
+          .select('start_time, end_time, conditions, location_name, address, lat, lng, gps_radius_m, pay_day, dress_code, supplies, pay_type, hourly_wage, daily_wage, allowance, allowance_label, company_id, status, created_at')
           .in('company_id', mine.map((c) => c.id))
           .neq('status', 'cancelled')
           .order('created_at', { ascending: false })
@@ -107,6 +111,8 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
               const payDays = needPay ? sib.payDays.slice(0, 2) : []
               const dresses = needDress ? (sib.dresses ?? []).slice(0, 2) : []
               const supplyList = needSupply ? (sib.supplyList ?? []).slice(0, 2) : []
+              // ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 급여 2개 (이 회사 값이 있으면 그 값 그대로)
+              const pays = needPays ? (sib.pays ?? []).slice(0, 2) : []
               return {
                 ...recent0,
                 ...(times.length ? { times, timesOther: true } : {}),
@@ -115,6 +121,8 @@ export default async function NewJobPage(props: PageProps<'/admin/jobs/new'>) {
                 ...(payDays.length ? { payDays, payDaysOther: true } : {}),
                 ...(dresses.length ? { dresses, dressesOther: true } : {}),
                 ...(supplyList.length ? { supplyList, supplyOther: true } : {}),
+                // ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 급여
+                ...(pays.length ? { pays, paysOther: true } : {}),
               }
             },
             () => recent0,

@@ -18,7 +18,7 @@ import { splitTraits } from '@/lib/traits' // ✏️ 사용자 요청 2026-12-22
 import { ROLE_MAX, ROLE_SUGGEST, splitRole } from '@/lib/roles' // ✏️ 사용자 요청 2026-12-22 (#187): 역할
 import { isEndOpen, withoutEndOpen } from '@/lib/endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '행사 끝날 때까지' (새 파일)
 import { onPhoneInput, phoneShown } from './phoneTyping'
-import type { RecentJobValues, RecentTime } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-30 14:35: RecentTime 더함 (예전: RecentJobValues만)
+import type { RecentJobValues, RecentTime, RecentPay } from '@/lib/recent-job' // ✏️ 정기 개선 2026-12-30 14:35: RecentTime 더함 (예전: RecentJobValues만) · ✏️ 정기 개선 2027-01-01 16:35: RecentPay 더함 ('최근 급여' 칩)
 import { FormMessage, keepInputs, SubmitButton } from './ui'
 import UnsavedBar from './UnsavedBar'
 import HashFocus from './HashFocus' // ✏️ 정기 개선 2026-12-02 10:36: 집결 칸으로 오면 가운데로·테두리 (기존 부품)
@@ -593,6 +593,18 @@ function CoordLine({ note, check, onSwap }: { note: 'link' | 'dms' | 'swap' | 's
 }
 
 /** '최근 값' 칩: 이 회사가 지난 공고에 쓴 값을 눌러서 넣음 (고른 칩은 ✓ · 값이 없으면 줄 자체가 없음) */
+// ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): '최근 급여' 칩 글자 — '시급 11,000원' / '일급 130,000원 · 교통비 1만원'
+//   수당은 칩이 짧게 '1만원'·'1.5만원'·'7천원' (딱 떨어지지 않으면 '12,345원' 그대로) · 수당 이름은 6자까지 (채울 때는 전체 이름)
+function shortWon(n: number) {
+  if (n >= 10000 && n % 1000 === 0) return `${n / 10000}만원`
+  if (n < 10000 && n % 1000 === 0) return `${n / 1000}천원`
+  return won(n)
+}
+function payChipText(p: RecentPay) {
+  const lb = (p.label || '수당').slice(0, 6)
+  return `${p.type === 'daily' ? '일급' : '시급'} ${won(p.wage)}${p.allowance ? ` · ${lb} ${shortWon(p.allowance)}` : ''}`
+}
+
 // ✏️ 정기 개선 2026-12-30 14:35: scroll 옵션 더함 (켜면 한 줄로 옆으로 밀기 + 끝 흐림 .fade-x — 칩 글자가 길어 360px에서 두 줄로 흔들리지 않게 · '최근 시간' 칩만 씀, 나머지는 예전 그대로 줄바꿈)
 //   예전: scroll 없음 (항상 flex-wrap)
 function RecentChips({ name, label, items, onPick, className = '', scroll = false }: { name: string; label: string; items: { key: string; text: string }[]; onPick: (i: number) => void; className?: string; scroll?: boolean }) {
@@ -700,6 +712,13 @@ export default function JobForm({
   const [meDone, setMeDone] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const [est, setEst] = useState(() => (job ? estimateDay(job) : null))
+  // ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 칩·맞추기 버튼으로 칸을 채워 '하루 약' 금액이 바뀌면 얼마나 바뀌었는지 (▲/▼ n원 · 2.6초 뒤 사라짐 · 손으로 고치면 바로 사라짐)
+  const [estDiff, setEstDiff] = useState<{ v: number; k: number } | null>(null)
+  useEffect(() => {
+    if (!estDiff) return
+    const t = setTimeout(() => setEstDiff(null), 2600)
+    return () => clearTimeout(t)
+  }, [estDiff])
   // ✏️ 정기 개선 2026-11-27 13:36: 새 공고도 처음부터 '공고 시간대로 일하면 하루 …원' (기본 시간·시급으로 · 예전엔 한 칸을 고쳐야 나타났음 · 계산은 그대로)
   useEffect(() => {
     if (!job) setEst(preview(formRef.current))
@@ -880,7 +899,11 @@ export default function JobForm({
       el.dispatchEvent(new Event('input', { bubbles: true }))
       flash(el)
     }
-    setEst(preview(f))
+    // ✏️ 정기 개선 2027-01-01 16:35: 바뀌기 전 '하루 약'과 견줘 ▲/▼ 표시 (예전: setEst(preview(f)) 한 줄)
+    const before = est?.gross
+    const next = preview(f)
+    setEst(next)
+    if (before != null && next && next.gross !== before) setEstDiff({ v: next.gross - before, k: Date.now() })
     setFd(new FormData(f))
   }
   // ✏️ 정기 개선 2026-12-15 22:35: 붙여 넣은 글에서 좌표 찾기를 넓힘 (lib/coords) — 지도 링크(구글·카카오·lat=…&lng=…)·도분초·순서가 바뀐 좌표도 두 칸에
@@ -945,6 +968,7 @@ export default function JobForm({
       onChange={() => {
         setEst(preview(formRef.current))
         setFd(new FormData(formRef.current!))
+        setEstDiff(null) // ✏️ 정기 개선 2027-01-01 16:35: 손으로 고치면 ▲/▼ 표시는 바로 지움 (새로 추가)
       }}
       // 접힌 칸에 빠진 필수 입력이 있으면 그 칸을 펼쳐서 바로 보이게
       onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}
@@ -1317,6 +1341,35 @@ export default function JobForm({
           `${payType === 'daily' ? `일급 ${won(Number(v('daily_wage')))}` : `시급 ${won(Number(v('hourly_wage')))}`}${est ? ` · 하루 약 ${won(est.gross)}` : ''}`,
         )}
       >
+        {/* ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 새 공고 — '최근 급여' 칩 (이 회사 지난 공고의 급여 형태·금액·1일 수당 · 새 회사면 내 다른 회사 값 '내 다른 회사')
+            누르면 급여 형태·시급(또는 일급)·1일 수당과 이름을 한 번에 채움 (저장은 그대로 직접) · 지금 칸과 같은 값(기본 시급 · 수당 0)은 칩으로 안 보임
+            한 줄로 옆으로 밀기 (360px에서 두 줄로 흔들리지 않게 · 기존 RecentChips scroll) */}
+        {isNew && (() => {
+          const pays = (recent?.pays ?? []).filter((p) => !(p.type === 'hourly' && p.wage === defaults.hourly_wage && !p.allowance)).slice(0, 3)
+          if (!pays.length) return null
+          return (
+            <div className="mb-3" data-recent-pays-row>
+              <RecentChips
+                name="pays"
+                scroll
+                label={recent?.paysOther ? '내 다른 회사' : '최근'}
+                items={pays.map((p) => ({ key: `${p.type}|${p.wage}|${p.allowance}|${p.label}`, text: payChipText(p) }))}
+                onPick={(i) => {
+                  const p = pays[i]
+                  // 급여 형태 칸은 화면이 직접 관리하는 칸이라 DOM 값도 같이 바꿔 '하루 약'이 바로 새 형태로 계산되게
+                  const sel = formRef.current?.elements.namedItem('pay_type')
+                  if (sel instanceof HTMLSelectElement) sel.value = p.type
+                  setPayType(p.type)
+                  put({
+                    [p.type === 'daily' ? 'daily_wage' : 'hourly_wage']: String(p.wage),
+                    allowance: String(p.allowance),
+                    ...(p.allowance && p.label ? { allowance_label: p.label } : {}),
+                  })
+                }}
+              />
+            </div>
+          )
+        })()}
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Field label="급여 형태">
             <select name="pay_type" className="input" value={payType} onChange={(e) => setPayType(e.target.value as Job['pay_type'])}>
@@ -1421,7 +1474,21 @@ export default function JobForm({
         {/* ✏️ 정기 개선 2026-12-11 18:35: 회사가 '상시 5인 이상'인데 시급제 공고에서 끄면 한 줄 + '다시 켜기' (새로 추가) */}
         {defaults.premium && payType === 'hourly' && <PremiumOff formRef={formRef} onPick={flash} />}
         {est && (
-          <div className="rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-700">
+          // ✏️ 정기 개선 2027-01-01 16:35: relative 더함 (오른쪽 위 ▲/▼ 표시 자리) · 예전: className="rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-700"
+          <div className="relative rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-700">
+            {/* ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 칩·맞추기 버튼으로 바뀐 금액 '▲ 21,400원' / '▼ 8,000원' — 상자 오른쪽 위에 떠서 줄이 밀리지 않음
+                글자는 ::before(data-diff)라 상자 글(innerText)은 예전 그대로 · 0.25초 톡 · 움직임 줄이기면 그냥 나타남 · 2.6초 뒤 사라짐 */}
+            {estDiff && (
+              <span
+                key={estDiff.k}
+                aria-hidden
+                data-est-diff={estDiff.v > 0 ? 'up' : 'down'}
+                data-diff={`${estDiff.v > 0 ? '▲' : '▼'} ${won(Math.abs(estDiff.v))}`}
+                className={`pointer-events-none absolute -top-2.5 right-3 rounded-full px-2 py-0.5 text-[11px] leading-4 font-bold shadow-sm ring-1 before:content-[attr(data-diff)] animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none ${
+                  estDiff.v > 0 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-800 ring-amber-200'
+                }`}
+              />
+            )}
             {/* ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고): '예정 종료까지 일하면' (예전: 늘 '공고 시간대로 일하면') */}
             {endOpen ? '예정 종료까지 일하면 하루' : '공고 시간대로 일하면 하루'}{' '}
             {/* ✏️ 정기 개선 2026-11-27 13:36: 시급·시간을 바꾸면 금액이 0.25초 톡 (바뀐 걸 바로 알게 · 움직임 줄이기면 없음) */}

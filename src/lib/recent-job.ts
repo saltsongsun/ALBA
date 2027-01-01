@@ -2,6 +2,7 @@ import type { Job, JobCondition } from './types'
 import { TRAIT_LABEL } from './traits' // ✏️ 사용자 요청 2026-12-22
 import { splitTraits, type TraitKey } from './traits' // ✏️ 정기 개선 2026-12-25 20:35: 지난 공고 '일 특징' 묶음 (새로 추가)
 import { isEndOpen, withoutEndOpen } from './endOpen' // ✏️ 사용자 요청 2026-12-29 (종료 시간 모르는 공고) · ✏️ 정기 개선 2026-12-30 14:35: isEndOpen 더함 ('최근 시간' 칩 · 예전: withoutEndOpen만)
+import { MIN_WAGE_2027 } from './wage2027' // ✏️ 정기 개선 2027-01-01 16:35: 새로 추가 ('최근 급여' 칩 · 2027년 최저보다 낮은 시급은 빼려고)
 
 /** 새 공고 등록에서 한 번에 넣을 수 있는 '최근 값' (이 회사의 지난 공고에서 — 장소·지급일 안내·현장 담당자) */
 export type RecentJobValues = {
@@ -32,6 +33,39 @@ export type RecentJobValues = {
   payDaysOther?: boolean
   dressesOther?: boolean
   supplyOther?: boolean
+  /** ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 이 회사 지난 공고의 급여 (형태·금액·1일 수당 · 겹치지 않게 최근 3개 · 새 공고에서 '최근 급여' 칩) */
+  pays?: RecentPay[]
+  /** ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 이 회사에 급여가 적힌 지난 공고가 없어 내 다른 회사 공고에서 가져온 급여 ('내 다른 회사' 칩) */
+  paysOther?: boolean
+}
+
+/** ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): '최근 급여' 칩 하나 (시급제·일급제 · 금액 · 1일 수당과 이름) */
+export type RecentPay = { type: 'hourly' | 'daily'; wage: number; allowance: number; label: string }
+
+/** ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 최근 공고부터 급여가 다른 것만 max개
+ *  · 금액이 0이거나 없는 공고는 건너뜀
+ *  · 시급은 2027년 최저(10,700원)보다 낮으면 건너뜀 — 이제 새 공고는 모두 2027년 날짜라 저장할 때 서버가 막음 (낮은 칩을 눌러 저장이 안 되는 실수 막기)
+ *  · 일급은 근무 시간을 몰라 그대로 (아래 '일급 최저' 안내가 그대로 알려 줌) */
+export function recentPays(
+  rows: { pay_type?: string | null; hourly_wage?: number | null; daily_wage?: number | null; allowance?: number | null; allowance_label?: string | null; created_at?: string | null }[],
+  max = 3,
+): RecentPay[] {
+  return uniq(
+    [...rows]
+      .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+      .map((j): RecentPay => {
+        const type = j.pay_type === 'daily' ? 'daily' : 'hourly'
+        return {
+          type,
+          wage: Math.round(Number(type === 'daily' ? j.daily_wage : j.hourly_wage) || 0),
+          allowance: Math.max(0, Math.round(Number(j.allowance) || 0)),
+          label: (j.allowance_label ?? '').trim().slice(0, 20),
+        }
+      })
+      .filter((p) => p.wage > 0 && (p.type === 'daily' || p.wage >= MIN_WAGE_2027)),
+    (p) => `${p.type}|${p.wage}|${p.allowance}|${p.allowance ? p.label : ''}`,
+    max,
+  )
 }
 
 /** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): '최근 시간' 칩 하나 (HH:MM · open이면 종료는 '예정 종료') */
@@ -70,6 +104,12 @@ type Row = Pick<Job, 'location_name' | 'address' | 'lat' | 'lng' | 'gps_radius_m
   /** ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): '최근 시간' 칩 */
   start_time?: string | null
   end_time?: string | null
+  /** ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): '최근 급여' 칩 */
+  pay_type?: string | null
+  hourly_wage?: number | null
+  daily_wage?: number | null
+  allowance?: number | null
+  allowance_label?: string | null
 }
 
 function uniq<T>(list: T[], key: (t: T) => string, max: number): T[] {
@@ -130,5 +170,7 @@ export function recentJobValues(rows: Row[]): RecentJobValues {
     ),
     // ✏️ 정기 개선 2026-12-30 14:35 (새로 추가): 최근 공고부터 시작~종료 시각이 다른 것 3개 (끝날 때까지 공고는 따로 셈)
     times: recentTimes(jobs, 3),
+    // ✏️ 정기 개선 2027-01-01 16:35 (새로 추가): 최근 공고부터 급여(형태·금액·1일 수당)가 다른 것 4개 (화면에서 기본 시급과 같은 것을 빼고 3개까지)
+    pays: recentPays(jobs, 4),
   }
 }
