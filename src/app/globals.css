@@ -484,6 +484,10 @@
 .stagger > :nth-child(n + 6) {
   animation-delay: 150ms;
 }
+/* ✏️ 정기 개선 2027-01-01 12:35 새로 더함: 메뉴처럼 짧은 목록은 더 빨리 (0.22초 · 공고 화면 '더보기') — 움직임 줄이기면 아래 규칙이 그대로 끔 */
+.stagger.stagger-fast > * {
+  animation-duration: 0.22s;
+}
 
 /* iOS 사파리: 날짜·시간 칸이 고유 너비 때문에 칸 밖으로 넘치고, 비어 있으면 높이가 줄어드는 문제 */
 @supports (-webkit-touch-callout: none) {

@@ -20,6 +20,8 @@ import { missingSetup } from '@/lib/setup'
 import { roJosa, won } from '@/lib/format'
 import { companyJob, jobInMyOtherCompany } from '@/lib/company'
 import OtherCompanyJob from '@/components/OtherCompanyJob'
+import { copiedToOf } from '@/lib/copiedTo' // ✏️ 정기 개선 2027-01-01 12:35: 이미 복사한 회사 (새로 더함)
+import { CopiedRows, CopyToPick } from '@/components/CopiedTo' // ✏️ 정기 개선 2027-01-01 12:35 (새로 더함)
 import { db, must } from '@/lib/db'
 import { withWeeklyPay } from '@/lib/weekly'
 import { workOver } from '@/lib/pay'
@@ -170,6 +172,9 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
   const today = kstDate()
   // 이 공고를 복사해 갈 수 있는 내 다른 회사 (대표·관리자로 있는 곳만 · 최고 관리자 권한으로만 보이는 회사는 빼고)
   const copyTo = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  // ✏️ 정기 개선 2027-01-01 12:35: 이 공고를 이미 복사해 간 위 회사들 (복사 기록 + 복사본이 아직 그 회사에 있을 때만 · 읽기에 실패하면 없음 · 새로 더함)
+  //   '더보기'의 복사 줄 아래 '✓ ‘둘째’에 복사함 · 보기 ›' + 같은 회사로 또 복사할 때 두 번 눌러 확인 (복사 규칙·권한은 그대로)
+  const copiedTo = copyTo.length ? await copiedToOf(job.id, copyTo).catch(() => []) : []
   // 아직 모집 중인 공고 (마감·종료·취소·지난 행사가 아님)
   // 단톡방 모집 문구는 모집 중일 때만: 마지막 날 근무 시간이 지나면(모집중으로 남아 있어도) 숨김 — 끝난 공고를 다시 올리는 실수 막기
   const recruiting = job.status === 'open' && job.end_date >= today && !workOver(job, job.end_date)
@@ -572,7 +577,8 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
                 ...(['open', 'closed'].includes(job.status) && dates.includes(today) ? [{ href: `/admin/jobs/${job.id}/qr`, icon: 'qr' as const, label: '긴급 QR', tone: 'rose' as const }] : []),
               ]}
               more={
-                <div className="divide-y divide-line overflow-hidden rounded-xl ring-1 ring-line">
+                // ✏️ 정기 개선 2027-01-01 12:35: 펼칠 때 줄이 차례로 떠오름 (.stagger .stagger-fast 0.22초 · 30ms 간격 · 움직임 줄이기면 없음) · 예전: className="divide-y divide-line overflow-hidden rounded-xl ring-1 ring-line"
+                <div className="stagger stagger-fast divide-y divide-line overflow-hidden rounded-xl ring-1 ring-line" data-more-list>
                   <form action={duplicateJob.bind(null, job.id)}>
                     <SubmitButton className={MENU_ROW} pendingText="복사하는 중…">
                       <Icon name="copy" className="text-mute" /> 복사해서 새 공고
@@ -582,30 +588,38 @@ export default async function AdminJobPage(props: PageProps<'/admin/jobs/[id]'>)
                   {copyTo.length === 1 && (
                     <form action={copyJobToCompany.bind(null, job.id)} data-copy-to>
                       <input type="hidden" name="company" value={copyTo[0].id} />
-                      <SubmitButton className={MENU_ROW} pendingText="복사하는 중…">
-                        <Icon name="building" className="text-mute" />
-                        <span className="min-w-0 truncate">
-                          {copyTo[0].name}
-                          {roJosa(copyTo[0].name)} 복사
-                        </span>
-                      </SubmitButton>
+                      {/* ✏️ 정기 개선 2027-01-01 12:35: 이미 이 회사로 복사했으면 두 번 눌러 확인 (한 번 더 누르면 예전처럼 복사) · 아니면 예전 버튼 그대로
+                          예전: <SubmitButton className={MENU_ROW} pendingText="복사하는 중…">…</SubmitButton> 만 */}
+                      {copiedTo.some((c) => c.companyId === copyTo[0].id) ? (
+                        <ConfirmSubmit className={MENU_ROW} confirmText="이미 복사했어요 · 한 번 더 누르면 또 복사">
+                          <Icon name="building" className="text-mute" />
+                          <span className="min-w-0 truncate">
+                            {copyTo[0].name}
+                            {roJosa(copyTo[0].name)} 복사
+                          </span>
+                        </ConfirmSubmit>
+                      ) : (
+                        <SubmitButton className={MENU_ROW} pendingText="복사하는 중…">
+                          <Icon name="building" className="text-mute" />
+                          <span className="min-w-0 truncate">
+                            {copyTo[0].name}
+                            {roJosa(copyTo[0].name)} 복사
+                          </span>
+                        </SubmitButton>
+                      )}
                     </form>
                   )}
                   {copyTo.length > 1 && (
                     <form action={copyJobToCompany.bind(null, job.id)} className="flex items-center gap-2 px-3.5 py-2" data-copy-to>
                       <Icon name="building" className="shrink-0 text-mute" />
-                      <select name="company" className="input min-w-0 flex-1 py-2 text-sm" aria-label="복사할 회사" defaultValue={copyTo[0].id}>
-                        {copyTo.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      <SubmitButton className="btn-soft btn-sm shrink-0 whitespace-nowrap" pendingText="복사 중…">
-                        복사
-                      </SubmitButton>
+                      {/* ✏️ 정기 개선 2027-01-01 12:35: 고르는 칸 + 버튼을 CopyToPick으로 (이미 복사한 회사는 ' · 복사함' · 처음엔 아직 안 한 회사 · 이미 한 회사면 두 번 눌러 확인)
+                          예전: <select name="company" … defaultValue={copyTo[0].id}>{copyTo.map((c) => <option …>{c.name}</option>)}</select>
+                                <SubmitButton className="btn-soft btn-sm shrink-0 whitespace-nowrap" pendingText="복사 중…">복사</SubmitButton> */}
+                      <CopyToPick companies={copyTo.map((c) => ({ id: c.id, name: c.name }))} copied={copiedTo.map((c) => c.companyId)} />
                     </form>
                   )}
+                  {/* ✏️ 정기 개선 2027-01-01 12:35: 이미 복사한 회사 줄 '✓ ‘둘째’에 복사함 · 1/1 · 임시 저장 · 보기 ›' (없으면 아무것도 없음 · 새로 더함) */}
+                  <CopiedRows rows={copiedTo} />
                   {job.status !== 'open' && job.status !== 'cancelled' && (
                     <form action={setJobStatus.bind(null, job.id, 'open')}>
                       <SubmitButton className={MENU_ROW}>

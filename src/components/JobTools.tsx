@@ -20,6 +20,18 @@ export default function JobTools({ tools, more }: { tools: JobTool[]; more: Reac
   useEffect(() => {
     if (open) panel.current?.scrollIntoView({ block: 'nearest' })
   }, [open])
+  // ✏️ 정기 개선 2027-01-01 12:35: 펼친 동안 Esc를 누르면 닫고 '더보기' 버튼으로 돌아감 (키보드·화면 읽기 · 새로 더함)
+  const toggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      toggle.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
   return (
     <div data-job-more data-open={open ? 'open' : undefined}>
       <div className="grid auto-cols-fr grid-flow-col gap-2" data-job-tools>
@@ -29,8 +41,9 @@ export default function JobTools({ tools, more }: { tools: JobTool[]; more: Reac
             <span className="max-w-full truncate">{t.label}</span>
           </Link>
         ))}
-        <button type="button" className={`${TILE} ${open ? 'text-ink ring-1 ring-line' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} data-more-toggle>
-          <Icon name="more" className="text-lg text-ink" />
+        <button ref={toggle} type="button" className={`${TILE} ${open ? 'text-ink ring-1 ring-line' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} data-more-toggle>
+          {/* ✏️ 정기 개선 2027-01-01 12:35: 펼치면 점 세 개가 0.2초 동안 90도 돌아 세로로 (움직임 줄이기면 바로) · 예전: className="text-lg text-ink" · ref={toggle} 더함 */}
+          <Icon name="more" className={`text-lg text-ink transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
           <span>더보기</span>
         </button>
       </div>
