@@ -7,6 +7,7 @@ import { jobPhase } from '@/lib/jobPhase'
 import { shiftOf } from '@/lib/pay'
 import { dateList, fmtDate, hhmm, kstAt } from '@/lib/time'
 import type { Job } from '@/lib/types'
+import type { ReactNode } from 'react' // ✏️ 정기 개선 2027-01-02 07:35 (새로 추가): CountGo 글자 칸 타입
 
 /** 근무자 화면의 '근무 시작·종료'처럼 크게 (지금 할 일 하나) */
 const BIG = 'flex w-full items-center justify-center gap-2 rounded-2xl font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60'
@@ -44,6 +45,8 @@ export default function JobActions({ job, today, working, finished = 0, absent =
   const startAt = kstAt(today, shiftOf(job, null, today).start_time)
   const serverNow = Date.now()
   const started = phase !== 'live' || today > job.end_date || working + finished > 0 || serverNow >= startAt.getTime()
+  // ✏️ 정기 개선 2027-01-02 07:35 (새로 추가): 숫자 줄 → 출퇴근 탭 그 상태만 (오늘이 행사 기간일 때만 · 지난 행사는 날짜가 없어 누르지 않음)
+  const countHref = (st: 'working' | 'done' | 'absent') => (today >= job.start_date && today <= job.end_date ? `${base}?tab=att&date=${today}&st=${st}#att-stats` : null)
   const counts = !compact && (phase === 'live' || phase === 'dayOver' || phase === 'lastOver') && (!started ? (
     <p className="text-center text-sm font-semibold text-sub" data-job-counts data-before-start>
       오늘 {startText} 시작 · 아직 출근 전이에요
@@ -52,17 +55,24 @@ export default function JobActions({ job, today, working, finished = 0, absent =
   ) : (
     <p className="flex items-center justify-center gap-3 text-sm font-semibold tabular-nums" data-job-counts>
       {/* 자동 새로 고침으로 숫자가 바뀌면 톡 (LiveNumber) */}
-      <span className="text-emerald-700">
+      {/* ✏️ 정기 개선 2027-01-02 07:35: 숫자를 누르면 출퇴근 탭에서 그 상태인 사람만 보기 (출퇴근 탭 위 칸과 같은 ?st= 거름 · 행사 기간 안 · 1명 이상일 때만 누름)
+          + 0명 칸은 흐리게 (글자는 그대로 · 숫자가 있는 칸이 먼저 보이게). 예전:
+          <span className="text-emerald-700">근무 중 <LiveNumber value={working} /></span>
+          <span>퇴근 <LiveNumber value={finished} /></span>
+          <span className="text-rose-600">미출근 {absent}</span> */}
+      <CountGo st="working" n={working} href={countHref('working')} className="text-emerald-700">
         근무 중 <LiveNumber value={working} />
-      </span>
+      </CountGo>
       <span className="text-line">|</span>
-      <span>
+      <CountGo st="done" n={finished} href={countHref('done')}>
         퇴근 <LiveNumber value={finished} />
-      </span>
+      </CountGo>
       {absent > 0 && (
         <>
           <span className="text-line">|</span>
-          <span className="text-rose-600">미출근 {absent}</span>
+          <CountGo st="absent" n={absent} href={countHref('absent')} className="text-rose-600">
+            미출근 {absent}
+          </CountGo>
         </>
       )}
     </p>
@@ -188,5 +198,22 @@ export default function JobActions({ job, today, working, finished = 0, absent =
         </>
       )}
     </div>
+  )
+}
+
+/** ✏️ 정기 개선 2027-01-02 07:35 (새로 추가): 공고 위 '근무 중 · 퇴근 · 미출근' 숫자 한 칸
+ *  1명 이상 + 갈 곳이 있으면 누름 (출퇴근 탭에서 그 상태만 · 누를 때 살짝 눌림 0.15초) / 0명이면 흐리게 (글자는 그대로) */
+function CountGo({ st, n, href, className = '', children }: { st: 'working' | 'done' | 'absent'; n: number; href: string | null; className?: string; children: ReactNode }) {
+  const label = { working: '근무 중', done: '퇴근', absent: '미출근' }[st]
+  const go = n > 0 && !!href
+  // 숫자는 늘 같은 span 안에 두고 링크는 그 위에 덮어요 — 0↔1로 바뀌어도 숫자(LiveNumber)가 새로 그려지지 않아 '톡'이 그대로예요
+  return (
+    <span
+      className={`relative -mx-1 inline-block rounded-lg px-1 transition duration-150 motion-reduce:transition-none ${go ? 'underline decoration-dotted underline-offset-4 has-[a:active]:scale-95 has-[a:active]:bg-bg' : ''} ${n === 0 ? 'opacity-45' : ''} ${className}`}
+      data-job-count-zero={n === 0 ? st : undefined}
+    >
+      {children}
+      {go && <Link href={href!} className="absolute inset-0 rounded-lg transition duration-150 motion-reduce:transition-none" data-job-count={st} aria-label={`${label} ${n}명만 보기`} />}
+    </span>
   )
 }

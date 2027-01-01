@@ -665,7 +665,8 @@ export default async function AttTab({
       )}
 
       {/* 이날 현황: 근무 중 · 종료 · 미출근 */}
-      <div className="card p-4">
+      {/* ✏️ 정기 개선 2027-01-02 07:35: 공고 위 숫자 줄에서 누르고 내려오면 이 칸으로 (id·scroll-mt·data-target-land 더함 — 도착하면 테두리 한 번 0.3초, 움직임 줄이기면 없음) · 예전: <div className="card p-4"> */}
+      <div id="att-stats" className="card scroll-mt-24 p-4" data-target-land>
         <div className="grid grid-cols-3 divide-x divide-line text-center">
           {(
             [
