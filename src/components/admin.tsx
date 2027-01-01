@@ -21,6 +21,8 @@ import BizNoField from './BizNoField'
 import { isBizNo } from '@/lib/validate' // ✏️ 정기 개선 2026-12-06 23:35: 회사 설정 체크 목록 '숫자 확인'
 import { MIN_WAGE_2026 } from '@/lib/pay'
 import { MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 기본 시급 칸 2027년 최저임금 한 줄 (새 파일)
+import { WAGE_2027_FROM } from '@/lib/wage2027' // ✏️ 정기 개선 2027-01-02 02:35: 새로 더함 — 오늘이 2027년이면 기본 시급 안내를 올해 기준으로
+import HashFocus from './HashFocus' // ✏️ 정기 개선 2027-01-02 02:35: 새로 더함 — 관리자 홈 '기본 시급' 할 일에서 #wage-default로 오면 그 칸으로
 import AddrHint from './AddrHint' // ✏️ 정기 개선 2026-12-30 13:35: 주소에 번지가 없으면 한 줄 (새 파일)
 
 export function RevealRrn({ userId, masked }: { userId: string; masked: string | null }) {
@@ -665,6 +667,7 @@ export function SettingsForm({
   me,
   staff, // ✏️ 정기 개선 2026-12-11 18:35: 새로 추가
   hol, // ✏️ 정기 개선 2026-12-31 13:35: 새로 추가
+  today, // ✏️ 정기 개선 2027-01-02 02:35: 새로 추가
 }: {
   s: Settings
   firstJob?: boolean
@@ -680,6 +683,8 @@ export function SettingsForm({
   staff?: StaffDay[] | null
   /** ✏️ 정기 개선 2026-12-31 13:35: 앞으로 14일 안 가장 가까운 공휴일에 이 회사 확정자가 근무하면 그날·이름·인원 (없으면 null) — 새로 추가 */
   hol?: { n: number; date: string; name: string; job: string | null } | null
+  /** ✏️ 정기 개선 2027-01-02 02:35: 서버가 정한 오늘 날짜(한국) — 기본 시급 안내를 올해 최저 기준으로 (없으면 예전 그대로) — 새로 추가 */
+  today?: string
 }) {
   const [state, action] = useActionState(saveSettings, null)
   const nextCard = (firstJob || !!backJob) && !!state?.ok
@@ -756,7 +761,7 @@ export function SettingsForm({
             <input name="contact_phone" className="input px-3" inputMode="tel" placeholder="010-1234-5678" onInput={onPhoneInput} defaultValue={phoneShown(s.contact_phone)} />
             <span className="hint" data-contact-hint>로그인·현장 연락처로 보여요</span>
           </label>
-          <WageDefault value={s.default_hourly_wage} />
+          <WageDefault value={s.default_hourly_wage} today={today} /* ✏️ 정기 개선 2027-01-02 02:35: today 더함 (예전: value만) */ />
         </div>
         {companyId && <WorkerViewPreview formId="settings-form" companyId={companyId} name={s.company_name} contactName={s.contact_name ?? ''} phone={s.contact_phone ?? ''} />}
         <label className="flex items-start gap-2.5 text-sm">
@@ -956,7 +961,8 @@ function FillFromCompany({ formId, others }: { formId: string; others: OtherDefa
  * 기본 시급: 쓰는 대로 최저시급과 비교 (저장하면 서버가 최저시급으로 올려 맞추는데, 모르고 지나치지 않게 미리 알려 줌)
  * 휴대폰에서는 두 칸 너비 (안내가 꺾이지 않게)
  */
-function WageDefault({ value }: { value: number }) {
+// ✏️ 정기 개선 2027-01-02 02:35: today 더함 — 예전: function WageDefault({ value }: { value: number }) {
+function WageDefault({ value, today }: { value: number; today?: string }) {
   const [n, setN] = useState(value)
   const low = n > 0 && n < MIN_WAGE_2026
   const min = MIN_WAGE_2026.toLocaleString()
@@ -974,6 +980,66 @@ function WageDefault({ value }: { value: number }) {
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       el.animate?.([{ boxShadow: '0 0 0 3px rgb(16 185 129 / 0.5)' }, { boxShadow: '0 0 0 3px rgb(16 185 129 / 0)' }], { duration: 700, easing: 'ease-out' })
     }
+  }
+  // ✏️ 정기 개선 2027-01-02 02:35 — 새로 추가: 오늘이 2027-01-01 뒤면 안내를 올해 기준 하나로 (아래 예전 화면은 2026년에만 그대로)
+  //   저장할 때 서버가 올해 최저(10,700원)로 올려 맞추는데 안내는 '2026년 최저 10,320원 · 저장하면 10,320원으로' 그대로라 틀린 말이 됐음
+  //   낮으면 주황 두 줄 ('2027년 최저 10,700원보다 적어요' / '저장하면 10,700원으로 맞춰져요' + '지금 맞추기') · 넘으면 한 줄 · '1/1부터' 줄은 안 씀 (지난 날)
+  //   맞추기 뒤 '✓ 맞췄어요 · 저장해야 바뀌어요' 0.25초 톡 · id="wage-default"로 오면 칸 테두리 반짝 (움직임 줄이기면 없음) · 서버·저장 규칙은 그대로
+  const [fixed, setFixed] = useState(false)
+  if (today && today >= WAGE_2027_FROM) {
+    const lowNow = n > 0 && n < MIN_WAGE_2027
+    const minNow = MIN_WAGE_2027.toLocaleString()
+    return (
+      <label
+        id="wage-default"
+        className="col-span-2 scroll-mt-20 rounded-xl sm:col-span-1 data-[hash-focus]:animate-[flash-ring_0.3s_ease-out_0.3s_1] motion-reduce:data-[hash-focus]:animate-none"
+        data-target-land
+      >
+        <HashFocus prefix="wage-default" />
+        <span className="label">기본 시급(원)</span>
+        <input
+          ref={ref}
+          type="number"
+          name="default_hourly_wage"
+          className="input"
+          defaultValue={value}
+          step={10}
+          data-missing={lowNow ? '' : undefined}
+          onInput={(e) => {
+            setN(Number(e.currentTarget.value))
+            setFixed(false)
+          }}
+        />
+        <span className={`hint block ${lowNow ? 'font-semibold text-amber-700' : ''}`} data-wage-hint={lowNow ? 'low' : 'ok'} data-wage-year="2027">
+          {lowNow ? (
+            <>
+              <span className="block">2027년 최저 {minNow}원보다 적어요</span>
+              <span className="block font-normal">
+                저장하면 {minNow}원으로 맞춰져요{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    fix27()
+                    setFixed(true)
+                  }}
+                  data-wage27-fix
+                  className="ml-0.5 inline-block rounded-full bg-white px-2 py-0.5 align-middle text-[11px] font-bold text-amber-800 ring-1 ring-amber-300 transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+                >
+                  지금 맞추기
+                </button>
+              </span>
+            </>
+          ) : (
+            `새 공고에 먼저 들어가요 · 2027년 최저 ${minNow}원`
+          )}
+        </span>
+        {fixed && !lowNow && (
+          <span className="hint mt-0.5 block font-semibold text-emerald-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-wage-fixed>
+            ✓ 맞췄어요 · 저장해야 바뀌어요
+          </span>
+        )}
+      </label>
+    )
   }
   return (
     <label className="col-span-2 sm:col-span-1">

@@ -7,6 +7,7 @@ import { switchCompany } from '@/app/actions/company'
 import CompanyMark, { CompanyLabel, companyParts } from '@/components/CompanyMark'
 import { MIN_WAGE_2026 } from '@/lib/pay'
 import { MIN_WAGE_2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: 2027년 최저임금 칩 (새 파일)
+import { WAGE_2027_FROM } from '@/lib/wage2027' // ✏️ 정기 개선 2027-01-02 02:35: 새로 더함 — 2027년엔 칩 글자를 올해 기준으로
 import MyCompanySwitch from './MyCompanySwitch'
 import MyCoFix, { MyCoLand, type FixKey } from './MyCoFix' // ✏️ 정기 개선 2026-12-30 17:35: 주황 칩을 누르면 그 회사 설정의 그 칸으로 (새 파일)
 import MyCoBack from './MyCoBack' // ✏️ 정기 개선 2026-12-30 18:35: 다른 회사 설정으로 넘어온 뒤 '‹ 돌아가기' 줄 (새 파일)
@@ -36,7 +37,9 @@ const filledOf = (c: CoState) => [c.biz !== 'none', c.address, c.seal, c.contact
 /** 확인할 것: 빈 칸 + 번호 숫자 다름 + 최저 시급보다 낮은 기본 시급 */
 export const needOf = (c: CoState) => 4 - filledOf(c) + (c.biz === 'bad' ? 1 : 0) + (c.wage != null && c.wage < MIN_WAGE_2026 ? 1 : 0)
 
-export default function MyCompanies({ list }: { list: CoState[] }) {
+// ✏️ 정기 개선 2027-01-02 02:35: today 더함 (없으면 예전 그대로) — 예전: export default function MyCompanies({ list }: { list: CoState[] }) {
+export default function MyCompanies({ list, today }: { list: CoState[]; today?: string }) {
+  const is27 = !!today && today >= WAGE_2027_FROM // ✏️ 정기 개선 2027-01-02 02:35: 새로 추가
   const needCos = list.filter((c) => needOf(c) > 0).length
   const cur = list.find((c) => c.current)
   return (
@@ -166,7 +169,8 @@ export default function MyCompanies({ list }: { list: CoState[] }) {
                 {/* ✏️ 정기 개선 2026-12-30 17:35: 누르면 기본 시급 칸으로 (예전: <span> — 누를 수 없음 · 글자·색·움직임 그대로) */}
                 {c.wage != null && !low && c.wage < MIN_WAGE_2027 && (
                   <MyCoFix {...fix} field="default_hourly_wage" label="기본 시급" className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none" data-my-co-wage27="">
-                    📅 1/1부터 {MIN_WAGE_2027.toLocaleString('ko-KR')}원보다 낮음
+                    {/* ✏️ 정기 개선 2027-01-02 02:35: 2027년엔 '1/1부터'가 지난 말이라 '최저 10,700원보다 낮음' (예전 글자: 📅 1/1부터 {MIN_WAGE_2027.toLocaleString('ko-KR')}원보다 낮음) */}
+                    {is27 ? `최저 ${MIN_WAGE_2027.toLocaleString('ko-KR')}원보다 낮음` : `📅 1/1부터 ${MIN_WAGE_2027.toLocaleString('ko-KR')}원보다 낮음`}
                   </MyCoFix>
                 )}
                 {c.fivePlus && (

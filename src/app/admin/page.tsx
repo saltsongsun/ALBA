@@ -12,6 +12,7 @@ import { shiftOf, startedTodayOnly, workOver } from '@/lib/pay'
 // ✏️ 정기 개선 2026-12-20 04:35 — 새로 추가: 오늘 진행 행사 카드 근무 시간 막대 (그날 끝 시각은 밤샘이면 다음 날 · 계산 규칙 그대로)
 import { scheduledEnd } from '@/lib/pay'
 import { low2027 } from '@/lib/wage2027' // ✏️ 정기 개선 2026-12-30 06:35: '2027년 최저임금보다 낮은 공고' 할 일 (새 파일)
+import { MIN_WAGE_2027, WAGE_2027_FROM } from '@/lib/wage2027' // ✏️ 정기 개선 2027-01-02 02:35: 새로 더함 — '회사 기본 시급이 최저보다 낮아요' 할 일
 import { firstHoliday } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 09:35: '공휴일 근무' 할 일 (새 파일)
 import DayTrack from '@/components/DayTrack'
 import { breakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함)
@@ -1295,6 +1296,24 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             },
           ]
         : [])(activeJobs.filter((j) => low2027(j))),
+    // ✏️ 정기 개선 2027-01-02 02:35 — 새로 추가: 이 회사 설정의 기본 시급이 올해(2027) 최저 시급보다 낮으면 한 줄
+    //   위에서 읽은 이 회사 설정(getSettings(admin.companyId))만 봄 · 조회 더 없음 · 다른 회사 시급은 안 읽음
+    //   새 공고 칸에 이 시급이 먼저 들어가 저장이 막히니 미리 고치게 → 회사 설정의 기본 시급 칸(#wage-default · 반짝)으로 · 주황 · '1칸'(합계엔 1로 셈)
+    //   알려 주기만 — 회사 설정을 저장하면 서버가 올해 최저로 올려 맞추는 규칙·급여 계산은 그대로
+    ...(today >= WAGE_2027_FROM && settings.default_hourly_wage > 0 && settings.default_hourly_wage < MIN_WAGE_2027
+      ? [
+          {
+            key: 'wage-default',
+            icon: 'card' as const,
+            text: '회사 기본 시급이 최저보다 낮아요',
+            n: 1,
+            unit: '칸',
+            href: '/admin/settings#wage-default',
+            tone: 'text-amber-700',
+            sub: `지금 ${settings.default_hourly_wage.toLocaleString()}원 · 최저 ${MIN_WAGE_2027.toLocaleString()}원`, // 360px 한 줄 (처음엔 '· 2027년 최저'였는데 잘려서 줄임)
+          },
+        ]
+      : []),
     // ✏️ 정기 개선 2026-12-31 09:35 — 새로 추가: 공휴일 근무 (이 회사 설정이 '5인 이상 사업장'일 때만)
     //   오늘부터 7일 안의 정해진 날 공휴일(신정·삼일절 등 · lib/holidays)에 확정자가 근무하는 진행·예정 공고 — 확정자 수 (근무 가능한 날을 고른 사람은 그날 고른 사람만)
     //   이 회사 공고만 (위에서 읽은 activeJobs로만 셈 · 조회 더 없음) · 앱은 휴일 가산(50%)을 자동으로 더하지 않으니 알려 주기만 (급여 계산 규칙 그대로)
@@ -1483,7 +1502,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
   ]
   // ✏️ 정기 개선 2026-12-10 06:35: '확인할 일' 합계 · 숫자 동그라미 색 (새로 추가 · 예전: 화면에서 todos.reduce((t, x) => t + x.n, 0), 늘 빨강)
   //   서식에 빠진 칸 줄('칸')은 서식 1개 = 할 일 1개 · 나머지(명·건)는 그대로 더함 · 색은 가장 급한 줄 (빨강 > 주황 > 그 밖)
-  const todoTplRows = todos.filter((t) => t.unit === '칸').length
+  // ✏️ 정기 개선 2027-01-02 02:35: '기본 시급' 줄(1칸)은 서식 줄이 아니라 뺌 — 예전: todos.filter((t) => t.unit === '칸').length
+  const todoTplRows = todos.filter((t) => t.unit === '칸' && t.key !== 'wage-default').length
   const todoTotal = todos.reduce((t, x) => t + (x.unit === '칸' ? 1 : x.n), 0)
   const todoTone: keyof typeof TODO_BADGE = todos.some((t) => t.tone === 'text-rose-600') ? 'rose' : todos.some((t) => t.tone === 'text-amber-700') ? 'amber' : 'calm'
   // ✏️ 사용자 요청 2026-12-22 '상황별 버튼' — 새로 추가: 줄을 상황 4개로 나눔 (줄 순서는 위 목록 그대로)

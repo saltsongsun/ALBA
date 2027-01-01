@@ -37,8 +37,11 @@ const errs = []
   // ✏️ 사용자 요청 2027-01-01: 1/1(신정 · 2027년 최저임금 시작)부터는 날짜 때문에 '공휴일 근무'(가짜 회사 5인 이상 · 오늘 공고)와 '2027년 최저임금보다 낮은 공고'(가짜 공고 시급 10,320원) 줄이 생김
   //   → 그 두 줄만 있으면 '할 일 없음'으로 봄 (묶음 523과 같은 방식 · 다른 줄이 하나라도 있으면 그대로 실패)
   //   예전: ok('할 일이 없으면 카드 없음', (await a.getByText('확인할 일').count()) === 0)
-  const dateOnly = (await a.locator('[data-todo="wage27"], [data-todo="holiday"]').count()) > 0
-  ok('할 일이 없으면 카드 없음', (await a.locator('[data-todo]:not([data-todo="wage27"]):not([data-todo="holiday"])').count()) === 0 && ((await a.getByText('확인할 일').count()) === 0 || dateOnly))
+  // ✏️ 정기 개선 2027-01-02 02:35: 2027년부터 가짜 회사 기본 시급(10,320원)이 최저보다 낮아 '회사 기본 시급이 최저보다 낮아요'(wage-default) 줄도 날짜 때문에 생김 → 같은 방식으로 뺌 (묶음 754)
+  //   예전: const dateOnly = (await a.locator('[data-todo="wage27"], [data-todo="holiday"]').count()) > 0
+  //   예전: ok('할 일이 없으면 카드 없음', (await a.locator('[data-todo]:not([data-todo="wage27"]):not([data-todo="holiday"])').count()) === 0 && ((await a.getByText('확인할 일').count()) === 0 || dateOnly))
+  const dateOnly = (await a.locator('[data-todo="wage27"], [data-todo="holiday"], [data-todo="wage-default"]').count()) > 0
+  ok('할 일이 없으면 카드 없음', (await a.locator('[data-todo]:not([data-todo="wage27"]):not([data-todo="holiday"]):not([data-todo="wage-default"])').count()) === 0 && ((await a.getByText('확인할 일').count()) === 0 || dateOnly))
   // 어제 근무인데 종료 안 누름 + 연장 확인 요청 + 시간 변경 답 대기 + 종이 계약서 미수령
   await send(MD, `attendance?job_id=eq.${J}`, 'PATCH', { work_date: yesterday, ot_status: 'pending', ot_by: 'worker', ot_minutes: 30 })
   await send(MD, 'shift_changes', 'POST', { job_id: J, user_id: W, work_date: null, start_time: '10:00', end_time: '19:00', prev_start: '09:00', prev_end: '18:00', status: 'pending' })

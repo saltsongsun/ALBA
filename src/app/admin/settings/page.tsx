@@ -205,7 +205,7 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
         )}
       </div>
       {/* ✏️ 정기 개선 2026-12-13 10:35: 여러 회사를 맡은 대표·관리자 — 내 회사마다 계약서 정보·기본 시급·5인 이상 한눈에 + 그 회사 설정으로 (새로 추가) */}
-      {cos && <MyCompanies list={cos} />}
+      {cos && <MyCompanies list={cos} today={kstDate() /* ✏️ 정기 개선 2027-01-02 02:35: today 더함 — 2027년엔 칩 글자를 올해 기준으로 (예전: list만) */} />}
       {/* ✏️ 정기 개선 2026-12-27 21:35: 근무자가 회사 화면에서 보는 답변 속도·입금까지 걸린 날을 같은 칩으로 (기록이 없으면 안 보임 · 새로 추가) */}
       <WorkerView reply={viewReply} pay={viewPay} others={viewOthers} />
       {/* 관리자 초대 코드·가입 신청 승인·관리자 목록 */}
@@ -220,6 +220,7 @@ export default async function SettingsPage(props: PageProps<'/admin/settings'>) 
         me={fillMe /* ✏️ 정기 개선 2026-12-03 10:36 */}
         staff={staff /* ✏️ 정기 개선 2026-12-11 18:35: 새로 추가 */}
         hol={hol /* ✏️ 정기 개선 2026-12-31 13:35: 새로 추가 */}
+        today={kstDate() /* ✏️ 정기 개선 2027-01-02 02:35: 새로 추가 — 기본 시급 안내를 올해 최저 기준으로 */}
       />
       {/* 대금 시트(거래장부) 연동: 장부 회사 관리자에게만 한 줄 → 연동 화면 */}
       {ledger && <LedgerLink status={ledger} />}
