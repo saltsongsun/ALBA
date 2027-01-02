@@ -25,6 +25,7 @@ import { workerInCompany } from '@/lib/company'
 import { ASK_CONFIRM, ASK_INVOICE, ASK_MISSED, ASK_PAYDUE, invoiceTag, isDocsAsk, isNoEndAsk, isPayAsk, isRequestAnswer, parsePayday, SIGNAL } from '@/lib/signals'
 import { isPaidAck } from '@/lib/signals' // ✏️ 정기 개선 2026-12-28 04:35: 근무자 '💸 급여 받음' (새로 추가)
 import { isInviteNo } from '@/lib/signals' // ✏️ 정기 개선 2027-01-01 07:35: 근무자 '🙅 이번엔 어려워요' (새로 추가)
+import { ASK_LATEIN } from '@/lib/signals' // ✏️ 정기 개선 2027-01-02 14:35: 근무자 '근무 시작을 늦게 눌렀어요' (새로 추가)
 import { markInvoice, markVendorPaid } from '@/app/actions/vendor'
 import { agreedShiftFor } from '@/lib/shift'
 import { won } from '@/lib/format'
@@ -63,6 +64,8 @@ function repliesFor(last: ChatMessage | undefined): string[] {
   // ✏️ 정기 개선 2027-01-01 07:35 (새로 추가): 근무자가 '📣 새 모집'에 '이번엔 어려워요'로 답함 → 짧은 고마움 답장만 제안
   if (isInviteNo(head)) return ['알려 줘서 고마워요. 다음 모집 때 또 알려 드릴게요!']
   if (head.startsWith(ASK_MISSED.slice(0, 20))) return ['출근 기록을 넣었어요. 확인해 주세요.', '몇 시에 도착했는지 알려 주세요.']
+  // ✏️ 정기 개선 2027-01-02 14:35 (새로 추가): 근무자 '내 근무' 근무 중 카드 '늦게 시작했어요 · 알리기' → 시작 시각 고쳤다는 답 / 도착 시각 묻기
+  if (head.startsWith(ASK_LATEIN)) return ['출근 시각을 고쳤어요. 확인해 주세요.', '현장에 몇 시에 도착했는지 알려 주세요.']
   // 명세서·확인서에서 '근무 종료 기록이 빠진 날이 있어요' (정기 개선 2026-11-22 23:35)
   if (isNoEndAsk(head)) return ['종료 기록을 넣었어요. 명세서를 다시 확인해 주세요.', '그날 몇 시에 끝났는지 알려 주세요.']
   // 외주 업체 '대금 지급일이 지났어요' (지급일 지난 대금 물어보기)
@@ -377,6 +380,23 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
   const lateAsk = latest((m) => m.body.startsWith(SIGNAL.late) && kstDate(m.created_at) === today)
   const lateOpen = lateAsk && !messages.some((m) => m.from_admin && m.created_at > lateAsk.created_at) ? lateAsk : undefined
 
+  // ✏️ 정기 개선 2027-01-02 14:35 (새로 추가): 오늘 근무자가 '근무 시작을 늦게 눌렀어요'를 보냈으면 — 말풍선 아래 '기록 HH:MM · 출근 시각 고치기 →' (출퇴근 탭 그 사람 고치기 칸)
+  //   이 회사 그 공고의 오늘 출근 기록만 (company_id로 확인) · 이미 고쳤으면(adj_in) '✓ 출근 시각 고침 · HH:MM' 한 줄 · 기록·급여 규칙은 그대로
+  const lateInAsk = latest((m) => m.body.startsWith(ASK_LATEIN) && kstDate(m.created_at) === today && !!m.job?.id)
+  let lateIn: { jobId: string; inAt: string; fixed: string | null } | null = null
+  if (lateInAsk?.job?.id) {
+    const { data: att } = await db()
+      .from('attendance')
+      .select('clock_in, adj_in, company_id')
+      .eq('company_id', admin.companyId)
+      .eq('job_id', lateInAsk.job.id)
+      .eq('user_id', userId)
+      .eq('work_date', today)
+      .maybeSingle()
+    const a = att as { clock_in: string | null; adj_in: string | null; company_id: string } | null
+    if (a?.clock_in && a.company_id === admin.companyId) lateIn = { jobId: lateInAsk.job.id, inAt: kstTime(a.clock_in), fixed: a.adj_in ? kstTime(a.adj_in) : null }
+  }
+
   // '오늘 출근했는데 근무 시작을 못 눌렀어요' → 이 회사 오늘 근무에 출근 기록이 없으면 말풍선에서 바로 '시작 시각으로 출근 처리' (다른 시각이면 출퇴근 탭의 그 사람)
   let missed: { jobId: string; title: string; start: string; before: boolean } | null = null
   if (missedAsk) {
@@ -499,6 +519,19 @@ export default async function AdminChatThread(props: PageProps<'/admin/chat/[use
         </form>
         <Link href={`/admin/jobs/${missed.jobId}?tab=att&date=${today}&fix=${worker.id}#att-${worker.id}`} className={`chip ${chip}`} data-missed-other>
           다른 시각 →
+        </Link>
+      </div>
+    )
+  // ✏️ 정기 개선 2027-01-02 14:35 (새로 추가): '근무 시작을 늦게 눌렀어요' 말풍선 아래 처리 버튼
+  if (lateInAsk && lateIn)
+    resolve[lateInAsk.id] = lateIn.fixed ? (
+      <p className="mt-1.5 animate-[pop_0.25s_var(--ease-spring)_both] text-xs font-semibold text-emerald-700 motion-reduce:animate-none" data-latein-fixed>
+        ✓ 출근 시각 고침 · {lateIn.fixed}
+      </p>
+    ) : (
+      <div className="mt-1.5 flex animate-[pop_0.25s_var(--ease-spring)_both] flex-wrap gap-1.5 motion-reduce:animate-none" data-latein-fix>
+        <Link href={`/admin/jobs/${lateIn.jobId}?tab=att&date=${today}&fix=${worker.id}#att-${worker.id}`} className={`chip-primary ${chip}`} data-latein-fix-link>
+          기록 {lateIn.inAt} · 출근 시각 고치기 →
         </Link>
       </div>
     )

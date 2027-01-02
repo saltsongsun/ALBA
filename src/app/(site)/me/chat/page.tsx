@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ASK_CONFIRM, ASK_DOCS, ASK_INVOICE, ASK_MISSED, ASK_NOEND, ASK_PAYDUE, ASK_PAYLATE, invoiceTag } from '@/lib/signals'
+import { ASK_LATEIN } from '@/lib/signals' // ✏️ 정기 개선 2027-01-02 14:35: '늦게 시작했어요 · 담당자에게 알리기'로 왔을 때 첫 빠른 답 (새로 추가)
 import { ASK_PAYWAIT } from '@/lib/signals' // ✏️ 정기 개선 2026-12-27 21:35: 새로 추가 ('평소보다 늦어요 · 물어보기')
 import { isInviteNo } from '@/lib/signals' // ✏️ 정기 개선 2027-01-01 07:35: 모집 알림에 '이번엔 어려워요' 답했는지 (새로 추가)
 import { partnerCompanyIds, partnerPayments } from '@/lib/partners' // ✏️ 정기 개선 2026-12-11 12:35: partnerCompanyIds (회사 번호로 견줌) · 예전: import { partnerCompanies, partnerPayments } from '@/lib/partners'
@@ -70,6 +71,8 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
   // 내 정보에서 '이름·번호 바꾸기' 문의로 왔는지 (회사를 고르는 동안에도 이어짐)
   const askInfo = sp.ask === 'info'
   const askMissed = sp.ask === 'missed'
+  // ✏️ 정기 개선 2027-01-02 14:35 (새로 추가): '내 근무' 근무 중 카드 '예정보다 늦게 시작했어요 · 담당자에게 알리기' → 첫 빠른 답이 '근무 시작을 늦게 눌렀어요…'
+  const askLateIn = sp.ask === 'latein'
   const askConfirm = sp.ask === 'confirm'
   // 공고 화면 '서명할 서류를 곧 보내 드려요 · 담당자에게 알리기' → 첫 빠른 답이 '확정됐는데 서명할 서류를 아직 못 받았어요…' (그 공고 회사 문의함)
   const askDocs = sp.ask === 'docs'
@@ -537,7 +540,7 @@ export default async function ChatPage(props: PageProps<'/me/chat'>) {
           placeholder={support(companyId) ? '고객센터에 보낼 내용' : '담당자에게 보낼 내용'}
           answers={quickAnswers /* ✏️ 정기 개선 2026-12-06 14:35 */}
           // ✏️ 정기 개선 2026-12-27 21:35: 아래 줄에 'askPayWait ? [ASK_PAYWAIT, …]' 한 갈래 더함 (askPayLate 바로 뒤 · 나머지는 그대로)
-          quickReplies={paydueAsk ? [paydueAsk] : invoiceAsk ? [invoiceAsk] : noEndAsk ? [noEndAsk, ...QUICK_DONE] : askInfo ? [ASK_INFO, ...(support(companyId) ? QUICK_SUPPORT : QUICK_DAY).filter((q) => !q.startsWith('계좌·전화번호'))] : askMissed ? [ASK_MISSED, ...QUICK_DAY] : askDocs && job ? [ASK_DOCS, ...QUICK_JOB.filter((q) => q !== '아직 지원할 수 있나요?')] : askPayLate ? [ASK_PAYLATE, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askPayWait ? [ASK_PAYWAIT, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askConfirm && job ? QUICK_WAIT : job ? QUICK_JOB : support(companyId) ? QUICK_SUPPORT : onlyWaiting ? QUICK_WAIT : quickDay}
+          quickReplies={paydueAsk ? [paydueAsk] : invoiceAsk ? [invoiceAsk] : noEndAsk ? [noEndAsk, ...QUICK_DONE] : askInfo ? [ASK_INFO, ...(support(companyId) ? QUICK_SUPPORT : QUICK_DAY).filter((q) => !q.startsWith('계좌·전화번호'))] : askMissed ? [ASK_MISSED, ...QUICK_DAY] : askLateIn ? [ASK_LATEIN, ...QUICK_DAY] /* ✏️ 정기 개선 2027-01-02 14:35: 새로 더함 (예전: 이 갈래 없음) */ : askDocs && job ? [ASK_DOCS, ...QUICK_JOB.filter((q) => q !== '아직 지원할 수 있나요?')] : askPayLate ? [ASK_PAYLATE, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askPayWait ? [ASK_PAYWAIT, ...QUICK_DONE.filter((q) => !q.startsWith('급여'))] : askConfirm && job ? QUICK_WAIT : job ? QUICK_JOB : support(companyId) ? QUICK_SUPPORT : onlyWaiting ? QUICK_WAIT : quickDay}
           context={
             job && (
               <p className="flex items-center gap-1.5 text-xs font-semibold text-sub">
@@ -913,7 +916,18 @@ async function ChatList({
                     {r.body.replace(/\s+/g, ' ')}
                   </>
                 ) : (
-                  <span className="text-mute">{r.kind === 'room' ? '아직 대화가 없어요. 먼저 인사해 보세요' : '궁금한 점을 남겨 보세요'}</span>
+                  /* ✏️ 정기 개선 2027-01-02 14:35: 빈 단체방 줄을 짧게 — '👋 첫 인사 남기기' (손 한 번 살짝 흔듦 0.25초 · 움직임 줄이기면 그냥 보임 · 360px에서 안 잘림)
+                      예전: <span className="text-mute">{r.kind === 'room' ? '아직 대화가 없어요. 먼저 인사해 보세요' : '궁금한 점을 남겨 보세요'}</span> */
+                  r.kind === 'room' ? (
+                    <span className="text-mute" data-room-hi>
+                      <span aria-hidden className="inline-block origin-[70%_70%] animate-[hop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">
+                        👋
+                      </span>{' '}
+                      아직 대화 없음 · 첫 인사 남기기
+                    </span>
+                  ) : (
+                    <span className="text-mute">궁금한 점을 남겨 보세요</span>
+                  )
                 )}
               </span>
               )}

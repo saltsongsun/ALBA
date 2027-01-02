@@ -87,6 +87,8 @@ import { DayTimesMark, DayTimesRows } from '@/components/DayTimesNote' // ✏️
 import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정기 개선 2026-12-27 12:35: 내 근무일 그날 시간 (예정 근무 카드 칩·첫날 줄 · 새로 추가)
 import { holidayName } from '@/lib/holidays' // ✏️ 정기 개선 2026-12-31 11:35: 주간 칸 빨간 날 (새로 추가)
 import LandOn from '@/components/LandOn' // ✏️ 정기 개선 2027-01-02 06:35 (새로 추가): ?land=open-work
+import { EMERGENCY_MEMO } from '@/lib/emergency' // ✏️ 정기 개선 2027-01-02 14:35 (새로 추가): 근무 중 카드 '늦게 시작' 줄 — 긴급 QR 합류는 빼기
+import { ASK_LATEIN } from '@/lib/signals' // ✏️ 정기 개선 2027-01-02 14:35 (새로 추가): '늦게 시작' 줄 알림 보냈는지
 
 export const metadata: Metadata = { title: '내 근무' }
 
@@ -2473,6 +2475,41 @@ export default async function MePage(props: PageProps<'/me'>) {
                       />
                       {/* ✏️ 사용자 요청 2026-12-13 "아파서 앱에서 조작이 어렵거나 / 다쳐서 집에 귀가 했거나 할때 메뉴가 없어": 근무 중 '아파서·다쳐서 먼저 가야 하나요?' (작게 접힌 칸 · 누르면 지금 종료 + 담당자에게 알림) — 예전: 없음 */}
                       <SickLeave attId={open.id} />
+                      {/* ✏️ 정기 개선 2027-01-02 14:35 (새로 추가): 예정 시작보다 10분 넘게 늦게 '근무 시작'을 눌렀으면 — 기록된 시각·늦은 분 한 줄 + '담당자에게 알리기' (현장엔 제시간에 왔는데 늦게 누른 실수를 바로 고치게)
+                          지난 근무 화면 '늦게 시작' 줄과 같은 기준: 합의된 근무 시간 · 10분 넘게 · 긴급 QR 합류 빼고 · 담당자가 시작 시각을 고쳤으면(adj_in) 안 보임
+                          '늦어요' 알림을 미리 보냈거나 담당자 승인으로 시작된 근무도 안 보임 · 보여 주기만 (급여 계산·기록은 그대로 · 담당자가 고침) */}
+                      {(() => {
+                        if (open.work_date !== today || open.adj_in || open.source === 'admin' || a.admin_memo === EMERGENCY_MEMO || lateSent.has(job.id)) return null
+                        const sh = todayShift(job, open)
+                        const start = kstAt(open.work_date, sh.start_time).getTime()
+                        const min = Math.round((Date.parse(open.clock_in) - start) / 60_000)
+                        if (min <= 10) return null
+                        const asked = mySignals.find((m) => m.job_id === job.id && m.body.startsWith(ASK_LATEIN))
+                        const late = min >= 60 ? `${Math.floor(min / 60)}시간${min % 60 ? ` ${min % 60}분` : ''}` : `${min}분`
+                        return (
+                          <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-live-late={min}>
+                            <span className="min-w-0 flex-1 leading-snug">
+                              {/* 360px에서 어색하게 꺾이지 않게 두 줄로 짧게: 큰 숫자(늦은 분) 한 줄 + 예정·기록 시각 한 줄 */}
+                              <span className="block truncate font-semibold">⏱ {late} 늦게 시작</span>
+                              <span className="block truncate text-xs text-amber-800/80">예정 {hhmm(sh.start_time)} · 기록 {kstTime(open.clock_in)}{asked ? ` · ✓ ${kstTime(asked.created_at)} 알림` : ''}</span>
+                            </span>
+                            {asked ? (
+                              <span className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full bg-white px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200 motion-reduce:animate-none" data-live-late-asked>
+                                {asked.read_at ? '✓ 읽음' : '읽기 전'}
+                              </span>
+                            ) : (
+                              <Link
+                                href={`/me/chat?job=${job.id}&ask=latein`}
+                                className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full bg-white px-3 py-1.5 text-xs font-bold text-amber-800 ring-1 ring-amber-200 transition active:scale-95 motion-reduce:animate-none"
+                                data-live-late-ask
+                                aria-label="제시간에 왔다면 담당자에게 시작 시각을 고쳐 달라고 알리기"
+                              >
+                                시각 고치기 ›
+                              </Link>
+                            )}
+                          </div>
+                        )
+                      })()}
                       {docsLeft > 0 && (
                         <Link
                           id={signAnchorJob === job.id ? 'sign-docs' : undefined}
