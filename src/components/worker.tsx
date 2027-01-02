@@ -420,6 +420,9 @@ export function ClockPanel({
   const [early, setEarly] = useState<string | null>(null)
   // ✏️ 정기 개선 2026-11-30 14:36: 종료 시각보다 30분 넘게 일찍 '근무 종료'를 누름 → '아직 종료 시각 전이에요' (예전: 늘 '실수로 끝나지 않도록…' 한 줄)
   const [outEarly, setOutEarly] = useState(false)
+  // ✏️ 정기 개선 2027-01-02 18:35 (새로 추가): 담당자가 근무시간 변경(예: '18:30까지로')을 물어 답을 기다리는 중 (종료 버튼 안내를 따로 받았으면 예전 그대로)
+  //   → '근무 종료' 첫 누름에 '근무 시간 변경에 먼저 답해 주세요 ↑' (아래 안내 · 6초) — 변경에 답하지 않고 예전 시각에 끝내는 실수를 막음 (두 번 누르면 예전처럼 종료)
+  const askFirst = !!changeAskTo && !outAskedAt
   // ✏️ 정기 개선 2026-11-30 14:36: 두 번 누르기를 기다리는 회차 (버튼 아래 줄어드는 막대를 처음부터 다시)
   const [armed, setArmed] = useState(0)
   const [celebrate, setCelebrate] = useState(0)
@@ -496,13 +499,14 @@ export function ClockPanel({
   useEffect(() => {
     if (!confirmOut) return
     // ✏️ 정기 개선 2026-11-30 14:36: 일찍 누른 경우엔 남은 시간을 읽을 수 있게 6초 (예전: 늘 4초) · 버튼이 탭 줄 근처여도 안내가 가려지지 않게 가운데로
-    if (outEarly) mainBtn.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    // ✏️ 정기 개선 2027-01-02 18:35: 변경 답 기다림(askFirst)도 일찍 누른 것처럼 6초 · 가운데로 (예전: outEarly만)
+    if (outEarly || askFirst) mainBtn.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     const t = setTimeout(() => {
       setConfirmOut(false)
       setOutEarly(false)
-    }, OUT_WAIT(outEarly))
+    }, OUT_WAIT(outEarly || askFirst))
     return () => clearTimeout(t)
-  }, [confirmOut, outEarly])
+  }, [confirmOut, outEarly, askFirst])
   useEffect(() => {
     if (!early) return
     // 버튼이 화면 아래(탭 줄 근처)에 있어도 아래 안내가 가려지지 않게
@@ -874,7 +878,7 @@ export function ClockPanel({
             aria-hidden
             data-confirm-drain
             className="absolute inset-x-0 bottom-0 h-1 origin-left animate-grow bg-white/70 [animation-delay:0ms] [animation-direction:reverse] [animation-timing-function:linear] motion-reduce:hidden"
-            style={{ animationDuration: `${open ? OUT_WAIT(outEarly) : EARLY_WAIT}ms` }}
+            style={{ animationDuration: `${open ? OUT_WAIT(outEarly || askFirst) : EARLY_WAIT}ms` }} // ✏️ 정기 개선 2027-01-02 18:35: askFirst도 6초 (예전: OUT_WAIT(outEarly))
           />
         )}
         {/* ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 위치를 찾는 동안 버튼 아래가 왼쪽부터 10초(위치 찾기 최대 시간)에 걸쳐 차오름 — 얼마나 기다리면 되는지 보이게 · 움직임 줄이기면 없음 */}
@@ -890,12 +894,26 @@ export function ClockPanel({
       )}
       {/* ✏️ 정기 개선 2027-01-01 17:35 (새로 더함): 누른 뒤 기다리는 동안 한 줄 안내 — 위치 찾는 중(3초 지나면 '창가·입구 쪽에서') / 기록 중(화면을 닫지 마세요) */}
       {!stuck && pending && (step === LOCATING || step === RECORDING) && <ClockWait key={step} step={step} />}
-      {confirmOut && !pending && !outEarly && <p className="text-center text-sm font-semibold text-rose-600">실수로 끝나지 않도록 한 번 더 눌러야 종료돼요.</p>}
+      {/* ✏️ 정기 개선 2027-01-02 18:35: 변경 답 기다림이면 아래 새 안내가 대신 (조건에 !askFirst만 더함 · 글은 그대로) */}
+      {confirmOut && !pending && !outEarly && !askFirst && <p className="text-center text-sm font-semibold text-rose-600">실수로 끝나지 않도록 한 번 더 눌러야 종료돼요.</p>}
       {/* ✏️ 정기 개선 2026-11-30 14:36: 종료 시각보다 30분 넘게 일찍 누름 → 아직 종료 전 + 언제 눌러야 하는지 (남은 시간은 버튼 바로 위 줄 · 0.25초 톡 · 움직임 줄이기면 없음) */}
-      {confirmOut && !pending && outEarly && (
+      {/* ✏️ 정기 개선 2027-01-02 18:35: 변경 답 기다림이면 아래 새 안내가 대신 (조건에 !askFirst만 더함 · 안은 그대로) */}
+      {confirmOut && !pending && outEarly && !askFirst && (
         <p className="animate-pop text-center text-sm text-rose-700 [animation-duration:250ms] motion-reduce:animate-none" data-early-out>
           <b className="block font-semibold">아직 종료 시각 전이에요</b>
           <span className="block text-xs">담당자가 끝내자고 했으면 한 번 더 눌러 주세요</span>
+        </p>
+      )}
+      {/* ✏️ 정기 개선 2027-01-02 18:35 (새로 추가): 담당자가 근무시간 변경(예: 18:30까지로)을 물어 답을 기다리는데 '근무 종료'를 누름
+          → 굵게 '근무 시간 변경에 먼저 답해 주세요 ↑' (누르면 위 변경 카드로) + 무슨 변경인지 + '그래도 끝내려면 한 번 더' (막지는 않음 · 6초)
+          0.25초 톡 · 움직임 줄이기면 없음 · 360px에서 줄마다 한 줄 · 종료 버튼 안내를 따로 받았으면(outAskedAt) 예전 안내 그대로 */}
+      {confirmOut && !pending && askFirst && (
+        <p className="animate-pop text-center text-sm text-amber-800 [animation-duration:250ms] motion-reduce:animate-none" data-out-change-ask>
+          <a href="#shift-ask" className="block font-semibold underline decoration-amber-300 underline-offset-2" data-out-change-ask-go>
+            근무 시간 변경에 먼저 답해 주세요 <span aria-hidden>↑</span>
+          </a>
+          <span className="block text-xs">담당자가 {changeAskTo} 바꾸자고 했어요</span>
+          <span className="block text-xs text-amber-800/80">그래도 끝내려면 한 번 더 눌러 주세요</span>
         </p>
       )}
       {early && !pending && !open && (

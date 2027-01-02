@@ -517,9 +517,13 @@ export default async function PayTab({ job, atts, users, origin, company = '', f
                 </span>
               </span>
               <span className="mt-0.5 block text-xs break-keep text-pretty text-rose-800/90" data-pay-w27-top>
-                {nameOf(w27Recs[0].user_id)} · {md(w27Recs[0].work_date)}
-                {w27Recs.length > 1 && ` (외 ${w27Recs.length - 1}건)`}
-                {'\u00a0·'}{' '}
+                {/* ✏️ 정기 개선 2027-01-02 18:35: '누가 · 언제' 한 줄 + '시급 → 최저 · 지급 전에 고쳐요' 한 줄로 나눔 (글은 그대로)
+                    360px에서 '근무자 · 1/2 ·'처럼 윗줄 끝에 '·'만 달랑 남고 금액이 아랫줄로 꺾이던 것
+                    예전: {nameOf(w27Recs[0].user_id)} · {md(w27Recs[0].work_date)}{w27Recs.length > 1 && ` (외 …건)`}{'\u00a0·'}{' '}<span className="whitespace-nowrap" data-pay-w27-wage> (한 덩어리로 이어 씀) */}
+                <span className="block" data-pay-w27-who>
+                  {nameOf(w27Recs[0].user_id)} · {md(w27Recs[0].work_date)}
+                  {w27Recs.length > 1 && ` (외 ${w27Recs.length - 1}건)`}
+                </span>
                 <span className="whitespace-nowrap" data-pay-w27-wage>
                   {w27.kind === 'hourly' ? '시급' : '일급'} <b className="tabular-nums">{won(w27.now)}</b> → 최저 <b className="tabular-nums">{won(w27.min)}</b>
                 </span>
