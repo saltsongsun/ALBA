@@ -2655,12 +2655,19 @@ export async function remindOvertime(attendanceId: string) {
 // ✏️ 정기 개선 2026-12-26 00:35 (새로 추가): 출퇴근 탭 줄의 '서명 안 함' 옆 '알림' — 그 사람 한 명에게만 서명 요청 (문의함 + 휴대폰 알림)
 //   이 회사 공고(companyJob · 앱 서명 공고)이고 그 사람이 이 공고 서류를 아직 서명하지 않았을 때만 (이 회사 서류 · 서버에서 다시 셈)
 //   같은 사람에게는 10분에 한 번 · 글은 서류 탭 '앱 알림'(nudgeWorkers 'sign')과 같은 말 · 돌아오면 그 사람 줄(#att-사람)로
-export async function remindSignOne(jobId: string, userId: string, date: string) {
+// ✏️ 정기 개선 2027-01-02 17:35: back — 'worker'면 근무자 상세 화면 '서류' 칸(#worker-docs)에서 누른 것 → 그 화면으로 돌아감 (주지 않으면 예전처럼 출퇴근 탭 그 사람 줄)
+//   회사 확인(companyJob · 이 회사 서류)과 10분 제한·보내는 글은 그대로 · 예전: remindSignOne(jobId: string, userId: string, date: string)
+//   (출퇴근 탭처럼 세 칸만 묶으면 넷째 칸에 폼 데이터가 들어오므로 unknown으로 받고 'worker'일 때만 씀)
+export async function remindSignOne(jobId: string, userId: string, date: string, back?: unknown) {
   const admin = await requireAdmin()
   if (!isUuid(jobId) || !isUuid(userId) || !isDate(date)) return
   const job = await companyJob(admin, jobId)
   if (!job || job.contract_method !== 'app') return
-  const backTo = (msg: string): never => redirect(`/admin/jobs/${jobId}?tab=att&date=${date}&m=${encodeURIComponent(msg)}#att-${userId}`)
+  // ✏️ 정기 개선 2027-01-02 17:35: back === 'worker'면 근무자 상세 서류 칸으로 · 예전: 아래 줄 그대로 (출퇴근 탭)
+  const backTo = (msg: string): never =>
+    back === 'worker'
+      ? redirect(`/admin/workers/${userId}?m=${encodeURIComponent(msg)}#worker-docs`)
+      : redirect(`/admin/jobs/${jobId}?tab=att&date=${date}&m=${encodeURIComponent(msg)}#att-${userId}`)
   const left = must(
     await db().from('signed_docs').select('id').eq('company_id', job.company_id).eq('job_id', jobId).eq('user_id', userId).eq('status', 'pending').limit(1),
   ) as { id: string }[]
@@ -2682,6 +2689,8 @@ export async function remindSignOne(jobId: string, userId: string, date: string)
   await audit(admin.id, 'nudge.sign', userId, `${jobId} 1명`, admin.companyId)
   revalidatePath('/admin/chat')
   revalidatePath(`/admin/jobs/${jobId}`)
+  // ✏️ 정기 개선 2027-01-02 17:35: 근무자 상세 화면의 '✓ 방금 알림'도 바로 보이게 (예전: 없음)
+  revalidatePath(`/admin/workers/${userId}`)
   backTo('서명 알림을 보냈어요.')
 }
 

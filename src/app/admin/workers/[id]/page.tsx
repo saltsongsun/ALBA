@@ -32,6 +32,11 @@ import { careerText } from '@/lib/careers'
 import { signalOf } from '@/lib/signals'
 import { endOpenCalm } from '@/lib/endOpen' // ✏️ 정기 개선 2026-12-29 20:35: '행사 끝날 때까지' 공고 예정 종료 뒤 3시간 (새로 추가)
 import { OUT_ASK_HEAD } from '@/lib/signals' // ✏️ 정기 개선 2026-12-29 20:35: 근무 종료 버튼을 보냈는지 (새로 추가)
+// ✏️ 정기 개선 2027-01-02 17:35 (새로 추가): 서류 칸 '알림' — 한 명 서명 알림 (출퇴근 탭과 같은 서버 동작) · 방금 보냈는지 · 알림 시각
+import { SIGN_NUDGE } from '@/lib/signals'
+import { remindSignOne } from '@/app/actions/admin'
+import { SubmitButton } from '@/components/ui'
+import { kstTime } from '@/lib/time'
 import { companyLevels } from '@/lib/xpCompany'
 import { SCORE_BADGE, SCORE_RULE, scoreDetail, type WorkScore } from '@/lib/workScore' // ✏️ 사용자 요청 2027-01-01: 성실 점수 칩 (새로 추가)
 import { workerPaydays } from '@/lib/worker-payday'
@@ -114,6 +119,30 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
       .then(
         (r) => ((r.data ?? []) as (WorkMsg & { company_id: string | null })[]).filter((m) => m.company_id === admin.companyId && m.from_admin && kstDate(m.created_at) === today && m.body?.startsWith(OUT_ASK_HEAD)),
         () => null,
+      ),
+  )
+  // ✏️ 정기 개선 2027-01-02 17:35 — 새로 추가: 이 회사가 이 사람에게 보낸 서명 알림(✍️ 서류 서명 요청) 중 공고마다 가장 최근 시각
+  //   이 회사 대화만 (company_id 한 번 더 확인) · 못 읽으면 빈 칸 → 예전처럼 '알림' 버튼만 (보내기는 서버가 10분 제한으로 다시 막음)
+  const signAskP = Promise.resolve(
+    db()
+      .from('messages')
+      .select('job_id, body, created_at, from_admin, company_id')
+      .eq('company_id', admin.companyId)
+      .eq('thread_user_id', id)
+      .eq('from_admin', true)
+      .order('created_at', { ascending: false })
+      .limit(100)
+      .then(
+        (r) => {
+          const at = new Map<string, string>()
+          for (const m of (r.data ?? []) as { job_id: string | null; body: string | null; created_at: string; from_admin: boolean; company_id: string | null }[]) {
+            if (m.company_id !== admin.companyId || !m.from_admin || !m.job_id) continue
+            if ((m.body ?? '').split('\n')[0] !== SIGN_NUDGE) continue
+            if (!at.has(m.job_id)) at.set(m.job_id, m.created_at)
+          }
+          return at
+        },
+        () => new Map<string, string>(),
       ),
   )
   const batchP = Promise.all([
@@ -234,6 +263,7 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
   askedP.catch(() => {})
   todayMsgsP.catch(() => {})
   outAskMsgsP.catch(() => {}) // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가
+  signAskP.catch(() => {}) // ✏️ 정기 개선 2027-01-02 17:35 — 새로 추가
   // 보안: 명단은 관리자 본인 비밀번호를 한 번 더 넣어야 열림 (10분)
   const rosterLeft = await rosterUnlockedFor(admin.id)
   if (!rosterLeft) return <RosterLock next={`/admin/workers/${id}`} minutes={ROSTER_MINUTES} /* ✏️ 정기 개선 2026-12-31 04:35: others — 내가 관리자인 다른 회사도 같이 열린다는 줄 (예전: others 없음) */ others={admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super').map((c) => c.name)} />
@@ -310,6 +340,8 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
   const jobs = new Map(apps.map((a) => [a.job_id, a.job]))
   // ✏️ 정기 개선 2026-12-29 20:35 — 새로 추가: 이 회사가 오늘 보낸 근무 종료 버튼 (못 읽으면 null → 예전처럼 '종료 안 누름')
   const outAsk = related ? await outAskMsgsP.catch(() => null) : null
+  // ✏️ 정기 개선 2027-01-02 17:35 — 새로 추가: 서류 칸 '알림' — 공고마다 마지막 서명 알림 시각 (이 회사 대화만 · 못 읽으면 빈 칸)
+  const signAskAt = related ? await signAskP.catch(() => new Map<string, string>()) : new Map<string, string>()
   // 주휴수당 포함 (정산 탭과 같은 금액 · 위에서 함께 읽음)
   const perJob = [...new Set(atts.map((a) => a.job_id))]
     .map((jid) => {
@@ -839,20 +871,71 @@ export default async function WorkerPage(props: PageProps<'/admin/workers/[id]'>
           id="worker-docs"
           title="서류"
           className="divide-y divide-line"
-          summary={docs.length ? `서명 ${docs.filter((d) => d.status === 'signed').length}건 · 대기 ${pendingDocs}건` : '없음'}
+          // ✏️ 정기 개선 2027-01-02 17:35: 접힌 요약 글은 그대로 두고 색만 — 대기가 있으면 '대기 n건'만 주황 굵게, 0건인 쪽은 흐리게 (한눈에 할 일만 보이게)
+          //   예전: summary={docs.length ? `서명 ${…}건 · 대기 ${pendingDocs}건` : '없음'}
+          summary={
+            docs.length ? (
+              <span data-worker-docs-sum>
+                <span className={docs.some((d) => d.status === 'signed') ? '' : 'opacity-45'}>서명 {docs.filter((d) => d.status === 'signed').length}건</span>
+                {' · '}
+                <span className={pendingDocs > 0 ? 'font-semibold text-amber-600' : 'opacity-45'} data-worker-docs-wait={pendingDocs > 0 ? '' : undefined}>
+                  대기 {pendingDocs}건
+                </span>
+              </span>
+            ) : (
+              '없음'
+            )
+          }
         >
           {docs.length === 0 && <p className="py-3 text-sm text-mute">없음</p>}
-          {docs.map((d) => (
-            <Link key={d.id} href={`/docs/${d.id}`} className="flex justify-between gap-3 py-2.5 text-sm">
-              <span className="min-w-0">
-                <span className="block">{d.title}</span>
-                <span className="block truncate text-xs text-mute">{jobs.get(d.job_id)?.title}</span>
-              </span>
-              <span className={`shrink-0 whitespace-nowrap ${d.status === 'signed' ? 'text-emerald-600' : d.status === 'void' ? 'text-mute line-through' : 'text-amber-600'}`}>
-                {d.status === 'signed' ? `서명 ${fmtDate(kstDate(d.signed_at!))}` : d.status === 'void' ? '무효' : '대기'}
-              </span>
-            </Link>
-          ))}
+          {/* ✏️ 정기 개선 2027-01-02 17:35: 서명 대기 줄 오른쪽 '알림' — 그 공고 서류를 아직 안 한 이 사람에게 바로 서명 요청 (공고마다 첫 대기 줄에만 · 앱 서명 공고 · 이 회사 근무자일 때)
+               서버는 출퇴근 탭 '알림'과 같은 remindSignOne (이 회사 공고·서류 확인 · 10분에 한 번) · 보내면 이 화면 서류 칸으로 돌아옴
+               10분 안에 보냈으면 '✓ 방금/n분 전 알림' (방금이면 0.25초 톡 · 움직임 줄이기면 없음) · 그 뒤엔 '다시 알림 · HH:MM'
+               다른 줄(서명 끝·무효·같은 공고 두 번째 대기)은 예전 줄 그대로 · 예전: docs.map((d) => <Link …>…</Link>) 만 */}
+          {docs.map((d, i) => {
+            const row = (
+              <Link key={d.id} href={`/docs/${d.id}`} className="flex justify-between gap-3 py-2.5 text-sm">
+                <span className="min-w-0">
+                  <span className="block">{d.title}</span>
+                  <span className="block truncate text-xs text-mute">{jobs.get(d.job_id)?.title}</span>
+                </span>
+                <span className={`shrink-0 whitespace-nowrap ${d.status === 'signed' ? 'text-emerald-600' : d.status === 'void' ? 'text-mute line-through' : 'text-amber-600'}`}>
+                  {d.status === 'signed' ? `서명 ${fmtDate(kstDate(d.signed_at!))}` : d.status === 'void' ? '무효' : '대기'}
+                </span>
+              </Link>
+            )
+            const askable =
+              related &&
+              d.status === 'pending' &&
+              jobs.get(d.job_id)?.contract_method === 'app' &&
+              docs.findIndex((x) => x.job_id === d.job_id && x.status === 'pending') === i
+            if (!askable) return row
+            const at = signAskAt.get(d.job_id)
+            const ago = at ? Date.now() - new Date(at).getTime() : Infinity
+            return (
+              <div key={d.id} className="flex items-center gap-2" data-worker-doc-row>
+                <div className="min-w-0 flex-1">{row}</div>
+                {ago < 600_000 ? (
+                  <span
+                    className={`badge shrink-0 bg-emerald-50 text-emerald-700 ${ago < 60_000 ? 'animate-pop [animation-duration:250ms] motion-reduce:animate-none' : ''}`}
+                    data-worker-sign-asked
+                  >
+                    ✓ {ago < 60_000 ? '방금' : `${Math.floor(ago / 60_000)}분 전`} 알림
+                  </span>
+                ) : (
+                  <form action={remindSignOne.bind(null, d.job_id, id, today, 'worker')} className="shrink-0" data-worker-sign-ask>
+                    <SubmitButton
+                      className="badge cursor-pointer bg-white text-rose-600 ring-1 ring-rose-200 transition duration-150 active:scale-95"
+                      pendingText="보내는 중…"
+                      track="근무자 상세 서명 알림"
+                    >
+                      <Icon name="bell" /> {at ? `다시 알림 · ${kstDate(at) === today ? kstTime(at) : fmtDate(kstDate(at))}` : '알림'}
+                    </SubmitButton>
+                  </form>
+                )}
+              </div>
+            )
+          })}
         </Fold>
         </div>
       </div>
