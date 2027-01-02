@@ -30,6 +30,7 @@ import { ContactButtons } from '@/components/Contact'
 import LevelBadge from '@/components/LevelBadge'
 import { companyLevels } from '@/lib/xpCompany'
 import Empty from '@/components/Empty'
+import TodoSitKeep from '@/components/TodoSitKeep' // ✏️ 정기 개선 2027-01-02 15:35: '확인할 일' 보던 칸 기억 (새 파일)
 import Flash from '@/components/Flash'
 import FilingChecklist from '@/components/FilingChecklist'
 import { LedgerToday } from './LedgerPanel'
@@ -2345,6 +2346,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
               버튼 색 = 그 상황에서 가장 급한 줄 (빨강·주황·파랑) · 펼친 버튼은 그 색으로 채움 (0.15초) · 누르는 동안 0.97배 · 숫자가 바뀌면 톡 (0.25초) · 움직임 줄이기면 끔
               줄 하나하나(문구·숫자·링크·버튼)는 예전 그대로 */}
           <div className="relative pt-[9.25rem] md:pt-[4.75rem]" data-todo-sits={sitOpen ?? ''}>
+            {/* ✏️ 정기 개선 2027-01-02 15:35: 새로 더함 — 칸 안 줄을 눌러 갔다가 '뒤로' 오면 보던 칸을 다시 펼침 (화면에 그리는 것 없음) */}
+            <TodoSitKeep />
             {sits.map((s, si) =>
               s.items.length === 0 ? (
                 <div key={s.key} className={`${SIT_POS} flex flex-col justify-center gap-0.5 rounded-xl bg-bg px-3 text-mute`} style={sitAt(si)} data-todo-sit-empty={s.key}>
@@ -2373,10 +2376,32 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                         {s.n}
                       </b>
                     </span>
+                    {/* ✏️ 정기 개선 2027-01-02 15:35: 버튼 아래 작은 줄이 말 중간에서 잘리지 않게 (예: '새 문의 · 답장해 주세…') — ' · ' 마디마다 따로 놓고 한 줄에 안 들어가는 마디는 통째로 숨김 ('새 문의')
+                        첫 마디만 넘칠 때 … · '외 n'은 늘 오른쪽 끝 · 글(innerText)·숨긴 마디도 그대로 (길게 누르면 전체 뜻)
+                        예전: <span className="min-w-0 truncate">{s.top.key.startsWith('lapsed-') ? `결과 안 알림 · ${s.top.text}` : s.top.text}</span>
+                              {s.items.length > 1 && <span className="shrink-0 whitespace-nowrap">&nbsp;외 {s.items.length - 1}</span>} */}
                     {s.top && (
-                      <span className="flex min-w-0 text-[11px] opacity-80" data-todo-sit-top>
-                        <span className="min-w-0 truncate">{s.top.key.startsWith('lapsed-') ? `결과 안 알림 · ${s.top.text}` : s.top.text}</span>
-                        {s.items.length > 1 && <span className="shrink-0 whitespace-nowrap">&nbsp;외 {s.items.length - 1}</span>}
+                      <span className="flex min-w-0 text-[11px] leading-4 opacity-80" data-todo-sit-top>
+                        {(() => {
+                          const full = s.top.key.startsWith('lapsed-') ? `결과 안 알림 · ${s.top.text}` : s.top.text
+                          const segs = full.split(' · ')
+                          return (
+                            <span className="flex h-4 min-w-0 flex-wrap overflow-hidden" title={full} data-todo-sit-segs={segs.length}>
+                              {segs.map((g, gi) =>
+                                gi === 0 ? (
+                                  <span key={gi} className="max-w-full min-w-0 truncate">
+                                    {g}
+                                  </span>
+                                ) : (
+                                  <span key={gi} className="shrink-0 whitespace-nowrap">
+                                    {`\u00a0· ${g}`}
+                                  </span>
+                                ),
+                              )}
+                            </span>
+                          )
+                        })()}
+                        {s.items.length > 1 && <span className="ml-auto shrink-0 whitespace-nowrap pl-1">외 {s.items.length - 1}</span>}
                       </span>
                     )}
                   </summary>
