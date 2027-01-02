@@ -25,6 +25,9 @@ import { todayWorkLine, type WorkLine, type WorkMsg } from '@/lib/todayWork'
 // ✏️ 정기 개선 2026-12-28 11:35: 찾기 아래 '내 다른 회사 대화에서도 찾았어요' 카드 (맡은 다른 회사 · 이름·번호로만)
 import SearchOtherCo, { otherCoThreads } from './SearchOtherCo'
 import { companyInitial, companyParts } from '@/components/CompanyMark' // ✏️ 정기 개선 2026-12-30 19:35: '다른 회사 새 문의' 칩에 회사 첫 글자 · 짧은 이름
+import HomeCountGo from '@/components/HomeCountGo' // ✏️ 정기 개선 2027-01-02 12:35: 오늘 방 카드 '미출근 n' → 그 행사 출퇴근 탭 미출근만 (새로 추가)
+import { kstAt } from '@/lib/time' // ✏️ 정기 개선 2027-01-02 12:35 (새로 추가)
+import { jobDay } from '@/lib/pay' // ✏️ 정기 개선 2027-01-02 12:35: 그날 시작 시각 (새로 추가)
 
 export const metadata: Metadata = { title: '문의' }
 
@@ -174,6 +177,22 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   // ✏️ 정기 개선 2026-12-12 11:35: 문의한 사람 중 오늘 이 회사 근무자 → 대화 머리와 같은 '오늘 근무' 한 줄 (미출근·출근 전·근무 중·퇴근)
   //   근무일을 고른 사람은 그 날만 · '늦어요'를 보냈으면 도착 시각도 (이 회사로 온 글만 · rows가 이미 이 회사 것)
   const crew = await crewP
+  // ✏️ 정기 개선 2027-01-02 12:35 — 새로 추가: 오늘 방 카드 '미출근 n' (공고별)
+  //   이 회사 오늘 근무 (todayCrew: company_id 확인 · 확정자만) 중 그날 시작 시각이 지났는데 오늘 출퇴근 기록이 없는 사람 — 관리자 홈 '미출근'과 같은 기준
+  //   (근무일을 고른 사람은 그 날만)
+  const absentByJob = new Map<string, number>()
+  {
+    const nowMs = Date.now()
+    for (const c of crew.values()) {
+      for (const a of c.apps) {
+        const j = a.job
+        if (!j || (a.available_dates && !a.available_dates.includes(today))) continue
+        if (kstAt(today, jobDay(j, today).start_time).getTime() > nowMs) continue
+        if (c.atts.some((x) => x.job_id === j.id)) continue
+        absentByJob.set(j.id, (absentByJob.get(j.id) ?? 0) + 1)
+      }
+    }
+  }
   const todayOf = new Map<string, WorkLine>()
   for (const t of all) {
     const uid = t.last.thread_user_id
@@ -374,18 +393,35 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
         // 검색 중에는 찾은 방만, 접지 않고 모두 보여 줌
         // 평소: 내가 참여한 진행 중 방은 위 · 참여 안 한 진행 중 방은 '참여 안 한 단체방'으로 · 끝난 방은 '종료된 행사'로 접어 둠
         const shown = roomHits
-        const live = term ? shown : shown.filter((r) => !roomEnded(r) && r.joined)
+        // ✏️ 정기 개선 2027-01-02 12:35: 오늘 행사 방 (행사 기간에 오늘이 들어가고 안 끝난 방) — 진행 중 방 맨 위로 + 카드에 '오늘' 표시
+        //   나머지 순서는 그대로 (시작일 순 · 같은 '오늘' 끼리도 원래 순서) — 여러 방이 있어도 행사 날 찾느라 내리지 않게
+        //   예전: const live = term ? shown : shown.filter((r) => !roomEnded(r) && r.joined)
+        const todayRoom = (r: (typeof rooms)[number]) => !roomEnded(r) && r.start_date <= today && r.end_date >= today
+        const live = (term ? shown : shown.filter((r) => !roomEnded(r) && r.joined)).slice().sort((a, b) => Number(todayRoom(b)) - Number(todayRoom(a)))
         const others = term ? [] : shown.filter((r) => !roomEnded(r) && !r.joined)
         const past = term ? [] : shown.filter((r) => roomEnded(r))
         const pastUnread = past.reduce((n, r) => n + r.unread, 0)
+        // ✏️ 정기 개선 2027-01-02 12:35: 오늘 행사 방은 카드 왼쪽 초록 띠 + 아이콘 칸 초록 + 이름 옆 '● 오늘' (0.25초 톡 · 움직임 줄이기면 그냥 보임)
+        // 근무자 문의 목록의 '오늘' 방과 같은 모양 · 아이콘은 그대로 선 아이콘 하나
+        // 예전: <Link … className="card-link flex items-center gap-3 p-3.5" data-room-row …>
+        // <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-50 text-lg text-brand-600" data-room-icon>
+        // <span className="flex items-baseline justify-between gap-2"><span className="truncate font-bold">{r.title}</span> …
         const card = (r: (typeof rooms)[number]) => (
-          <Link key={r.id} href={`/admin/chat/room/${r.id}`} className="card-link flex items-center gap-3 p-3.5" data-room-row data-joined={r.joined ? '1' : '0'}>
-            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-50 text-lg text-brand-600" data-room-icon>
+          <Link key={r.id} href={`/admin/chat/room/${r.id}`} className={`card-link flex items-center gap-3 p-3.5 ${todayRoom(r) ? 'shadow-[inset_3px_0_0_var(--color-emerald-500)]' : ''}`} data-room-row data-joined={r.joined ? '1' : '0'}>
+            <span aria-hidden className={`grid size-10 shrink-0 place-items-center rounded-full text-lg transition-colors duration-200 ${todayRoom(r) ? 'bg-emerald-50 text-emerald-600' : 'bg-brand-50 text-brand-600'}`} data-room-icon>
               <Icon name="users" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-2">
-                <span className="truncate font-bold">{r.title}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-bold">{r.title}</span>
+                  {todayRoom(r) && (
+                    <span className="flex shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 text-xs font-semibold text-emerald-600 motion-reduce:animate-none" data-room-today title="오늘 행사 날이에요">
+                      <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />
+                      오늘
+                    </span>
+                  )}
+                </span>
                 {r.last && <span className="shrink-0 text-xs text-mute">{kstDate(r.last.created_at) === today ? kstTime(r.last.created_at) : fmtDate(kstDate(r.last.created_at))}</span>}
               </span>
               {/* ✏️ 정기 개선 2027-01-02 11:35: 진행 중인 방에 고정 공지가 있으면 오른쪽에 '📌 읽음 n/m' (다 읽으면 초록 '📌 다 읽음') — 방에 안 들어가도 공지 확인 상황이 보이게
@@ -398,11 +434,30 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                     {fmtDateRange(r.start_date, r.end_date)} · 확정 {r.members}명{!r.joined && ' · 참여 안 함'}
                   </>
                 )
-                if (!pr) return <span className="block truncate text-xs text-sub">{line}</span>
+                // ✏️ 정기 개선 2027-01-02 12:35: 오늘 방이고 시작했는데 안 온 사람이 있으면 줄 끝에 '미출근 n' (누르면 그 행사 출퇴근 탭에서 미출근만 · 카드 링크는 그대로)
+                //   관리자 홈 오늘 카드 숫자와 같은 주소·같은 기준 · 튀어나오는 0.25s (움직임 줄이기면 없음) · 예전: 이 칩 없음
+                const ab = todayRoom(r) ? (absentByJob.get(r.id) ?? 0) : 0
+                const absentChip = ab > 0 && (
+                  <span className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] text-[11px] font-semibold whitespace-nowrap text-rose-600 motion-reduce:animate-none" data-room-absent={ab}>
+                    <HomeCountGo st="absent" n={ab} href={`/admin/jobs/${r.id}?tab=att&date=${today}&st=absent#att-stats`}>
+                      미출근 {ab}명
+                    </HomeCountGo>
+                  </span>
+                )
+                // 예전: if (!pr) return <span className="block truncate text-xs text-sub">{line}</span>
+                if (!pr && !absentChip) return <span className="block truncate text-xs text-sub">{line}</span>
+                if (!pr)
+                  return (
+                    <span className="flex items-center gap-1.5 text-xs text-sub">
+                      <span className="min-w-0 truncate">{line}</span>
+                      {absentChip}
+                    </span>
+                  )
                 const all = pr.seen >= pr.total
                 return (
                   <span className="flex items-center gap-1.5 text-xs text-sub">
                     <span className="min-w-0 truncate">{line}</span>
+                    {absentChip}
                     <span
                       className={`shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full px-1.5 py-px text-[11px] font-semibold whitespace-nowrap motion-reduce:animate-none ${all ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}
                       data-room-pin-reads={all ? 'all' : `${pr.seen}/${pr.total}`}
