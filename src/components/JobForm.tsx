@@ -27,6 +27,7 @@ import SameDayJobs, { type DayJob } from './SameDayJobs' // ✏️ 정기 개선
 import { ChangePill, ChangePreview, changesOf, sendState } from './JobChangePreview' // ✏️ 정기 개선 2026-12-10 15:35: 공고 수정 — 바뀐 내용·알림 받을 사람 미리 보기 (새 부품)
 import HolidayInRange from './HolidayInRange' // ✏️ 정기 개선 2026-12-31 12:35: 고른 날짜 안 공휴일 한 줄 (새 부품)
 import DayTimesField from './DayTimesField' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 날짜마다 다른 시간 (새 부품)
+import RequiredJump from './RequiredJump' // ✏️ 정기 개선 2027-01-02 20:35: 접힌 칸 안 빈 필수 칸·잘못된 칸 → 펼치고 그 칸으로 (새 부품)
 
 // ✏️ 정기 개선 2026-12-09 14:35: gaps — 서식에 빠진 꼭 넣을 칸 이름 (근로·용역계약서만 · 서버가 계산) · 예전: gaps 없음
 type Tpl = { id: string; title: string; kind: string; is_default: boolean; gaps?: string[] }
@@ -1861,6 +1862,8 @@ export default function JobForm({
         <FormMessage state={state} />
         {/* ✏️ 정기 개선 2026-12-30 21:35: 2027년 최저임금으로 저장이 막혔으면 오류 바로 아래 '…으로 맞추기 · 급여 칸 보기 ›' (새로 추가 · 오류 글·버튼은 그대로) */}
         <SaveFix27 state={state} low={low27} onFix={(name, to) => put({ [name]: String(to) })} />
+        {/* ✏️ 정기 개선 2027-01-02 20:35 (새로 추가): 빈 필수 칸이 접힌 칸 안에 있으면 '공고 등록'을 눌러도 아무 안내가 없던 문제 → 그 칸을 펼쳐 데려가고 '빈 필수 칸 n개 · 공고 제목 ›' 한 줄 (위 onInvalidCapture·검사 규칙은 그대로) */}
+        <RequiredJump formRef={formRef} />
         <SubmitButton className="btn-primary mt-2 w-full py-3.5 text-base shadow-lg" pendingText="저장 중…" track={job ? '공고 저장' : '공고 등록'}>
           {job ? (
             '공고 저장'
