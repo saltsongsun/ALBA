@@ -14,8 +14,12 @@ import OtherCompanyJob from '@/components/OtherCompanyJob'
 import { adminJoined, markRoomRead, pinnedReads, roomMembers, roomMessages, roomOpen, roomPinned, roomReads } from '@/lib/room'
 import { ConfirmSubmit, SubmitButton } from '@/components/ui'
 import { requireAdmin } from '@/lib/session'
-import { fmtDate, fmtDateRange, hhmm, kstAt } from '@/lib/time'
+import { fmtDate, fmtDateRange, hhmm, kstAt, kstDate } from '@/lib/time' // ✏️ 정기 개선 2027-01-02 09:35: kstDate 추가 · 예전: fmtDate, fmtDateRange, hhmm, kstAt
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
+// ✏️ 정기 개선 2027-01-02 09:35 — 새로 추가: '📋 공고 내용으로 공지 쓰기' (공고에 적힌 시간·집결·복장·준비물·현장 담당)
+import RoomFactsFill from '@/components/RoomFactsFill'
+import { scheduleText } from '@/lib/docs'
+import { phoneFmt } from '@/lib/format'
 
 export const metadata: Metadata = { title: '단체방' }
 
@@ -46,6 +50,31 @@ export default async function AdminRoomPage(props: PageProps<'/admin/chat/room/[
           '궁금한 점은 여기에 남겨 주세요.',
         ]
       : []
+  // ✏️ 정기 개선 2027-01-02 09:35 — 새로 추가: '📋 공고 내용으로 공지 쓰기' — 이 회사 공고(companyJob로 확인한 job)에 적힌 것만 · 빈 칸은 빼고
+  //   공고 탭 공지(Announce '📋 공고 내용 넣기')와 같은 줄 모양 · 시간 말고 적힌 게 하나도 없으면 버튼 없음 · 하루짜리 공고는 첫 줄에 '오늘/내일 M/D'
+  const factItems = (
+    [
+      ['시간', scheduleText(job)],
+      ['집결', job.meeting_point?.trim()],
+      ['복장', job.dress_code?.trim()],
+      ['준비물', job.supplies?.trim()],
+      // 이름이 '담당'·'현장 담당'뿐이면 '· 현장 담당 담당 010…'처럼 겹치지 않게 빼요 (근무자 공고 화면 mgrName과 같은 규칙 · '김담당'은 그대로)
+      ['현장 담당', [(job.manager_name ?? '').trim().replace(/^(현장\s*)?담당(자)?(\s+|$)/, '').trim(), phoneFmt(job.manager_phone)].filter(Boolean).join(' ')],
+    ] as [string, string | null | undefined][]
+  ).filter((f): f is [string, string] => !!f[1])
+  const canFill = open && factItems.some(([k]) => k !== '시간')
+  const factLines = factItems.map(([k, v]) => `· ${k} ${v}`).join('\n')
+  const todayKst = kstDate()
+  const factDay =
+    job.start_date !== job.end_date
+      ? ''
+      : job.start_date === todayKst
+        ? `오늘 ${fmtDate(job.start_date)} `
+        : job.start_date === kstDate(new Date(Date.now() + 86_400_000))
+          ? `내일 ${fmtDate(job.start_date)} `
+          : `${fmtDate(job.start_date)} `
+  const factText = `${factDay}근무 안내예요.\n${factLines}`
+  const factNames = factItems.map(([k]) => k).join('·')
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -95,10 +124,14 @@ export default async function AdminRoomPage(props: PageProps<'/admin/chat/room/[
         </div>
       )}
       <RoomMembersInfo workers={members.workers} admins={members.admins} worker={false} />
-      {pinned && <RoomPinned msg={pinned} jobId={job.id} canUnpin reads={reads} />}
+      {/* ✏️ 정기 개선 2027-01-02 09:35: 고정 공지가 없고 대화가 있으면 그 자리에 '📌 고정된 공지가 없어요 · 📋 공고 내용 넣기' (예전: 고정 공지 줄만) */}
+      {pinned ? <RoomPinned msg={pinned} jobId={job.id} canUnpin reads={reads} /> : canFill && messages.length > 0 && <RoomFactsFill variant="slot" text={factText} lines={factLines} items={factNames} />}
+      {/* 예전: {pinned && <RoomPinned msg={pinned} jobId={job.id} canUnpin reads={reads} />} */}
       {messages.length === 0 ? (
         <Empty icon="📢" title="아직 대화가 없어요">
           집합 장소·복장 같은 안내를 올리고 &lsquo;공지로 고정&rsquo;해 보세요
+          {/* ✏️ 정기 개선 2027-01-02 09:35 — 새로 추가: 빈 안내 카드 안 '📋 공고 내용으로 공지 쓰기' 버튼 (안내 글은 그대로) */}
+          {canFill && <RoomFactsFill variant="empty" text={factText} lines={factLines} items={factNames} />}
         </Empty>
       ) : (
         <RoomMessages messages={messages} viewerId={admin.id} jobId={job.id} moderator members={members} reads={readMap} />
@@ -111,9 +144,17 @@ export default async function AdminRoomPage(props: PageProps<'/admin/chat/room/[
             quickReplies={firstNotes}
             mentions={[...members.workers, ...members.admins.filter((p) => p.id !== admin.id).map((p) => ({ ...p, admin: true }))]}
             extra={
-              <label className="flex items-center gap-2 px-2 text-sm text-sub">
+              // ✏️ 정기 개선 2027-01-02 09:35: 켜지면 연한 파랑 알약 + 📌 톡 (0.2초 색 · 움직임 줄이기면 색만) — 글·체크 칸은 그대로
+              //   예전: <label className="flex items-center gap-2 px-2 text-sm text-sub"> … 📌 공지로 고정 (방 맨 위에 보여요)
+              <label
+                className="flex w-fit items-center gap-2 rounded-full px-2 py-1 text-sm text-sub transition-colors duration-200 has-[:checked]:bg-brand-50 has-[:checked]:font-semibold has-[:checked]:text-brand-700 [&:has(:checked)>[data-pin-mark]]:animate-pop"
+                data-room-pin
+              >
                 <input type="checkbox" name="pin" className="size-4 accent-brand-600" />
-                📌 공지로 고정 (방 맨 위에 보여요)
+                <span data-pin-mark className="inline-block">
+                  📌
+                </span>{' '}
+                공지로 고정 (방 맨 위에 보여요)
               </label>
             }
           />
