@@ -81,6 +81,7 @@ import { liveElseOf } from '@/lib/liveElse' // ✏️ 정기 개선 2026-12-24 0
 import { allByIds } from '@/lib/db' // ✏️ 정기 개선 2026-12-30 00:35: 확정 대기 카드 '내 다른 회사에서 일한 날' 조회 (새로 추가)
 import SibWorkBadge, { type SibWork } from '@/components/SibWorkBadge' // ✏️ 정기 개선 2026-12-30 00:35: 지원자 탭과 같은 배지 (새로 추가)
 import { sibAdminsToInvite } from '@/lib/sib-admins' // ✏️ 정기 개선 2026-12-31 08:35: 시작하기 '내 다른 회사 관리자 n명 · 문자로 초대' (새로 추가)
+import HomeCountGo from '@/components/HomeCountGo' // ✏️ 정기 개선 2027-01-02 08:35: 오늘 카드 '근무 중 · 미출근' 숫자 → 그 상태만 보기 (새로 추가)
 
 /** 관리자로 승인된 뒤 며칠 동안 '새로 합류' 안내를 보일지 — 정기 개선 2026-11-22 20:35 */
 const JOINED_DAYS = 3
@@ -2832,10 +2833,22 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
                     </span>
                   ) : (
                   <span className="font-bold text-emerald-600">
-                    근무 중 <LiveNumber value={workingBy[j.id] ?? 0} />명
+                    {/* ✏️ 정기 개선 2027-01-02 08:35: 숫자 칸을 누르면 카드 대신 출퇴근 탭에서 그 상태인 사람만 (?st=working / ?st=absent · 공고 위 숫자와 같은 주소)
+                        1명 이상일 때만 점선 밑줄 + 눌림 0.15초 / 0명은 흐리게 (글자는 그대로). 예전:
+                        근무 중 <LiveNumber value={workingBy[j.id] ?? 0} />명
+                        {started(j) && (absentBy[j.id] ?? 0) > 0 && (
+                          <span className="ml-2 text-rose-600">
+                            미출근 <LiveNumber value={absentBy[j.id]} />명
+                          </span>
+                        )} */}
+                    <HomeCountGo st="working" n={workingBy[j.id] ?? 0} href={`/admin/jobs/${j.id}?tab=att&date=${today}&st=working#att-stats`}>
+                      근무 중 <LiveNumber value={workingBy[j.id] ?? 0} />명
+                    </HomeCountGo>
                     {started(j) && (absentBy[j.id] ?? 0) > 0 && (
                       <span className="ml-2 text-rose-600">
-                        미출근 <LiveNumber value={absentBy[j.id]} />명
+                        <HomeCountGo st="absent" n={absentBy[j.id]} href={`/admin/jobs/${j.id}?tab=att&date=${today}&st=absent#att-stats`}>
+                          미출근 <LiveNumber value={absentBy[j.id]} />명
+                        </HomeCountGo>
                       </span>
                     )}
                   </span>
