@@ -23,6 +23,7 @@ import { ackPaid } from '@/app/actions/worker' // ✏️ 정기 개선 2026-12-2
 import { SubmitButton } from '@/components/ui' // ✏️ 정기 개선 2026-12-28 05:35 (새로 추가)
 import { requireUser } from '@/lib/session'
 import { roomEnded, workerRooms, type RoomJob, type RoomLast } from '@/lib/room'
+import { pinnedUnseenFor } from '@/lib/room' // ✏️ 정기 개선 2027-01-02 11:35: 대화 목록 단체방 줄 '📌 공지' — 안 본 고정 공지 (새로 추가)
 import { isDate, isUuid } from '@/lib/validate'
 import { plainBody } from '@/lib/stickers'
 import { dateList, fmtDate, hhmm, kstDate, kstTime } from '@/lib/time' // ✏️ 정기 개선 2026-12-27 04:35: dateList·hhmm 추가 (예전: fmtDate, kstDate, kstTime)
@@ -669,11 +670,18 @@ async function ChatList({
   //   공고 수는 화면 처음에 출발한 것을 받음 (차례로 기다리지 않게 · 속도 개선 2026-11-22)
   const coIds = companies.filter((c) => !c.support).map((c) => c.id)
   // ✏️ 정기 개선 2026-12-28 06:35: paidBy 추가 (예전: const [nameRows, open] = await Promise.all([ 이름, 모집 공고 ]) · 두 줄은 그대로)
-  const [nameRows, open, paidBy] = await Promise.all([
+  // ✏️ 정기 개선 2027-01-02 11:35: roomPins 추가 (예전: const [nameRows, open, paidBy] = await Promise.all([ … ]) · 세 줄은 그대로)
+  const [nameRows, open, paidBy, roomPins] = await Promise.all([
     others.length ? db().from('users').select('id, name').in('id', others).then((r) => (r.data ?? []) as { id: string; name: string }[]) : Promise.resolve([] as { id: string; name: string }[]),
     coIds.length && !pro ? openRows.then((r) => r.filter((j) => coIds.includes(j.company_id))) : Promise.resolve([] as { company_id: string }[]),
     // 회사별 '받았어요'를 물어볼 공고 수 (대화방 카드와 같은 기준 · 내 대화·내 기록만 · 전문가·외주 업체는 없음)
     coIds.length && !pro ? paidAskByCompany(userId).catch(() => new Map<string, number>()) : Promise.resolve(new Map<string, number>()),
+    // ✏️ 정기 개선 2027-01-02 11:35 (새로 추가): 진행 중 단체방마다 내가 아직 안 본 고정 공지 (내 확정 방만 · 그 방 회사 = 공고 회사 · 내가 쓴 공지는 뺌 · 못 읽으면 없음)
+    //   끝난 방('종료된 행사')은 묻지 않음 — 지난 공지까지 눈에 띄면 지금 볼 공지가 묻힘
+    pinnedUnseenFor(
+      userId,
+      rooms.filter((r) => !roomEnded(r)).map((r) => ({ id: r.id, company_id: r.company_id })),
+    ).catch(() => new Map<string, { body: string; pinned_at: string }>()),
   ])
   const names = new Map(nameRows.map((u) => [u.id, u.name]))
   const openBy = new Map<string, number>()
@@ -686,7 +694,8 @@ async function ChatList({
   // ✏️ 정기 개선 2026-12-11 03:35: today — 오늘 이 회사·단체방에서 일함 ('live' 지금 근무 중 · 'work' 오늘 근무 날) → 목록 맨 위
   //   (예전 Row 끝: … work?: string)
   // ✏️ 정기 개선 2026-12-28 06:35: paid 추가 — 그 회사에서 '받았어요'를 물어볼 공고 수 (예전 Row 끝: … today?: 'live' | 'work' })
-  type Row = { key: string; href: string; kind: 'room' | 'company'; title: string; icon: 'room' | 'company' | 'support'; who: string; body: string | null; at: string | null; unread: number; ended?: boolean; co?: string; open?: number; work?: string /* ✏️ 정기 개선 2026-12-06 17:35 */; today?: 'live' | 'work'; paid?: number }
+  // ✏️ 정기 개선 2027-01-02 11:35: pin 추가 — 단체방에 아직 안 본 고정 공지의 첫 줄 (예전 Row 끝: … paid?: number })
+  type Row = { key: string; href: string; kind: 'room' | 'company'; title: string; icon: 'room' | 'company' | 'support'; who: string; body: string | null; at: string | null; unread: number; ended?: boolean; co?: string; open?: number; work?: string /* ✏️ 정기 개선 2026-12-06 17:35 */; today?: 'live' | 'work'; paid?: number; pin?: string }
   const todayKst = kstDate() // ✏️ 정기 개선 2026-12-11 03:35
   const pinRank = (r: Row) => (r.today === 'live' ? 0 : r.today === 'work' ? 1 : 2) // ✏️ 정기 개선 2026-12-11 03:35
   // 여러 회사 일을 하면 단체방 줄에 어느 회사 방인지 (공고 이름만으로는 헷갈리지 않게 · 한 회사면 그대로)
@@ -696,9 +705,13 @@ async function ChatList({
   const all: Row[] = [
     ...rooms.map((r): Row => {
       const m = lastRoom.get(r.id)
+      // ✏️ 정기 개선 2027-01-02 11:35 (새로 추가): 안 본 고정 공지의 첫 줄 (이모티콘이면 '[이모티콘] 이름') — 있으면 줄을 눌렀을 때 방 위 공지가 한 번 반짝 (?pin=1)
+      const pinBody = roomPins.get(r.id)?.body
+      const pin = pinBody ? (plainBody(pinBody).split('\n').map((x) => x.trim()).find(Boolean) ?? '').replace(/\s+/g, ' ') : ''
       return {
         key: `r-${r.id}`,
-        href: `/me/chat/room/${r.id}`,
+        // ✏️ 정기 개선 2027-01-02 11:35: 안 본 공지가 있으면 ?pin=1 (예전: href: `/me/chat/room/${r.id}`,)
+        href: `/me/chat/room/${r.id}${pin ? '?pin=1' : ''}`,
         kind: 'room',
         title: r.title,
         icon: 'room',
@@ -710,6 +723,7 @@ async function ChatList({
         co: multiCo ? coName.get(r.company_id) : undefined,
         // ✏️ 정기 개선 2026-12-11 03:35: 오늘 내 근무 날인 방 (끝난 방은 아래 '종료된 행사'로 가므로 빼고)
         today: todayJobs?.has(r.id) && !roomEnded(r) ? (liveJobs?.has(r.id) ? 'live' : 'work') : undefined,
+        pin: pin || undefined, // ✏️ 정기 개선 2027-01-02 11:35 (새로 추가)
       }
     }),
     ...companies.map((c): Row => {
@@ -860,6 +874,21 @@ async function ChatList({
                   </span>
                 </>
               )}
+              {/* ✏️ 정기 개선 2027-01-02 11:35 (새로 추가): 안 본 단체방 고정 공지 — '📌 공지' 짧은 딱지 + 마지막 말 대신 공지 첫 줄 (방을 열면 읽음 → 다음부터 예전 미리보기)
+                  · 딱지는 0.25초 톡 (움직임 줄이기면 그냥 보임) · 공지 글은 긴 글이면 … 로 줄어듦 */}
+              {r.pin && (
+                <>
+                  <span
+                    className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] font-semibold whitespace-nowrap text-amber-700 motion-reduce:animate-none"
+                    data-chat-room-pin
+                  >
+                    📌 공지
+                  </span>
+                  <span aria-hidden className="shrink-0 px-1 text-mute">
+                    ·
+                  </span>
+                </>
+              )}
               {/* 어느 회사 단체방인지 (여러 회사일 때만 · 긴 이름은 줄임) */}
               {r.co && (
                 <>
@@ -871,6 +900,12 @@ async function ChatList({
                   </span>
                 </>
               )}
+              {/* ✏️ 정기 개선 2027-01-02 11:35: 안 본 공지가 있으면 공지 첫 줄 · 없으면 아래 예전 미리보기 그대로 (예전: 바로 <span className="min-w-0 flex-1 truncate">…) */}
+              {r.pin ? (
+                <span className="min-w-0 flex-1 truncate text-ink" data-chat-room-pin-body>
+                  {r.pin}
+                </span>
+              ) : (
               <span className="min-w-0 flex-1 truncate">
                 {r.body ? (
                   <>
@@ -881,6 +916,7 @@ async function ChatList({
                   <span className="text-mute">{r.kind === 'room' ? '아직 대화가 없어요. 먼저 인사해 보세요' : '궁금한 점을 남겨 보세요'}</span>
                 )}
               </span>
+              )}
             </span>
             {r.unread > 0 && (
               <span data-unread className="grid h-5 min-w-5 shrink-0 animate-pop place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white tabular-nums">

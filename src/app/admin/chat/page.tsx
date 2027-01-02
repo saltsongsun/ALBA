@@ -9,7 +9,7 @@ import { phoneFmt } from '@/lib/format'
 import { requireAdmin } from '@/lib/session'
 import { isDeleted } from '@/lib/deleted'
 import { plainBody } from '@/lib/stickers'
-import { adminRooms, roomEnded } from '@/lib/room'
+import { adminRooms, roomEnded, pinnedReadCounts } from '@/lib/room' // ✏️ 정기 개선 2027-01-02 11:35: pinnedReadCounts 추가 (예전: import { adminRooms, roomEnded } from '@/lib/room')
 import { fmtDateRange } from '@/lib/time'
 import { fmtDate, kstDate, kstTime } from '@/lib/time'
 import Flash from '@/components/Flash'
@@ -92,14 +92,16 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
   // ✏️ 정기 개선 2026-12-28 11:35: 찾는 말이 있으면 내 다른 회사 문의 대화에서도 이름·번호로 찾기 — 아래 읽기와 함께 출발 (못 읽으면 칸 없음)
   const otherCoP = typeof sp.q === 'string' && sp.q.trim() ? otherCoThreads(admin, sp.q.trim().slice(0, 50)).catch(() => null) : Promise.resolve(null)
   // 단체방 목록 · 1:1 문의 · 지금 근무 중인 사람을 한 번에 출발 (예전에는 단체방을 다 읽은 뒤에야 문의를 읽기 시작했음)
-  const [{ rooms, senderName }, rows, workingIds, otherCos] = await Promise.all([
+  const [{ rooms, senderName, pinReads }, rows, workingIds, otherCos] = await Promise.all([ // ✏️ 정기 개선 2027-01-02 11:35: pinReads 추가 (예전: const [{ rooms, senderName }, rows, workingIds, otherCos] = …)
     adminRooms(admin.companyId, admin.id).then(async (rooms) => {
+      // ✏️ 정기 개선 2027-01-02 11:35: 진행 중인 방의 고정 공지 읽음 수 (이 회사 방만 · 못 읽으면 빈 값 → 칩 없음) — 아래 이름 읽기와 함께 출발
+      const pinReadsP = pinnedReadCounts(admin.companyId, rooms.filter((r) => !roomEnded(r)).map((r) => r.id)).catch(() => new Map<string, { seen: number; total: number }>())
       // 단체방 마지막 말을 쓴 사람 이름 (나는 '나')
       const lastSenders = [...new Set(rooms.map((r) => r.last?.sender_id).filter((id): id is string => !!id && id !== admin.id))]
       const senderName = new Map(
         lastSenders.length ? (((await db().from('users').select('id, name').in('id', lastSenders)).data ?? []) as { id: string; name: string }[]).map((u) => [u.id, u.name]) : [],
       )
-      return { rooms, senderName }
+      return { rooms, senderName, pinReads: await pinReadsP } // ✏️ 정기 개선 2027-01-02 11:35: pinReads 추가 (예전: return { rooms, senderName })
     }),
     // 최근 메시지에서 근무자별 대화방을 모음: 근무자가 쓴 글과 우리가 보낸 글을 따로 받아 옴
     // (한꺼번에 보낸 확정·공지 같은 안내가 수백 개여도 근무자 문의가 최근 1000개 밖으로 밀려나지 않게)
@@ -386,9 +388,31 @@ export default async function AdminChatList(props: PageProps<'/admin/chat'>) {
                 <span className="truncate font-bold">{r.title}</span>
                 {r.last && <span className="shrink-0 text-xs text-mute">{kstDate(r.last.created_at) === today ? kstTime(r.last.created_at) : fmtDate(kstDate(r.last.created_at))}</span>}
               </span>
-              <span className="block truncate text-xs text-sub">
-                {fmtDateRange(r.start_date, r.end_date)} · 확정 {r.members}명{!r.joined && ' · 참여 안 함'}
-              </span>
+              {/* ✏️ 정기 개선 2027-01-02 11:35: 진행 중인 방에 고정 공지가 있으면 오른쪽에 '📌 읽음 n/m' (다 읽으면 초록 '📌 다 읽음') — 방에 안 들어가도 공지 확인 상황이 보이게
+                  날짜·확정 줄 글자는 그대로 (줄이 좁으면 날짜 쪽이 말줄임) · 칩은 튀어나오는 0.25s (움직임 줄이기면 없음)
+                  예전: <span className="block truncate text-xs text-sub">{fmtDateRange(r.start_date, r.end_date)} · 확정 {r.members}명{!r.joined && ' · 참여 안 함'}</span> */}
+              {(() => {
+                const pr = roomEnded(r) ? undefined : pinReads.get(r.id)
+                const line = (
+                  <>
+                    {fmtDateRange(r.start_date, r.end_date)} · 확정 {r.members}명{!r.joined && ' · 참여 안 함'}
+                  </>
+                )
+                if (!pr) return <span className="block truncate text-xs text-sub">{line}</span>
+                const all = pr.seen >= pr.total
+                return (
+                  <span className="flex items-center gap-1.5 text-xs text-sub">
+                    <span className="min-w-0 truncate">{line}</span>
+                    <span
+                      className={`shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] rounded-full px-1.5 py-px text-[11px] font-semibold whitespace-nowrap motion-reduce:animate-none ${all ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}
+                      data-room-pin-reads={all ? 'all' : `${pr.seen}/${pr.total}`}
+                      title={all ? `고정 공지를 확정된 ${pr.total}명 모두 읽었어요` : `고정 공지를 확정된 ${pr.total}명 중 ${pr.seen}명이 읽었어요`}
+                    >
+                      {all ? '📌 다 읽음' : `📌 읽음 ${pr.seen}/${pr.total}`}
+                    </span>
+                  </span>
+                )
+              })()}
               {/* 마지막 말 미리보기: 방에 들어가지 않고도 무슨 얘기가 오갔는지 */}
               {r.last && (
                 <span className={`mt-0.5 block truncate text-[13px] ${r.unread ? 'font-semibold text-ink' : 'text-sub'}`} data-room-last>

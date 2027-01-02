@@ -326,3 +326,47 @@ export async function pinnedUnseenFor(
   }
   return out
 }
+
+/**
+ * ✏️ 정기 개선 2027-01-02 11:35 — 새로 추가: 관리자 문의함 단체방 목록 '📌 읽음 n/m' (관리자 현장 운영)
+ *   이 회사 공고만 (jobIds는 adminRooms(companyId)에서 온 것 · 고정 메시지도 company_id = 이 회사만 봄) · 공고마다 가장 최근 고정 하나
+ *   읽음 = 확정된 근무자가 그 방을 마지막으로 읽은 때 ≥ 고정된 때 (방 안 '읽음 n/m명'(pinnedReads)과 같은 기준) · 숫자만 돌려줌 (이름은 방 안에서)
+ *   읽기에 실패하면 빈 값 (목록은 예전 그대로)
+ */
+export async function pinnedReadCounts(companyId: string, jobIds: string[]): Promise<Map<string, { seen: number; total: number }>> {
+  const out = new Map<string, { seen: number; total: number }>()
+  const ids = [...new Set(jobIds.filter((id) => isUuid(id)))].slice(0, ROOM_CHUNK)
+  if (!ids.length || !isUuid(companyId)) return out
+  const [pins, apps, reads] = await Promise.all([
+    db().from('job_chat').select('job_id, company_id, pinned_at').in('job_id', ids).eq('company_id', companyId).not('pinned_at', 'is', null).order('pinned_at', { ascending: false }).limit(200),
+    db().from('applications').select('job_id, user_id').in('job_id', ids).eq('status', 'approved').limit(5000),
+    db().from('job_chat_reads').select('job_id, user_id, read_at').in('job_id', ids).limit(5000),
+  ])
+  if (pins.error || apps.error || reads.error) return out
+  const pinAt = new Map<string, string>()
+  for (const r of (pins.data ?? []) as { job_id: string; company_id: string | null; pinned_at: string | null }[]) {
+    if (!r.pinned_at || r.company_id !== companyId || pinAt.has(r.job_id)) continue
+    pinAt.set(r.job_id, r.pinned_at)
+  }
+  if (!pinAt.size) return out
+  const readAt = new Map<string, string>()
+  for (const r of (reads.data ?? []) as { job_id: string; user_id: string; read_at: string | null }[]) if (r.read_at) readAt.set(`${r.job_id}:${r.user_id}`, r.read_at)
+  const people = new Map<string, Set<string>>()
+  for (const a of (apps.data ?? []) as { job_id: string; user_id: string }[]) {
+    if (!pinAt.has(a.job_id)) continue
+    const set = people.get(a.job_id) ?? new Set<string>()
+    set.add(a.user_id)
+    people.set(a.job_id, set)
+  }
+  // 방 안 숫자(roomMembers)와 같게 — 사용자 행이 있는 근무자만 셈
+  const allIds = [...new Set([...people.values()].flatMap((x) => [...x]))]
+  const { data: users, error: uErr } = allIds.length ? await db().from('users').select('id').in('id', allIds) : { data: [], error: null }
+  if (uErr) return out
+  const has = new Set(((users ?? []) as { id: string }[]).map((u) => u.id))
+  for (const [jobId, at] of pinAt) {
+    const ws = [...(people.get(jobId) ?? [])].filter((u) => has.has(u))
+    if (!ws.length) continue
+    out.set(jobId, { seen: ws.filter((u) => (readAt.get(`${jobId}:${u}`) ?? '') >= at).length, total: ws.length })
+  }
+  return out
+}
