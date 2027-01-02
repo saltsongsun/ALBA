@@ -59,8 +59,13 @@ import { dayTimesList, spanShort, spanText } from '@/lib/dayTimes' // ✏️ 정
 // ✏️ 사용자 요청 2026-12-12: blocked(같은 시간 이 회사 다른 공고에 확정됨)이면 확정 버튼 대신 누를 수 없는 '겹쳐서 확정 못 해요' · 예전: blocked 없음
 // ✏️ 정기 개선 2026-12-30 03:35: sib(내가 함께 맡은 다른 회사에서 같은 시간에 확정된 사람)이면 확정을 한 번 더 눌러야 확정 — 막지는 않음(서버 규칙 그대로) · 예전: sib 없음
 //   예전: function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean }) {
-function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false, sib = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean; sib?: boolean }) {
+// ✏️ 정기 개선 2027-01-02 19:35: ended(마지막 날 근무까지 끝난 행사의 대기 지원자)이면 관리자 홈 '확정 대기' 카드와 같게 확정은 회색 · 미선발을 파랗게
+//   (버튼 자리는 그대로 · 확정은 예전처럼 '끝난 행사 · 확정?' 한 번 더) + 확정을 한 번 누르면 파란 미선발 버튼이 한 번 빛남 (globals.css data-ended-confirm)
+//   예전: function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false, sib = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean; sib?: boolean }) {
+function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어요 · 확정?', blocked = false, sib = false, ended = false }: { a: AppRow; wide?: boolean; full?: boolean; fullText?: string; blocked?: boolean; sib?: boolean; ended?: boolean }) {
   const btn = (primary: boolean) => `${primary ? 'btn-primary' : 'btn-gray'} ${wide ? 'w-full' : 'btn-sm'}`
+  // ✏️ 정기 개선 2027-01-02 19:35 (새로 추가): 대기(applied)일 때만 — 미선발·확정된 사람의 '대기로'·'대기로' 되돌리기는 그대로
+  const endedNow = ended && a.status === 'applied'
   // 휴대폰 카드: 확인 문구가 뜬 버튼이 넓어져서(짧게 늘어나는 움직임) 문구가 두 줄로 꺾이지 않게
   const form = wide ? 'flex-1 transition-[flex-grow] duration-200 has-[[data-confirm=armed]]:grow-[3]' : ''
   return (
@@ -78,10 +83,11 @@ function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어�
       {a.status !== 'approved' && a.status !== 'cancelled' && !blocked && (
         // ✏️ 정기 개선 2026-12-30 03:35: data-sib-confirm(한 번 누르면 카드의 '확정과 겹침' 줄이 진해짐 · globals.css) + sib이면 한 번 더 확인
         //   예전: <form … className={form}> {full ? (<ConfirmSubmit className={btn(true)} confirmText={fullText}>확정</ConfirmSubmit>) : …}
-        <form action={decideApplication.bind(null, a.id, 'approved')} className={form} data-sib-confirm={sib ? '' : undefined}>
+        // ✏️ 정기 개선 2027-01-02 19:35: data-ended-confirm 더함 + 끝난 행사면 확정 버튼 회색 (예전: data-sib-confirm만 · className={btn(true)})
+        <form action={decideApplication.bind(null, a.id, 'approved')} className={form} data-sib-confirm={sib ? '' : undefined} data-ended-confirm={endedNow ? '' : undefined}>
           {full || sib ? (
             <ConfirmSubmit
-              className={btn(true)}
+              className={btn(!endedNow)}
               // 짧게: 왜 묻는지는 같은 카드의 '⚠ ○○ 확정과 겹침' 줄이 진해지며 보여 줌 (360px에서 버튼 글자가 두 줄로 꺾이지 않게)
               confirmText={sib ? (full ? '다 참 · 겹쳐도 확정?' : '겹쳐도 확정?') : fullText}
             >
@@ -103,9 +109,10 @@ function Decide({ a, wide = false, full = false, fullText = '인원 다 찼어�
         </form>
       )}
       {a.status === 'applied' && (
-        <form action={decideApplication.bind(null, a.id, 'rejected')} className={form}>
+        // ✏️ 정기 개선 2027-01-02 19:35: data-ended-reject 더함 + 끝난 행사면 미선발 버튼 파랗게 (예전: className={form} · btn(false))
+        <form action={decideApplication.bind(null, a.id, 'rejected')} className={form} data-ended-reject={endedNow ? '' : undefined}>
           {/* 미선발로 정하면 근무자에게 결과 알림이 가므로 한 번 더 확인 */}
-          <ConfirmSubmit className={btn(false)} confirmText="미선발 알림 보낼까요?">
+          <ConfirmSubmit className={btn(endedNow)} confirmText="미선발 알림 보낼까요?">
             미선발
           </ConfirmSubmit>
         </form>
@@ -962,7 +969,7 @@ export default async function AppsTab({
             예전: <ContactButtons phone={a.user.phone} name={a.user.name} urgent={startedNow(a)} /> */}
         <ContactButtons phone={a.user.phone} name={a.user.name} urgent={startedNow(a)} smsBody={smsOf(a)} />
         {a.status === 'approved' && <PositionInput appId={a.id} value={a.position} listId={`pos-${job.id}`} />}
-        <Decide a={a} wide full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} sib={sibClash.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 · ✏️ 정기 개선 2026-12-30 03:35: sib 더함 (내 다른 회사 확정과 겹치면 한 번 더 · 예전: sib 없음) */}
+        <Decide a={a} wide full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} sib={sibClash.has(a.user_id)} ended={jobEnded} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 · ✏️ 정기 개선 2026-12-30 03:35: sib 더함 (내 다른 회사 확정과 겹치면 한 번 더 · 예전: sib 없음) · ✏️ 정기 개선 2027-01-02 19:35: ended 더함 (예전: 없음) */}
       </div>
     )
   }
@@ -1390,7 +1397,7 @@ export default async function AppsTab({
                           )}
                         </td>
                         <td className="whitespace-nowrap">
-                          <Decide a={a} full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} sib={sibClash.has(a.user_id)} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 · ✏️ 정기 개선 2026-12-30 03:35: sib 더함 (예전: sib 없음) */}
+                          <Decide a={a} full={fullOf(a).full} fullText={fullOf(a).text} blocked={blockOf.has(a.user_id)} sib={sibClash.has(a.user_id)} ended={jobEnded} /> {/* ✏️ 사용자 요청 2026-12-12: blocked 더함 · ✏️ 정기 개선 2026-12-30 03:35: sib 더함 (예전: sib 없음) · ✏️ 정기 개선 2027-01-02 19:35: ended 더함 (예전: 없음) */}
                         </td>
                       </tr>
                     )

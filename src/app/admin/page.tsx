@@ -1830,7 +1830,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
           </span>
         ) : (
           // ✏️ 정기 개선 2026-12-30 04:35: data-sib-confirm 더함 (다른 회사 겹침으로 한 번 더 물을 때 · 예전: 속성 없음)
-          <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')} className={GROW} data-sib-confirm={sibConfirm(p) ? '' : undefined}>
+          // ✏️ 정기 개선 2027-01-02 19:35: data-ended-confirm 더함 (끝난 행사 확정을 한 번 누르면 파란 미선발 버튼이 한 번 빛남 · globals.css · 예전: 없음)
+          <form action={decideApplication.bind(null, p.id, 'approved', 'dashboard')} className={GROW} data-sib-confirm={sibConfirm(p) ? '' : undefined} data-ended-confirm={ended(p) ? '' : undefined}>
             {confirmText(p) ? (
               // 끝난 행사: 확정은 회색으로 낮추고 미선발을 파랗게 (자리는 그대로 · 손에 익은 위치에서 잘못 누르지 않게)
               <ConfirmSubmit className={`${ended(p) ? 'btn-gray' : 'btn-primary'} w-full`} confirmText={confirmText(p)!}>
@@ -1849,7 +1850,8 @@ export default async function AdminHome(props: PageProps<'/admin'>) {
             보류
           </SubmitButton>
         </form>
-        <form action={decideApplication.bind(null, p.id, 'rejected', 'dashboard')} className={GROW}>
+        {/* ✏️ 정기 개선 2027-01-02 19:35: data-ended-reject 더함 (위와 같은 빛남의 대상 · 예전: className={GROW}만) */}
+        <form action={decideApplication.bind(null, p.id, 'rejected', 'dashboard')} className={GROW} data-ended-reject={ended(p) ? '' : undefined}>
           {/* 미선발로 정하면 근무자에게 결과 알림이 가므로 한 번 더 확인 */}
           <ConfirmSubmit className={`${ended(p) ? 'btn-primary' : 'btn-gray'} w-full`} confirmText="미선발 알림?">
             미선발
