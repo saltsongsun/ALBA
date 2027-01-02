@@ -13,6 +13,7 @@ import PushToggle from '@/components/PushToggle'
 import TextSizeToggle from '@/components/TextSizeToggle'
 import ThemeToggle from '@/components/ThemeToggle'
 import { PinForm, ProfileForm, WithdrawForm } from '@/components/worker'
+import { withdrawLeft, type WithdrawLeft } from '@/lib/withdrawLeft' // ✏️ 정기 개선 2027-01-02 22:35 (새로 추가): 회원 탈퇴 칸 남은 확정 근무
 import type { Career } from '@/lib/careers'
 import { workedCareers, type CareerSuggest } from '@/lib/careerSuggest' // ✏️ 정기 개선 2026-12-18 10:35: 이 앱에서 일한 행사
 import { decrypt } from '@/lib/crypto'
@@ -138,6 +139,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
   const type: MemberType = me.member_type === 'expert' || me.member_type === 'vendor' ? me.member_type : 'worker'
   // ✏️ 정기 개선 2026-12-18 10:35: 이 앱에서 일한 행사 (내 근무 기록만 · 업체 계정은 경력 칸이 없어 안 읽음 · 못 읽으면 빈 목록 → 예전 화면 그대로)
   const workedP = type !== 'vendor' ? workedCareers(user.id).catch(() => [] as CareerSuggest[]) : Promise.resolve([] as CareerSuggest[])
+  // ✏️ 정기 개선 2027-01-02 22:35: 탈퇴 칸 '확정된 근무 n건이 남아 있어요' (내 지원만 · 못 읽으면 null → 예전 칸 그대로 · 나란히 읽음)
+  const leftP = withdrawLeft(user.id).catch(() => null as WithdrawLeft | null)
   // ✏️ 정기 개선 2026-12-04 22:36: owed 추가 (예전: [nickname, activity, seenBy, askers, infoViews])
   const [nickname, activity, seenBy, askers, infoViews, owed] = await Promise.all([ // ✏️ 2026-12-03 07:36 infoViews
     db()
@@ -408,7 +411,8 @@ export default async function ProfilePage(props: PageProps<'/me/profile'>) {
       <div id="pin" className="scroll-mt-20 rounded-[22px]" data-target-land>
         <PinForm />
       </div>
-      <WithdrawForm />
+      {/* ✏️ 정기 개선 2027-01-02 22:35: left 더함 (예전: <WithdrawForm />) */}
+      <WithdrawForm left={await leftP} />
     </div>
   )
 }

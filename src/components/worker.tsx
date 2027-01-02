@@ -36,6 +36,8 @@ import BigSign, { type BigInk } from './BigSign' // ✏️ 정기 개선 2026-12
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
 import OpenWorkJump from './OpenWorkJump' // ✏️ 정기 개선 2027-01-02 06:35 (새로 추가): 출근이 막혔을 때 종료할 근무로
 import PinChangeFields from './PinChangeFields' // ✏️ 정기 개선 2027-01-02 21:35 (새로 추가): 비밀번호 변경 칸 미리 확인·칸 상태
+import WithdrawFields from './WithdrawFields' // ✏️ 정기 개선 2027-01-02 22:35 (새로 추가): 회원 탈퇴 칸 남은 근무 안내·미리 확인
+import type { WithdrawLeft } from '@/lib/withdrawLeft' // ✏️ 정기 개선 2027-01-02 22:35 (새로 추가)
 import type { BreakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
 
 type GeoProblem = 'denied' | 'failed'
@@ -2304,18 +2306,28 @@ export function PinForm() {
   )
 }
 
-export function WithdrawForm() {
+// ✏️ 정기 개선 2027-01-02 22:35 — left(남은 확정 근무·지원) 받아 탈퇴 칸 안쪽을 WithdrawFields로 (예전: export function WithdrawForm() { … })
+export function WithdrawForm({ left = null }: { left?: WithdrawLeft | null } = {}) {
   const [state, action] = useActionState(withdraw, null)
+  const approved = left?.next ? left.approved : 0
   return (
-    <Fold title="회원 탈퇴" summary="계정 삭제 · 근무 기록은 법에 따라 3년 보관">
+    <Fold
+      title="회원 탈퇴"
+      summary="계정 삭제 · 근무 기록은 법에 따라 3년 보관"
+      // ✏️ 정기 개선 2027-01-02 22:35 — 확정 근무가 남아 있으면 접힌 채로도 보이게 (예전: badge 없음)
+      badge={approved > 0 ? <span className="animate-pop rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 [animation-duration:250ms] motion-reduce:animate-none" data-withdraw-badge>확정 근무 {approved}건</span> : undefined}
+    >
       <form action={action} onReset={keepInputs} className="space-y-3">
         <p className="text-sm text-sub">
           근무 기록이 없으면 정보가 바로 지워져요. 근무 기록이 있으면 근로기준법에 따라 근로계약서·임금 기록을 3년 동안 보관한 뒤 지우고,
           계정은 바로 쓸 수 없게 돼요.
         </p>
-        <input name="pin" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="비밀번호 확인" required />
+        {/* ✏️ 정기 개선 2027-01-02 22:35 — 비밀번호 칸·버튼을 WithdrawFields로 (남은 근무 안내 · 6자리 전 막기 · 틀리면 비우기 · 확정 근무 있으면 두 번 누르기)
+            예전: <input name="pin" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="비밀번호 확인" required />
+                  <FormMessage state={state} />
+                  <SubmitButton className="btn-danger">탈퇴하기</SubmitButton> */}
+        <WithdrawFields state={state} left={left} />
         <FormMessage state={state} />
-        <SubmitButton className="btn-danger">탈퇴하기</SubmitButton>
       </form>
     </Fold>
   )
