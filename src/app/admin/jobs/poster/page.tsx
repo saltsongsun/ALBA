@@ -2,6 +2,9 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { CopyButton, PrintButton } from '@/components/ui'
+import QrBig from '@/components/QrBig' // ✏️ 정기 개선 2027-01-02 16:35: '크게 띄우기' (긴급 투입 QR과 같은 부품 · kind='poster')
+import PosterCoQr from '@/components/PosterCoQr' // ✏️ 정기 개선 2027-01-02 16:35: '내 다른 회사 QR' 칩 (새 파일)
+import Flash from '@/components/Flash' // ✏️ 정기 개선 2027-01-02 16:35: 칩으로 회사를 바꾸면 '○○ 화면으로 바꿨어요' 안내 (다른 관리자 화면과 같은 부품)
 import { db } from '@/lib/db'
 import { requireAdmin, siteOrigin } from '@/lib/session'
 import { kstDate } from '@/lib/time'
@@ -12,10 +15,15 @@ export const metadata: Metadata = { title: '모집 QR' }
  * 우리 회사 공고 모음 QR (현장·게시판에 붙이는 모집 안내).
  * 휴대폰으로 찍으면 이 회사 공고만 모인 화면(/?co=회사)으로 — 회사마다 자기 링크
  */
-export default async function PosterPage() {
+// ✏️ 정기 개선 2027-01-02 16:35: props 받기 (예전: export default async function PosterPage() {) — ?m= 안내 글만 씀
+export default async function PosterPage(props: PageProps<'/admin/jobs/poster'>) {
+  const sp = await props.searchParams
   const admin = await requireAdmin()
   const url = `${await siteOrigin()}/?co=${admin.companyId}`
-  const [svg, open] = await Promise.all([
+  // ✏️ 정기 개선 2027-01-02 16:35 (새로 추가): 내가 대표·관리자로 있는 다른 회사 (최고 관리자 권한으로만 보이는 회사·지금 회사는 빼고) — 그 회사 모집 QR로 바로 가는 칩
+  const mine = admin.companies.filter((c) => c.id !== admin.companyId && c.role !== 'super')
+  // ✏️ 정기 개선 2027-01-02 16:35: sibOpen 추가 (예전: const [svg, open] = await Promise.all([ … 두 개)
+  const [svg, open, sibOpen] = await Promise.all([
     QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#191f28', light: '#ffffff' } }),
     // 지금 모집 중인 공고 수 (0이면 안내)
     db()
@@ -26,9 +34,34 @@ export default async function PosterPage() {
       .eq('status', 'open')
       .gte('end_date', kstDate())
       .then((r) => r.count ?? 0),
+    // ✏️ 정기 개선 2027-01-02 16:35 (새로 추가): 내 다른 회사별 지금 모집 중인 공고 수 — 위와 같은 조건 · 회사 번호만 읽음 (제목·사람 정보 없음) · 못 읽으면 칩 숫자 0
+    mine.length
+      ? db()
+          .from('jobs')
+          .select('company_id')
+          .in(
+            'company_id',
+            mine.map((c) => c.id),
+          )
+          .eq('audience', 'worker')
+          .eq('status', 'open')
+          .gte('end_date', kstDate())
+          .then((r) => {
+            const by = new Map<string, number>()
+            for (const j of (r.data ?? []) as { company_id: string }[]) {
+              if (!mine.some((c) => c.id === j.company_id)) continue // 내 회사인지 한 번 더
+              by.set(j.company_id, (by.get(j.company_id) ?? 0) + 1)
+            }
+            return by
+          })
+      : Promise.resolve(new Map<string, number>()),
   ])
+  // ✏️ 정기 개선 2027-01-02 16:35 (새로 추가): 모집 많은 순 → 원래 순서
+  const sibs = mine.map((c, i) => ({ id: c.id, name: c.name, open: sibOpen.get(c.id) ?? 0, i })).sort((a, b) => b.open - a.open || a.i - b.i)
   return (
     <div className="mx-auto max-w-md space-y-4">
+      {/* ✏️ 정기 개선 2027-01-02 16:35 (새로 추가): 회사 바꾼 뒤 안내 */}
+      <Flash m={sp.m} />
       <Link href="/admin/jobs" className="tap no-print text-sm font-semibold text-sub" transitionTypes={['nav-back']}>
         ← 공고 목록
       </Link>
@@ -59,9 +92,13 @@ export default async function PosterPage() {
       )}
       <div className="no-print flex flex-wrap justify-center gap-2">
         <CopyButton text={url} label="링크 복사" />
+        {/* ✏️ 정기 개선 2027-01-02 16:35 (새로 추가): 휴대폰 화면에 QR을 크게 띄워 여러 명에게 보여 주기 (화면 안 꺼지게 · 닫기/Esc) — 긴급 투입 QR과 같은 부품 */}
+        <QrBig kind="poster" svg={svg} title={`${admin.companyName} 모집 공고`} sub="찍으면 모집 중인 공고를 보고 바로 지원해요" openCount={open} />
         <PrintButton label="QR 인쇄" />
       </div>
       <p className="no-print text-center text-xs text-mute">새 공고를 올려도 같은 QR이에요 · 한 번 붙여 두면 계속 써요</p>
+      {/* ✏️ 정기 개선 2027-01-02 16:35 (새로 추가): 내 다른 회사 QR 칩 (회사 1곳이면 안 보임) */}
+      <PosterCoQr companies={sibs.map(({ id, name, open }) => ({ id, name, open }))} />
     </div>
   )
 }

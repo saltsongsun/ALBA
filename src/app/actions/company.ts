@@ -49,6 +49,8 @@ function keptNote(path: string): string {
 function switchTarget(path: string): string {
   // 새 공고 화면은 회사마다 같은 화면이라 그대로 (다른 회사로 올리려던 것을 알아채고 위에서 바꾼 경우 — 공고 목록으로 나가지 않게)
   if (path === '/admin/jobs/new') return path
+  // ✏️ 정기 개선 2027-01-02 16:35: 모집 QR 화면도 회사마다 같은 화면이라 그대로 ('내 다른 회사 모집 QR' 칩 → 그 회사 모집 QR · 이 주소 하나만 · 회사 확인은 switchCompany 그대로 · 새로 더함)
+  if (path === '/admin/jobs/poster') return path
   if (WEEKLY_WEEK.test(path)) return path // ✏️ 정기 개선 2026-12-19 16:35 (새로 더함 · 회사 확인은 위 switchCompany 그대로)
   if (REPORTS_MONTH.test(path) || JOBS_TAB.test(path)) return path // ✏️ 정기 개선 2026-12-21 06:35 (새로 더함 · 회사 확인은 위 switchCompany 그대로)
   if (REPORTS_LAND.test(path)) return path // ✏️ 정기 개선 2027-01-02 05:35 (새로 더함 · 회사 확인은 위 switchCompany 그대로)
