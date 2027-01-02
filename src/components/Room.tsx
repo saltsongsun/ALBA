@@ -7,6 +7,7 @@ import { fmtDate, kstDate, kstTime } from '@/lib/time'
 import { DeletedBubble } from './Chat'
 import MessageMenu from './MessageMenu'
 import PinnedNudge from './PinnedNudge'
+import PinFlash from './PinFlash' // ✏️ 정기 개선 2027-01-02 10:35 (새로 추가)
 import Sticker from './Sticker'
 import { ConfirmSubmit } from './ui'
 import { linkify } from './Linkify'
@@ -108,13 +109,19 @@ export function RoomMessages({
 /** 방 맨 위에 고정된 공지 (관리자는 내리기) */
 type Reads = { seen: { id: string; name: string }[]; unseen: { id: string; name: string }[] }
 
-export function RoomPinned({ msg, jobId, canUnpin, reads }: { msg: Msg; jobId: string; canUnpin: boolean; reads?: Reads }) {
+// ✏️ 정기 개선 2027-01-02 10:35: fresh 추가 — '내 근무' 카드의 '📌 단체방 공지' 줄로 들어왔을 때(?pin=1) 📌 톡 + 카드 한 번 반짝 (PinFlash)
+//   예전: export function RoomPinned({ msg, jobId, canUnpin, reads }: { msg: Msg; jobId: string; canUnpin: boolean; reads?: Reads }) {
+//   예전: <p className="font-bold text-amber-900">📌 공지</p>   (글자는 그대로 · fresh 아닐 때 모양 그대로 · 관리자 방은 fresh를 안 넘김)
+export function RoomPinned({ msg, jobId, canUnpin, reads, fresh }: { msg: Msg; jobId: string; canUnpin: boolean; reads?: Reads; fresh?: boolean }) {
   const st = stickerOf(msg.body)
   const total = reads ? reads.seen.length + reads.unseen.length : 0
   return (
-    <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] rounded-2xl bg-amber-50 p-3.5 text-sm shadow-sm ring-1 ring-amber-200" data-room-pinned>
+    <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] rounded-2xl bg-amber-50 p-3.5 text-sm shadow-sm ring-1 ring-amber-200" data-room-pinned data-pin-fresh={fresh ? '' : undefined}>
+      {fresh && <PinFlash />}
       <div className="flex items-center justify-between gap-2">
-        <p className="font-bold text-amber-900">📌 공지</p>
+        <p className="font-bold text-amber-900">
+          {fresh ? <span className="inline-block animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">📌</span> : '📌'} 공지
+        </p>
         <span className="shrink-0 text-xs text-amber-800">
           {msg.name} · {fmtDate(kstDate(msg.created_at))} {kstTime(msg.created_at)}
         </span>

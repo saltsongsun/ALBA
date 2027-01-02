@@ -36,6 +36,8 @@ import { SIGN_NUDGE } from '@/lib/signals' // ✏️ 정기 개선 2026-12-26 00
 import { isDeleted } from '@/lib/deleted' // ✏️
 import AutoRefresh from '@/components/AutoRefresh'
 import { db, must } from '@/lib/db'
+import { pinnedUnseenFor } from '@/lib/room' // ✏️ 정기 개선 2027-01-02 10:35: 안 본 단체방 고정 공지 (새로 추가)
+import { stickerOf } from '@/lib/stickers' // ✏️ 정기 개선 2027-01-02 10:35: 고정 공지가 이모티콘이면 이름으로 (새로 추가)
 import { withWeeklyPay } from '@/lib/weekly'
 import { scheduleText } from '@/lib/docs'
 import { mapLinks } from '@/lib/map'
@@ -510,6 +512,11 @@ export default async function MePage(props: PageProps<'/me'>) {
   const nextApp = upcoming[0] ?? null
   // 오늘 근무가 없는 날은 다음 근무를 '오늘의 근무' 자리에 크게 보여 주므로, 아래 '예정된 근무' 목록에서는 그 근무를 뺌 (같은 근무를 두 번 보이지 않게)
   const heroNext = todayApps.length === 0 ? nextApp : null
+  // ✏️ 정기 개선 2027-01-02 10:35 — 새로 추가: 오늘 근무·다음 근무 카드의 단체방에 걸린 고정 공지 중 아직 안 본 것 (내 확정 근무 · 그 공고 회사 메시지만)
+  //   아래 레벨 점수 읽기와 같이 기다림 (따로 늦어지지 않게) · 못 읽으면 빈 값 → 카드는 예전 그대로
+  const roomPinsP = pinnedUnseenFor(user.id, [...todayApps, ...(heroNext ? [heroNext] : [])].map((a) => ({ id: a.job_id, company_id: a.job.company_id }))).catch(
+    () => new Map<string, { body: string; pinned_at: string }>(),
+  )
   const restUpcoming = heroNext ? upcoming.filter((x) => x.id !== heroNext.id) : upcoming
   // ✏️ 정기 개선 2026-12-17 10:35 — 새로 추가: '예정된 근무'의 회사별 개수 (내 확정 근무 안에서만 · 많은 순)
   //   칩은 예정 근무가 3건 이상이고 회사가 두 곳 이상일 때만 · 회사 이름을 모르는 근무가 하나라도 있으면 칩 없이 예전 목록 그대로
@@ -1021,6 +1028,34 @@ export default async function MePage(props: PageProps<'/me'>) {
     !pro && user.role !== 'admin' ? myReviewedJobs(user.id).catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
     !pro && user.role !== 'admin' ? myReliability(user.id).catch(() => null) : Promise.resolve(null),
   ])
+  const roomPins = await roomPinsP // ✏️ 정기 개선 2027-01-02 10:35 (새로 추가)
+  // ✏️ 정기 개선 2027-01-02 10:35 — 새로 추가: 카드 안 한 줄 '📌 단체방 공지 · 첫 줄 ›' → 그 단체방 (?pin=1 이면 방 위 공지가 한 번 반짝)
+  //   방을 열면 읽은 때가 바뀌어 다음부터 안 보임 · 같은 글을 1:1 공지로도 받아 바로 위 공지 칸에 이미 보이면 겹치지 않게 뺌
+  const roomPinLine = (jobId: string, noticeBody?: string | null) => {
+    const p = roomPins.get(jobId)
+    if (!p) return null
+    const st = stickerOf(p.body)
+    const first = st ? `[이모티콘] ${st.label}` : (p.body.split('\n').map((x) => x.trim()).find(Boolean) ?? '')
+    if (!first) return null
+    const flat = (x: string) => x.replace(/\s+/g, '')
+    if (noticeBody && !st && flat(noticeBody).includes(flat(first))) return null
+    return (
+      <Link
+        href={`/me/chat/room/${jobId}?pin=1`}
+        className="mt-2 flex min-w-0 items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-sm ring-1 ring-amber-200 transition active:scale-[0.98]"
+        data-room-pin-unseen={jobId}
+      >
+        <span aria-hidden className="shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] motion-reduce:animate-none">
+          📌
+        </span>
+        <span className="shrink-0 text-xs font-bold text-amber-800">단체방 공지</span>
+        <span className="min-w-0 flex-1 truncate text-ink">{first}</span>
+        <span aria-hidden className="shrink-0 text-amber-700">
+          ›
+        </span>
+      </Link>
+    )
+  }
   // 병아리 레벨 (아르바이트만 · 기록으로 계산, 저장하지 않음)
   const xp =
     !pro && user.role !== 'admin'
@@ -2103,6 +2138,8 @@ export default async function MePage(props: PageProps<'/me'>) {
               {upcomingExtras(nextApp)}
               {changeNote(nextApp)}
               {latestAnnounce.has(nextApp.job_id) && noticeBox(latestAnnounce.get(nextApp.job_id)!, nextApp.job.company_id, '📢 담당자 공지', 'line-clamp-3')}
+              {/* ✏️ 정기 개선 2027-01-02 10:35: 다음 근무(오늘 근무 없는 날 크게 보이는 카드)도 안 본 단체방 고정 공지 한 줄 (새로 추가) */}
+              {heroNext?.id === nextApp.id && roomPinLine(nextApp.job_id, latestAnnounce.get(nextApp.job_id)?.body)}
               {/* 전날 미리 챙기기: 근무 날 오늘 근무 카드와 같은 체크가 이어짐 */}
               {(() => {
                 const items = [...new Set(`${nextApp.job.dress_code ?? ''},${nextApp.job.supplies ?? ''}`.split(/[,·、/\n]+/).map((x) => x.trim()).filter((x) => x.length > 0 && x.length <= 20))].slice(0, 8)
@@ -2322,6 +2359,8 @@ export default async function MePage(props: PageProps<'/me'>) {
                       const n = latestNotice.get(job.id)
                       return n ? noticeBox(n, job.company_id, signalOf(n.body) === 'change' ? SIGNAL.change : '📢 담당자 공지', 'line-clamp-3') : null
                     })()}
+                    {/* ✏️ 정기 개선 2027-01-02 10:35: 단체방에 걸린 고정 공지를 아직 안 봤으면 한 줄 (방을 열면 사라짐 · 위 공지 칸과 같은 글이면 안 보임) (새로 추가) */}
+                    {roomPinLine(job.id, latestNotice.get(job.id)?.body)}
                     {(() => {
                       // 현장 담당 번호가 없으면 회사 문의 담당자 (전화·문자 버튼은 같은 자리)
                       const co = !job.manager_phone ? coContact.get(job.company_id) : undefined

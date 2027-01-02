@@ -23,6 +23,7 @@ export const metadata: Metadata = { title: '단체방' }
 /** 같은 근무 단체방 (근무자): 그 공고에 확정된 사람만 */
 export default async function WorkerRoomPage(props: PageProps<'/me/chat/room/[jobId]'>) {
   const { jobId } = await props.params
+  const { pin } = (await props.searchParams) as { pin?: string } // ✏️ 정기 개선 2027-01-02 10:35: 공지 줄에서 들어왔는지 (새로 추가)
   const user = await requireUser(`/me/chat/room/${jobId}`)
   const job = await workerRoom(user.id, jobId)
   // 관리자는 맡은 회사 방이면 관리자 단체방으로 · 다른 회사에서 근무자로 확정된 방이면 근무자로 (한 계정으로 두 역할)
@@ -133,7 +134,8 @@ export default async function WorkerRoomPage(props: PageProps<'/me/chat/room/[jo
         )}
       </div>
       <RoomMembersInfo workers={members.workers} admins={members.admins} worker />
-      {pinned && <RoomPinned msg={pinned} jobId={job.id} canUnpin={false} />}
+      {/* ✏️ 정기 개선 2027-01-02 10:35: '내 근무' 카드의 '📌 단체방 공지' 줄(?pin=1)로 들어오면 공지가 한 번 반짝 (예전: fresh 없음) */}
+      {pinned && <RoomPinned msg={pinned} jobId={job.id} canUnpin={false} fresh={pin === '1'} />}
       {messages.length === 0 ? (
         <Empty icon="👋" sticker="hi" title="아직 대화가 없어요">
           같이 일할 분들께 먼저 인사해 보세요

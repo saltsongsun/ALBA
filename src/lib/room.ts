@@ -289,3 +289,40 @@ export function mentionedIn<T extends { name: string }>(body: string, people: T[
   // 앞은 처음·띄어쓰기·여는 괄호 (메일 주소 속 @는 빼려고)
   return people.filter((p) => p.name.trim() && new RegExp(`(^|[\\s(\\[])@${esc(p.name.trim())}(?=$|[\\s.,!?~)\\]])`).test(body))
 }
+
+/**
+ * ✏️ 정기 개선 2027-01-02 10:35 — 새로 추가: 내 근무 카드에 띄울 '아직 안 본 단체방 고정 공지' (근무자 휴대폰)
+ *   부르는 쪽이 고른 내 확정 공고만 (jobs) · 공고마다 가장 최근 고정 메시지 하나 · 그 메시지 회사 = 공고 회사일 때만 · 내가 보낸 건 뺌
+ *   내가 그 방을 마지막으로 읽은 때가 고정된 때보다 앞이면(또는 연 적 없으면) '안 봄' → 방을 열면 읽은 때가 바뀌어 사라짐
+ *   읽기에 실패하면 빈 값 (카드는 예전 그대로)
+ */
+export async function pinnedUnseenFor(
+  userId: string,
+  jobs: { id: string; company_id: string }[],
+): Promise<Map<string, { body: string; pinned_at: string }>> {
+  const out = new Map<string, { body: string; pinned_at: string }>()
+  const co = new Map(jobs.filter((j) => isUuid(j.id)).map((j) => [j.id, j.company_id]))
+  const ids = [...co.keys()].slice(0, ROOM_CHUNK)
+  if (!ids.length) return out
+  const [{ data, error }, readAt] = await Promise.all([
+    db()
+      .from('job_chat')
+      .select('job_id, company_id, sender_id, body, pinned_at')
+      .in('job_id', ids)
+      .not('pinned_at', 'is', null)
+      .order('pinned_at', { ascending: false })
+      .limit(200),
+    myReadTimes(userId).catch(() => null),
+  ])
+  if (error || !readAt) return out
+  const seen = new Set<string>()
+  for (const r of (data ?? []) as { job_id: string; company_id: string | null; sender_id: string | null; body: string; pinned_at: string | null }[]) {
+    if (!r.pinned_at || seen.has(r.job_id) || !co.has(r.job_id)) continue
+    seen.add(r.job_id) // 공고마다 가장 최근 고정 하나만 봄 (그게 지금 방 위에 걸린 공지)
+    if (r.company_id !== co.get(r.job_id) || r.sender_id === userId) continue
+    const at = readAt.get(r.job_id)
+    if (at && at >= r.pinned_at) continue
+    out.set(r.job_id, { body: r.body, pinned_at: r.pinned_at })
+  }
+  return out
+}
