@@ -17,6 +17,10 @@ import { db } from '@/lib/db'
 import { scheduleText } from '@/lib/docs'
 import { phoneFmt } from '@/lib/format'
 import { mapLinks } from '@/lib/map'
+// ✏️ 정기 개선 2027-01-02 13:35 — 새로 추가: 방 머리 '오늘 내 근무' 한 줄 (출근 전·미출근·근무 중·종료 안 누름 · 누르면 내 근무 그 칸으로)
+import { myRoomToday, type RoomTodayJob } from '@/lib/roomToday'
+import RoomTodayLine from '@/components/RoomTodayLine'
+import { jobDay } from '@/lib/pay'
 
 export const metadata: Metadata = { title: '단체방' }
 
@@ -67,6 +71,10 @@ export default async function WorkerRoomPage(props: PageProps<'/me/chat/room/[jo
   const map = full ? mapLinks({ name: full.location_name, address: full.address, lat: full.lat, lng: full.lng }) : null
   // 현장 담당 번호가 없으면 회사 문의 번호 (확정된 근무자만 들어오는 방)
   const phone = full ? full.manager_phone || co?.contact_phone || co?.company_phone || null : null
+  // ✏️ 정기 개선 2027-01-02 13:35 — 새로 추가: 오늘이 내 근무일이면 내 출근 상태 한 줄 (내 확정 지원·오늘 기록만 · 이 방 공고 회사로 거름 · 못 읽으면 없음)
+  //   방에서 대화하다가 출근·종료를 놓치지 않게 (관리자 문의함 '오늘 근무' 줄과 같은 기준 todayWorkLine)
+  const todayKst = kstDate()
+  const todayMine = full && full.company_id === job.company_id ? await myRoomToday(user.id, full as unknown as RoomTodayJob, todayKst) : null
 
   return (
     <div className="space-y-4">
@@ -132,6 +140,8 @@ export default async function WorkerRoomPage(props: PageProps<'/me/chat/room/[jo
         ) : (
           <p className="text-sm text-sub">{fmtDateRange(job.start_date, job.end_date)} · 같은 근무 단체방</p>
         )}
+        {/* ✏️ 정기 개선 2027-01-02 13:35 — 새로 추가: 오늘 내 근무 한 줄 (길찾기·담당 전화 아래 · 오늘이 내 근무일일 때만) */}
+        {full && todayMine && <RoomTodayLine line={todayMine} jobId={job.id} start={jobDay(full, todayKst).start_time} />}
       </div>
       <RoomMembersInfo workers={members.workers} admins={members.admins} worker />
       {/* ✏️ 정기 개선 2027-01-02 10:35: '내 근무' 카드의 '📌 단체방 공지' 줄(?pin=1)로 들어오면 공지가 한 번 반짝 (예전: fresh 없음) */}

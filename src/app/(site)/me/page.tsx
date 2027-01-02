@@ -2208,6 +2208,10 @@ export default async function MePage(props: PageProps<'/me'>) {
             {sp.land === 'open-work' && openAtt && todayApps.some((x) => x.job_id === openAtt.job_id) && (
               <LandOn id={`today-${todayApps.find((x) => x.job_id === openAtt.job_id)!.id}`} />
             )}
+            {/* ✏️ 정기 개선 2027-01-02 13:35 (새로 추가): 단체방 머리 '오늘 내 근무' 줄에서 넘어오면(?land=today&job=) 그 공고 오늘 근무 칸 가운데로 + 둘레 한 번 (내 확정 근무만 · 다른 공고 id면 없음) */}
+            {sp.land === 'today' && typeof sp.job === 'string' && todayApps.some((x) => x.job_id === sp.job) && (
+              <LandOn id={`today-${todayApps.find((x) => x.job_id === sp.job)!.id}`} />
+            )}
             {[...todayApps]
               // 오늘 근무가 여럿이면 (예: 낮엔 A회사, 밤엔 B회사) 지금 할 근무가 맨 위:
               // 근무 중 → 아직 남은 근무 → 마친 근무 → 기록 없이 시간이 지난 근무 (지난 근무가 다음 근무를 아래로 밀지 않게)

@@ -18,6 +18,7 @@ import { fmtDate, fmtDateRange, hhmm, kstAt, kstDate } from '@/lib/time' // ✏�
 import { dayStart, jobDay } from '@/lib/pay' // ✏️ 사용자 요청 2026-12-21 (날짜별 근무시간): 그날 시간 (새로 추가)
 // ✏️ 정기 개선 2027-01-02 09:35 — 새로 추가: '📋 공고 내용으로 공지 쓰기' (공고에 적힌 시간·집결·복장·준비물·현장 담당)
 import RoomFactsFill from '@/components/RoomFactsFill'
+import { todayCrew } from '@/lib/todayCrew' // ✏️ 정기 개선 2027-01-02 13:35 (새로 추가): 방 머리 '● 오늘 · 근무 중 n · 미출근 n명' (이 회사 것만)
 import { scheduleText } from '@/lib/docs'
 import { phoneFmt } from '@/lib/format'
 
@@ -65,6 +66,27 @@ export default async function AdminRoomPage(props: PageProps<'/admin/chat/room/[
   const canFill = open && factItems.some(([k]) => k !== '시간')
   const factLines = factItems.map(([k, v]) => `· ${k} ${v}`).join('\n')
   const todayKst = kstDate()
+  // ✏️ 정기 개선 2027-01-02 13:35 — 새로 추가: 오늘이 이 공고 기간이면 방 머리에 오늘 출근 상태 한 줄 (todayCrew: 이 회사 company_id 공고·지원·기록만 · 이 공고만 셈)
+  //   미출근 = 확정 · 고른 날에 오늘 포함 · 시작 시각 지남 · 오늘 기록 없음 (관리자 홈·문의함 '미출근'과 같은 기준) · 못 읽으면 줄 없음
+  const roomToday = await (async () => {
+    if (job.status === 'cancelled' || todayKst < job.start_date || todayKst > job.end_date) return null
+    const crew = await todayCrew(admin.companyId, todayKst)
+    const nowMs = Date.now()
+    const n = { working: 0, done: 0, absent: 0, before: 0 }
+    for (const c of crew.values()) {
+      const a = c.apps.find((x) => x.job?.id === job.id)
+      if (!a?.job || (a.available_dates && !a.available_dates.includes(todayKst))) continue
+      const t = c.atts.find((x) => x.job_id === job.id)
+      if (t) {
+        if (t.clock_out) n.done++
+        else if (t.clock_in) n.working++
+        continue
+      }
+      if (kstAt(todayKst, jobDay(a.job, todayKst).start_time).getTime() > nowMs) n.before++
+      else n.absent++
+    }
+    return n.working + n.done + n.absent + n.before > 0 ? n : null
+  })()
   const factDay =
     job.start_date !== job.end_date
       ? ''
@@ -109,6 +131,41 @@ export default async function AdminRoomPage(props: PageProps<'/admin/chat/room/[
           공고 관리 →
         </Link>
       </div>
+      {/* ✏️ 정기 개선 2027-01-02 13:35 — 새로 추가: 오늘 출근 상태 한 줄 ('● 오늘' 0.25초 톡 · 숫자를 누르면 출퇴근 탭에서 그 상태인 사람만 · 0은 흐리게 · 누를 때 0.15초 살짝 작아짐, 움직임 줄이기면 없음) */}
+      {roomToday && (
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold" data-room-today-row>
+          <span className="inline-flex shrink-0 animate-[pop_0.25s_var(--ease-spring)_both] items-center gap-1 text-emerald-600 motion-reduce:animate-none">
+            <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />
+            오늘
+          </span>
+          <Link
+            href={`/admin/jobs/${job.id}?tab=att&date=${todayKst}&st=working#att-stats`}
+            data-room-today-go="working"
+            className={`shrink-0 whitespace-nowrap underline decoration-dotted underline-offset-4 transition-transform duration-150 active:scale-95 motion-reduce:transition-none ${roomToday.working ? 'text-emerald-700' : 'text-sub opacity-45'}`}
+          >
+            근무 중 {roomToday.working}
+          </Link>
+          {roomToday.absent > 0 && (
+            <Link
+              href={`/admin/jobs/${job.id}?tab=att&date=${todayKst}&st=absent#att-stats`}
+              data-room-today-go="absent"
+              className="shrink-0 whitespace-nowrap text-rose-600 underline decoration-dotted underline-offset-4 transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+            >
+              미출근 {roomToday.absent}명
+            </Link>
+          )}
+          {roomToday.before > 0 && (
+            <span className="shrink-0 whitespace-nowrap text-sub" data-room-today-before>
+              출근 전 {roomToday.before}
+            </span>
+          )}
+          {roomToday.done > 0 && (
+            <span className="shrink-0 whitespace-nowrap text-mute" data-room-today-done>
+              퇴근 {roomToday.done}
+            </span>
+          )}
+        </p>
+      )}
       {/* 참여 전: 읽기만 · 참여하면 알림·안 읽은 수·@부르기 대상 */}
       {!joined && (
         <div className="flex items-center gap-3 rounded-2xl bg-brand-50 px-4 py-3 ring-1 ring-brand-100" data-room-join>
