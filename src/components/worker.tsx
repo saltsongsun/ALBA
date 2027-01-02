@@ -35,6 +35,7 @@ import Fold from './Fold'
 import BigSign, { type BigInk } from './BigSign' // ✏️ 정기 개선 2026-12-30 09:35: 서명란 '크게 쓰기' (새로 추가)
 import { FormMessage, haptic, keepInputs, SubmitButton } from './ui'
 import OpenWorkJump from './OpenWorkJump' // ✏️ 정기 개선 2027-01-02 06:35 (새로 추가): 출근이 막혔을 때 종료할 근무로
+import PinChangeFields from './PinChangeFields' // ✏️ 정기 개선 2027-01-02 21:35 (새로 추가): 비밀번호 변경 칸 미리 확인·칸 상태
 import type { BreakAt } from '@/lib/breakAt' // ✏️ 정기 개선 2026-12-24 00:35 (새로 더함): 쉬는 시간 칸
 
 type GeoProblem = 'denied' | 'failed'
@@ -2273,13 +2274,29 @@ export function ProfileForm({
 export function PinForm() {
   const [state, action] = useActionState(changePin, null)
   return (
-    <Fold title="비밀번호 변경" summary="숫자 6자리 비밀번호 바꾸기">
+    // ✏️ 정기 개선 2027-01-02 21:35: 바꾸고 나면 접힌 줄이 '✓ 방금 바꿨어요' (초록 · 0.25초 톡) — 예전: summary="숫자 6자리 비밀번호 바꾸기" 만
+    <Fold
+      title="비밀번호 변경"
+      summary={
+        state?.ok ? (
+          <span data-pin-changed className="inline-block animate-pop font-semibold text-emerald-700 [animation-duration:250ms] motion-reduce:animate-none">
+            ✓ 방금 바꿨어요
+          </span>
+        ) : (
+          '숫자 6자리 비밀번호 바꾸기'
+        )
+      }
+    >
       <form action={action} onReset={keepInputs} className="space-y-3">
-        <input name="current" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="현재 비밀번호" required />
-        <div className="grid grid-cols-2 gap-3">
-          <input name="pin" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="새 비밀번호 6자리" required />
-          <input name="pin2" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="새 비밀번호 확인" required />
-        </div>
+        {/* ✏️ 정기 개선 2027-01-02 21:35: 칸 세 개를 PinChangeFields로 (이름·자리표시 글·required·6자리는 그대로)
+            + 누르기 전 미리 확인(현재 6자리 안 됨·새 6자리 안 됨·확인 다름은 보내지 않음) · 쉬운 번호/같은 번호 한 줄 · 확인 ✓/흔들림 · 틀린 현재 비밀번호만 비우고 커서 · 바꾸면 세 칸 비움 · 👁 보기
+            예전:
+            <input name="current" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="현재 비밀번호" required />
+            <div className="grid grid-cols-2 gap-3">
+              <input name="pin" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="새 비밀번호 6자리" required />
+              <input name="pin2" type="password" inputMode="numeric" maxLength={6} className="input" placeholder="새 비밀번호 확인" required />
+            </div> */}
+        <PinChangeFields state={state} />
         <FormMessage state={state} />
         <SubmitButton className="btn-soft">변경</SubmitButton>
       </form>
